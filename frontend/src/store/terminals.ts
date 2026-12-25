@@ -24,6 +24,8 @@ type State = {
   persistDrawerHeight: () => void
   openTab: (contextName: string) => string
   closeTab: (tabId: string) => void
+  // An open shell restarts under the new name, since its kubeconfig context is gone.
+  renameContext: (contextName: string, newName: string) => void
   setActiveTab: (tabId: string) => void
   setPreferredAppId: (id: string) => void
 }
@@ -116,6 +118,10 @@ export const useTerminalStore = create<State>((set, get) => ({
       }
     })
   },
+  renameContext: (contextName, newName) =>
+    set((s) => ({
+      tabs: s.tabs.map((t) => (t.contextName === contextName ? { ...t, contextName: newName } : t)),
+    })),
   setActiveTab: (tabId) => set({ activeTabId: tabId }),
   setPreferredAppId: (id) => {
     writePreferredAppId(id)

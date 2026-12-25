@@ -1,4 +1,5 @@
-import type { ConnectionResult, ContextInfo } from '@/lib/api'
+import type { ConnectionResult } from '@/lib/api'
+import type { ContextHealth } from '@/store/ui.types'
 
 export type ConnectionLabel = { text: string; dotClass: string; textClass: string }
 
@@ -24,12 +25,17 @@ export function connectionLabel(result: ConnectionResult): ConnectionLabel {
   return LABELS[result.status] ?? LABELS.failed
 }
 
-// What a card shows while there is no result. Contexts with a credential
-// command are never tested unasked: see versionProbeTargets.
-export function untestedLabel(context: ContextInfo): ConnectionLabel {
-  return {
-    text: context.execCommand ? 'Not tested' : 'Checking…',
-    dotClass: 'bg-muted-foreground/30',
-    textClass: 'text-muted-foreground',
-  }
+// For a TCP-only test, which says nothing about credentials.
+export function reachabilityLabel(result: ConnectionResult): ConnectionLabel {
+  return result.status === 'connected'
+    ? LABELS.connected
+    : { ...LABELS.failed, text: 'Not Connected' }
+}
+
+// A cluster counts as connected only while the app is using it and its server
+// still answers. That an unused one could be reached is not a connection.
+export function usageLabel(active: boolean, health?: ContextHealth): ConnectionLabel {
+  return active && health?.status !== 'error'
+    ? LABELS.connected
+    : { ...LABELS.failed, text: 'Disconnected' }
 }

@@ -2,20 +2,22 @@ import { useMutation } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import type { ConnectionResult } from '@/lib/api'
-import { connectionLabel } from './connection'
+import { connectionLabel, type ConnectionLabel } from './connection'
 
 export function ConnectionTest({
   test,
+  labelFor = connectionLabel,
   onResult,
   disabled,
 }: {
   test: () => Promise<ConnectionResult>
+  labelFor?: (result: ConnectionResult) => ConnectionLabel
   onResult?: (result: ConnectionResult) => void
   disabled?: boolean
 }) {
   const run = useMutation({ mutationFn: test, onSuccess: onResult })
   const result = run.data
-  const label = result && connectionLabel(result)
+  const label = result && labelFor(result)
   return (
     <div className="flex items-start gap-2 text-xs">
       <Button

@@ -1510,6 +1510,14 @@ export function TestKubeconfig(source: kube$0.KubeconfigSource, contextName: str
     return $Call.ByID(4074210842, source, contextName);
 }
 
+export function TestKubeconfigReachability(source: kube$0.KubeconfigSource, contextName: string): $CancellablePromise<kube$0.ConnectionResult | null> {
+    return $Call.ByID(3037462709, source, contextName);
+}
+
+export function TestReachability(contextName: string): $CancellablePromise<kube$0.ConnectionResult> {
+    return $Call.ByID(1270652986, contextName);
+}
+
 export function UninstallHelmRelease(contextName: string, $namespace: string, name: string, keepHistory: boolean): $CancellablePromise<void> {
     return $Call.ByID(3463091826, contextName, $namespace, name, keepHistory);
 }

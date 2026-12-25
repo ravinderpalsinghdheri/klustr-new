@@ -20,6 +20,7 @@ type Props = {
 // so the xterm.js scrollback survives tab switches.
 export function TerminalTab({ tabId, contextName, active }: Props) {
   const themeId = useUIStore((s) => s.themeId)
+  const session = useUIStore((s) => s.contextSessions[contextName])
   const hostRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
@@ -143,7 +144,7 @@ export function TerminalTab({ tabId, contextName, active }: Props) {
         EventsOff(`term:out:${id}`, `term:close:${id}`)
       }
     }
-  }, [contextName, nonce])
+  }, [contextName, session, nonce])
 
   // Refit + focus on activation: switching tabs only changes `active`, which
   // doesn't trigger ResizeObserver, so dimensions can stay stale otherwise.

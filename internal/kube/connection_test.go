@@ -126,3 +126,58 @@ func TestExpiredClientCertificateIsNamed(t *testing.T) {
 		t.Errorf("got %v, %q", when, what)
 	}
 }
+
+func TestCheckReachability(t *testing.T) {
+	// The port answers but the token is wrong: still reachable.
+	srv := versionServer(t, "v1.31.0")
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	for name, tc := range map[string]struct {
+		host, status, message string
+	}{
+		"open port":    {srv.URL, ConnectionConnected, "succeeded"},
+		"refused":      {gone.URL, ConnectionDisconnected, "refused the connection"},
+		"unknown host": {"https://klustr.invalid:6443", ConnectionDisconnected, "klustr.invalid:6443"},
+		"bad address":  {"https://", ConnectionDisconnected, "not valid"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := checkReachability(context.Background(), &rest.Config{Host: tc.host, BearerToken: "bad"})
+			if got.Status != tc.status || !strings.Contains(got.Message, tc.message) {
+				t.Errorf("got %+v", got)
+			}
+		})
+	}
+
+	expired, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	if got := checkReachability(expired, &rest.Config{Host: srv.URL}); got.Status != ConnectionDisconnected || !strings.Contains(got.Message, "in time") {
+		t.Errorf("timeout: got %+v", got)
+	}
+}
+
+func TestAPIServerAddress(t *testing.T) {
+	for host, want := range map[string]string{
+		"https://10.0.0.1:6443":               "10.0.0.1:6443",
+		"https://api.example.test":            "api.example.test:443",
+		"http://api.example.test":             "api.example.test:80",
+		"https://[fd00::1]:6443":              "[fd00::1]:6443",
+		"https://rancher.test/k8s/clusters/c": "rancher.test:443",
+	} {
+		if got, err := apiServerAddress(&rest.Config{Host: host}); err != nil || got != want {
+			t.Errorf("%s: got %q, %v; want %q", host, got, err, want)
+		}
+	}
+}
+
+func TestReachabilityReadsTheKubeconfig(t *testing.T) {
+	srv := versionServer(t, "v1.31.0")
+	text := kubeadmConfig(srv.URL, embeddedCA(srv), "bad")
+	m, _ := newClustersManager(t, text)
+	if got := m.TestReachability(context.Background(), kubeadmContext); got.Status != ConnectionConnected {
+		t.Errorf("stored: %+v", got)
+	}
+	got, err := m.TestKubeconfigReachability(context.Background(), KubeconfigSource{Content: text}, kubeadmContext)
+	if err != nil || got.Status != ConnectionConnected {
+		t.Errorf("pasted: %+v, %v", got, err)
+	}
+}

@@ -759,6 +759,8 @@ export const generatedApi = {
   tektonRunState: call(bindings.TektonRunState),
   testConnection: call(bindings.TestConnection),
   testKubeconfig: call(bindings.TestKubeconfig),
+  testKubeconfigReachability: call(bindings.TestKubeconfigReachability),
+  testReachability: call(bindings.TestReachability),
   uninstallHelmRelease: call(bindings.UninstallHelmRelease),
   updateHelmRepos: call(bindings.UpdateHelmRepos),
   upgradeHelmRelease: call(bindings.UpgradeHelmRelease),

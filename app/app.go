@@ -145,6 +145,14 @@ func (a *App) TestKubeconfig(source kube.KubeconfigSource, contextName string) (
 	return a.clients.TestKubeconfig(a.ctx, source, contextName)
 }
 
+func (a *App) TestReachability(contextName string) kube.ConnectionResult {
+	return a.clients.TestReachability(a.ctx, contextName)
+}
+
+func (a *App) TestKubeconfigReachability(source kube.KubeconfigSource, contextName string) (*kube.ConnectionResult, error) {
+	return a.clients.TestKubeconfigReachability(a.ctx, source, contextName)
+}
+
 func (a *App) RenameContext(contextName, newName string) error {
 	return a.clients.RenameContext(contextName, newName)
 }

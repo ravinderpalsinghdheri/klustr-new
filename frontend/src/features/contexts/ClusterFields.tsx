@@ -13,12 +13,14 @@ export type ClusterFieldValues = {
 export function ClusterFields({
   value,
   onChange,
-  contextNameLocked,
+  contextNameLocked = false,
+  contextNameNote,
   disabled,
 }: {
   value: ClusterFieldValues
   onChange: (value: ClusterFieldValues) => void
-  contextNameLocked?: string | null
+  contextNameLocked?: boolean
+  contextNameNote?: string | null
   disabled?: boolean
 }) {
   return (
@@ -29,10 +31,10 @@ export function ClusterFields({
           value={value.contextName}
           onChange={(e) => onChange({ ...value, contextName: e.target.value })}
           className="font-mono text-xs md:text-xs"
-          disabled={disabled || !!contextNameLocked}
+          disabled={disabled || contextNameLocked}
         />
-        {contextNameLocked && (
-          <span className="text-[11px] text-muted-foreground">{contextNameLocked}</span>
+        {contextNameNote && (
+          <span className="text-[11px] text-muted-foreground">{contextNameNote}</span>
         )}
       </label>
       <TagChooser

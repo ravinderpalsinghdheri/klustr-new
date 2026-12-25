@@ -288,13 +288,11 @@ func TestRenameAndRemoveCluster(t *testing.T) {
 	if err := m.RenameContext("old", "mine"); err == nil {
 		t.Error("renamed over an existing context")
 	}
-	if err := m.RenameContext("mine", "other"); err == nil {
-		t.Error("renamed a context of the user's own kubeconfig")
-	}
 	if err := m.RemoveCluster("mine"); err == nil {
 		t.Error("removed a context of the user's own kubeconfig")
 	}
 
+	m.SetReadOnly("old", true)
 	changed := 0
 	m.SetOnChange(func(c ContextChange) {
 		if c.Kind == contextsChangedKind {
@@ -310,6 +308,9 @@ func TestRenameAndRemoveCluster(t *testing.T) {
 	}
 	if _, ok := m.cache["old"]; ok {
 		t.Error("the old name kept its client")
+	}
+	if m.assertWritable("new") == nil || m.assertWritable("old") != nil {
+		t.Error("read-only mode did not follow the rename")
 	}
 	if mapping, ok := m.creds.mapping("new"); !ok || mapping.Profile != "work" || m.creds.hasMapping("old") {
 		t.Error("the credential mapping did not follow the rename")
@@ -358,7 +359,35 @@ func TestAddedKubeconfigSetsNoCurrentContext(t *testing.T) {
 	}
 }
 
+func detectDuplicates(t *testing.T) {
+	t.Helper()
+	refuseDuplicateClusters = true
+	t.Cleanup(func() { refuseDuplicateClusters = false })
+}
+
+func TestSameClusterCanBeAddedAgain(t *testing.T) {
+	srv := versionServer(t, "v1.31.0")
+	m, _ := newClustersManager(t, kubeadmConfig(srv.URL, embeddedCA(srv), "good"))
+	same := KubeconfigSource{Content: kubeadmConfig(srv.URL, embeddedCA(srv), "good")}
+	got, err := m.InspectKubeconfig(same, "")
+	if err != nil || got.Contexts[0].Problem != "" || got.Contexts[0].SuggestedName != kubeadmContext+"-2" {
+		t.Fatalf("inspection = %+v, %v", got, err)
+	}
+	if _, err := m.AddCluster(context.Background(), same, kubeadmContext, kubeadmContext); err == nil {
+		t.Error("accepted a context name already in use")
+	}
+	for _, name := range []string{"copy", "copy-2"} {
+		if _, err := m.AddCluster(context.Background(), same, kubeadmContext, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := contextsByName(t, m); len(got) != 3 {
+		t.Errorf("contexts = %v", got)
+	}
+}
+
 func TestDuplicateClusterIsRefused(t *testing.T) {
+	detectDuplicates(t)
 	srv := versionServer(t, "v1.31.0")
 	m, _ := newClustersManager(t, strings.ReplaceAll(kubeadmConfig(srv.URL, embeddedCA(srv), "good"), kubeadmContext, "mine"))
 	same := KubeconfigSource{Content: kubeadmConfig(srv.URL+"/", embeddedCA(srv), "good")}
@@ -380,6 +409,7 @@ func TestDuplicateClusterIsRefused(t *testing.T) {
 }
 
 func TestReplaceKubeconfigKeepsTheEntry(t *testing.T) {
+	detectDuplicates(t)
 	one, two := versionServer(t, "v1.31.0"), versionServer(t, "v1.32.0")
 	m, _ := newClustersManager(t, strings.ReplaceAll(kubeadmConfig(one.URL, embeddedCA(one), "good"), kubeadmContext, "mine"))
 	add := KubeconfigSource{Content: kubeadmConfig(one.URL, embeddedCA(one), "good2")}
@@ -392,9 +422,8 @@ func TestReplaceKubeconfigKeepsTheEntry(t *testing.T) {
 	}
 
 	for name, err := range map[string]error{
-		"bad credentials":     replace("lab", two.URL, embeddedCA(two), "bad"),
-		"copy of another":     replace("lab", one.URL, embeddedCA(one), "good"),
-		"the user's own file": replace("mine", two.URL, embeddedCA(two), "good"),
+		"bad credentials": replace("lab", two.URL, embeddedCA(two), "bad"),
+		"copy of another": replace("lab", one.URL, embeddedCA(one), "good"),
 	} {
 		if err == nil {
 			t.Errorf("%s: accepted", name)
@@ -416,5 +445,91 @@ func TestReplaceKubeconfigKeepsTheEntry(t *testing.T) {
 	}
 	if after := addedFiles(t, m); len(after) != 1 || after[0] != before[0] {
 		t.Errorf("files %v became %v", before, after)
+	}
+}
+
+func TestOwnContextIsRenamedAndReplacedWithoutTouchingItsFile(t *testing.T) {
+	one, two := versionServer(t, "v1.31.0"), versionServer(t, "v1.32.0")
+	ownText := strings.ReplaceAll(kubeadmConfig(one.URL, embeddedCA(one), "good"), "namespace: shop",
+		`namespace: shop, extensions: [{name: context_info, extension: {provider: minikube}}]`)
+	m, own := newClustersManager(t, ownText)
+	ping := func(name, version string) {
+		t.Helper()
+		if v, err := m.Ping(context.Background(), name); err != nil || v.GitVersion != version {
+			t.Errorf("ping %s = %v, %v; want %s", name, v, err, version)
+		}
+	}
+	only := func(name, replaces string) {
+		t.Helper()
+		got := contextsByName(t, m)
+		if c, ok := got[name]; len(got) != 1 || !ok || c.Replaces != replaces || c.Added != (replaces != "") {
+			t.Errorf("contexts = %+v, want only %s replacing %q", got, name, replaces)
+		}
+	}
+	rename := func(from, to string) {
+		t.Helper()
+		if err := m.RenameContext(from, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := m.SetCredentialMapping(kubeadmContext, "aws-vault", "work"); err != nil {
+		t.Fatal(err)
+	}
+	rename(kubeadmContext, "prod")
+	only("prod", kubeadmContext)
+	ping("prod", "v1.31.0")
+	if kc, _ := m.Kubeconfig(); kc.CurrentContext != "prod" {
+		t.Errorf("current context = %q", kc.CurrentContext)
+	}
+	if got := contextsByName(t, m)["prod"]; got.Namespace != "shop" || got.Cluster != "kubernetes" || got.User != "kubernetes-admin" {
+		t.Errorf("details changed: %+v", got)
+	}
+	if data, _ := os.ReadFile(addedFiles(t, m)[0]); strings.Contains(string(data), "token") {
+		t.Error("a rename copied the credentials")
+	}
+	// The hidden original must not count as another copy of the cluster.
+	same := KubeconfigSource{Content: ownText}
+	if in, err := m.InspectKubeconfig(same, "prod"); err != nil || in.Contexts[0].Problem != "" {
+		t.Errorf("inspect = %+v, %v", in, err)
+	}
+	// A new manager is a restart.
+	m = readyManager()
+	only("prod", kubeadmContext)
+
+	rename("prod", kubeadmContext)
+	only(kubeadmContext, "")
+	if files := addedFiles(t, m); len(files) != 0 {
+		t.Errorf("left %v", files)
+	}
+
+	bad := KubeconfigSource{Content: kubeadmConfig(two.URL, embeddedCA(two), "bad")}
+	if err := m.ReplaceKubeconfig(context.Background(), kubeadmContext, bad, kubeadmContext); err == nil {
+		t.Error("accepted bad credentials")
+	}
+	only(kubeadmContext, "")
+	good := KubeconfigSource{Content: kubeadmConfig(two.URL, embeddedCA(two), "good")}
+	if err := m.ReplaceKubeconfig(context.Background(), kubeadmContext, good, kubeadmContext); err != nil {
+		t.Fatal(err)
+	}
+	only(kubeadmContext, kubeadmContext)
+	ping(kubeadmContext, "v1.32.0")
+	rename(kubeadmContext, "prod")
+	only("prod", kubeadmContext)
+	ping("prod", "v1.32.0")
+	rename("prod", kubeadmContext)
+	ping(kubeadmContext, "v1.32.0")
+	rename(kubeadmContext, "prod")
+
+	if err := m.RemoveCluster("prod"); err != nil {
+		t.Fatal(err)
+	}
+	only(kubeadmContext, "")
+	ping(kubeadmContext, "v1.31.0")
+	if mapping, ok := m.creds.mapping(kubeadmContext); !ok || mapping.Profile != "work" || m.creds.hasMapping("prod") {
+		t.Error("the credential mapping did not come back")
+	}
+	if data, _ := os.ReadFile(own); string(data) != ownText {
+		t.Error("the user's kubeconfig changed")
 	}
 }

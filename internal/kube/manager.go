@@ -159,9 +159,13 @@ func (m *ClientManager) emitContextsChanged() {
 func (m *ClientManager) refreshLoadingRules() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.rules.Precedence = append(
+	standIns, added := addedClusterFiles(m.clustersDir)
+	// The first file wins a name, so a stand-in goes ahead of the user's own
+	// files and any other added cluster after them.
+	m.rules.Precedence = slices.Concat(
+		standIns,
 		clientcmd.NewDefaultClientConfigLoadingRules().Precedence,
-		addedClusterFiles(m.clustersDir)...,
+		added,
 	)
 }
 

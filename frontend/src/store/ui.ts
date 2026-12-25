@@ -152,9 +152,14 @@ type UIState = {
   toggleContextTag: (name: string, tagId: string) => void
   clearContextTags: (name: string) => void
   setContextTags: (name: string, tagIds: string[]) => void
-  // renameContext and forgetContext follow a kubeconfig change for a context
-  // that is not connected: everything remembered under its name moves or goes.
+  // renameContext and forgetContext follow a kubeconfig change: everything
+  // remembered under the name moves or goes. A connected context stays connected
+  // under its new name; one being forgotten must be disconnected first.
   renameContext: (name: string, newName: string) => void
+  // Counts reconnects per context. A replaced kubeconfig keeps the name, so
+  // nothing else tells the watches, views and shells to start over.
+  contextSessions: Record<string, number>
+  reconnectContext: (name: string) => void
   forgetContext: (name: string) => void
   addCustomTag: (def: CustomTagDef) => void
   removeCustomTag: (id: string) => void
@@ -319,7 +324,12 @@ function replaceContext(s: UIState, name: string, newName: string | null) {
   persistDefaultContext(defaultContext)
   persistLastSession(lastSession)
   persistNamespacesByContext(namespacesByContext)
+  const active = effectiveContextList(s)
   return {
+    ...(active.includes(name) && {
+      ...normalizeContexts(replaceIn(active), namespacesByContext),
+      activeGroupId: s.activeGroupId,
+    }),
     contextTags,
     hiddenSidebarItemsByContext,
     contextGroups,
@@ -394,6 +404,7 @@ export const useUIStore = create<UIState>((set, get) => {
   }
 
   return {
+    contextSessions: {},
     contextHealth: {},
     setContextHealth: (update) => set((s) => {
       const contextHealth = update(s.contextHealth)
@@ -737,6 +748,17 @@ export const useUIStore = create<UIState>((set, get) => {
         return { contextTags: next }
       }),
     renameContext: (name, newName) => set((s) => replaceContext(s, name, newName)),
+    reconnectContext: (name) =>
+      set((s) => {
+        const active = effectiveContextList(s)
+        return {
+          contextSessions: { ...s.contextSessions, [name]: (s.contextSessions[name] ?? 0) + 1 },
+          ...(active.includes(name) && {
+            ...normalizeContexts(active, s.namespacesByContext),
+            activeGroupId: s.activeGroupId,
+          }),
+        }
+      }),
     forgetContext: (name) => set((s) => replaceContext(s, name, null)),
     addCustomTag: (def) =>
       set((s) => {

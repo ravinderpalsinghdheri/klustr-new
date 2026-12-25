@@ -25,8 +25,11 @@ type ContextInfo struct {
 	AWSVaultExec   bool   `json:"awsVaultExec"`
 	AWSProfileHint string `json:"awsProfileHint"`
 	// Added marks a cluster added in Klustr, which can be renamed and removed;
-	// the others live in the user's own kubeconfig.
+	// the others live in the user's own kubeconfig, which Klustr never edits.
 	Added bool `json:"added"`
+	// Replaces names the context of the user's own kubeconfig that this added
+	// one stands in for; empty otherwise.
+	Replaces string `json:"replaces"`
 }
 
 type Kubeconfig struct {
@@ -35,7 +38,7 @@ type Kubeconfig struct {
 }
 
 func loadRawConfig(rules *clientcmd.ClientConfigLoadingRules, addedDir string) (*Kubeconfig, error) {
-	raw, err := rules.Load()
+	raw, err := loadVisibleConfig(rules, addedDir)
 	if err != nil {
 		return nil, err
 	}
@@ -58,6 +61,7 @@ func loadRawConfig(rules *clientcmd.ClientConfigLoadingRules, addedDir string) (
 		}
 		if id := addedClusterID(addedDir, c.LocationOfOrigin); id != "" {
 			info.Added = true
+			info.Replaces = replacedContext(c)
 			info.Cluster = unscopedEntryName(info.Cluster, id)
 			info.User = unscopedEntryName(info.User, id)
 		}

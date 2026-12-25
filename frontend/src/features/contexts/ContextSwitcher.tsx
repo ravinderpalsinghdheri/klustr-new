@@ -16,6 +16,7 @@ import { ProviderIcon, ProviderIconStack } from '@/features/_shared/providerIcon
 import { onKubeChange } from '@/lib/events'
 import { useActiveContexts, useUIStore } from '@/store/ui'
 import { COLOR_PALETTE, resolveTagMeta } from './contextTagMeta'
+import { usageLabel } from './connection'
 import { EditClusterDialog } from './EditClusterDialog'
 import { TagBadge } from './TagBadge'
 
@@ -27,6 +28,7 @@ export function ContextSwitcher() {
   const [editing, setEditing] = useState<ContextInfo | null>(null)
 
   const activeContexts = useActiveContexts()
+  const contextHealth = useUIStore((s) => s.contextHealth)
   const toggleAggregated = useUIStore((s) => s.toggleAggregatedContext)
   const clearAggregated = useUIStore((s) => s.clearAggregatedContexts)
   const setAggregatedContexts = useUIStore((s) => s.setAggregatedContexts)
@@ -186,6 +188,7 @@ export function ContextSwitcher() {
               <CommandGroup heading="Kubeconfig contexts">
                 {contexts.map((c) => {
                   const isActive = activeSet.has(c.name)
+                  const status = usageLabel(isActive, contextHealth[c.name])
                   const isAutoConnect = c.name === autoConnectContext
                   const tagMetas = (contextTags[c.name] ?? [])
                     .map((id) => resolveTagMeta(id, customTags))
@@ -223,14 +226,13 @@ export function ContextSwitcher() {
                             </span>
                           )}
                         </div>
-                        {(c.server || c.cluster) && (
-                          <div
-                            className="truncate text-[11px] text-muted-foreground"
-                            title={c.server || c.cluster}
-                          >
-                            {c.server || c.cluster}
-                          </div>
-                        )}
+                        <div
+                          className="truncate text-[11px] text-muted-foreground"
+                          title={c.server || c.cluster}
+                        >
+                          <span className={status.textClass}>{status.text}</span>
+                          {(c.server || c.cluster) && <> · {c.server || c.cluster}</>}
+                        </div>
                       </div>
                       <button
                         type="button"

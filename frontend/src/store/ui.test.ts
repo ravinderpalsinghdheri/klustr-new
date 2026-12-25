@@ -684,6 +684,25 @@ describe('renaming and forgetting a context', () => {
     expect(Object.values(localStorage).join()).not.toContain('old')
   })
 
+  it('keeps a connected context connected under its new name', () => {
+    useUIStore.setState({ selectedContext: 'old', aggregatedContexts: [], selectedNamespaces: ['a'] })
+    useUIStore.getState().renameContext('old', 'zeta')
+    expect(useUIStore.getState()).toMatchObject({ selectedContext: 'zeta', aggregatedContexts: [], selectedNamespaces: ['a'] })
+
+    useUIStore.setState({ selectedContext: null, aggregatedContexts: ['other', 'zeta'], activeGroupId: 'g' })
+    useUIStore.getState().renameContext('zeta', 'alpha')
+    expect(useUIStore.getState()).toMatchObject({ selectedContext: null, aggregatedContexts: ['alpha', 'other'], activeGroupId: 'g' })
+  })
+
+  it('does not touch the connection when another context is renamed', () => {
+    useUIStore.setState({ selectedContext: 'other', aggregatedContexts: [] })
+    const resource = { kind: 'Pod', name: 'p', namespace: 'c', contextName: 'other' }
+    useUIStore.setState({ selectedResource: resource as never })
+    useUIStore.getState().renameContext('old', 'zeta')
+    expect(useUIStore.getState().selectedContext).toBe('other')
+    expect(useUIStore.getState().selectedResource).toBe(resource)
+  })
+
   it('drops everything stored under a removed name', () => {
     useUIStore.getState().forgetContext('old')
     const s = useUIStore.getState()

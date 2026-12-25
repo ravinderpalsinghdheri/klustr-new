@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -32,6 +33,8 @@ const (
 	ConnectionFailed = "failed"
 
 	anonymousUser = "system:anonymous"
+
+	reachabilityTimeout = 5 * time.Second
 )
 
 // ConnectionResult is the outcome of a connection test. Message is written for
@@ -73,6 +76,87 @@ func (m *ClientManager) TestKubeconfig(ctx context.Context, src KubeconfigSource
 	}
 	result := checkKubeconfig(ctx, cfg)
 	return &result, nil
+}
+
+// TestReachability checks only that this computer can open a TCP connection to
+// a context's API server, as telnet would. No credential is used.
+func (m *ClientManager) TestReachability(ctx context.Context, contextName string) ConnectionResult {
+	m.waitEnvReady(ctx)
+	cfg, err := m.restConfig(contextName)
+	if err != nil {
+		return ConnectionResult{Status: ConnectionDisconnected, Message: "The kubeconfig cannot be used.", Detail: err.Error()}
+	}
+	return checkReachability(ctx, cfg)
+}
+
+// TestKubeconfigReachability is TestReachability for a kubeconfig that is not
+// stored yet.
+func (m *ClientManager) TestKubeconfigReachability(ctx context.Context, src KubeconfigSource, contextName string) (*ConnectionResult, error) {
+	m.waitEnvReady(ctx)
+	kubeconfig, err := loadContext(src, contextName)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := clientcmd.NewNonInteractiveClientConfig(*kubeconfig, kubeconfig.CurrentContext, &clientcmd.ConfigOverrides{}, nil).ClientConfig()
+	if err != nil {
+		return nil, err
+	}
+	result := checkReachability(ctx, cfg)
+	return &result, nil
+}
+
+func checkReachability(ctx context.Context, cfg *rest.Config) ConnectionResult {
+	addr, err := apiServerAddress(cfg)
+	if err != nil {
+		return ConnectionResult{Status: ConnectionDisconnected, Message: "The API server address in the kubeconfig is not valid.", Detail: err.Error()}
+	}
+	dialer := net.Dialer{Timeout: reachabilityTimeout}
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		message := unreachableMessage(err, addr)
+		if cfg.Proxy != nil {
+			message += " The kubeconfig uses a proxy, which this direct test skips."
+		}
+		return ConnectionResult{Status: ConnectionDisconnected, Message: message, Detail: err.Error()}
+	}
+	_ = conn.Close()
+	return ConnectionResult{Status: ConnectionConnected, Message: "TCP connection to " + addr + " succeeded."}
+}
+
+// apiServerAddress returns the host:port of the API server, with the scheme's
+// default port when the kubeconfig names none.
+func apiServerAddress(cfg *rest.Config) (string, error) {
+	u, _, err := rest.DefaultServerUrlFor(cfg)
+	if err != nil {
+		return "", err
+	}
+	if u.Hostname() == "" {
+		return "", fmt.Errorf("no host in %q", u.Redacted())
+	}
+	port := u.Port()
+	if port == "" {
+		port = "443"
+		if u.Scheme == "http" {
+			port = "80"
+		}
+	}
+	return net.JoinHostPort(u.Hostname(), port), nil
+}
+
+func unreachableMessage(err error, addr string) string {
+	var (
+		dns     *net.DNSError
+		timeout net.Error
+	)
+	switch {
+	case errors.As(err, &dns):
+		return "The address of " + addr + " could not be found. Check the network or VPN."
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return addr + " refused the connection. Check that the API server is running."
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
+		return addr + " did not answer in time. Check the network, VPN or firewall."
+	}
+	return addr + " cannot be reached. Check the network or VPN."
 }
 
 func checkKubeconfig(ctx context.Context, cfg *clientcmdapi.Config) ConnectionResult {

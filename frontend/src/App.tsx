@@ -299,6 +299,7 @@ type NavEntry = { kind: 'view'; view: ResourceView } | { kind: 'crd'; key: strin
 
 function App() {
   const activeContexts = useActiveContexts()
+  const contextSessions = useUIStore((s) => s.contextSessions)
   const globalReadOnly = useUIStore((s) => s.globalReadOnly)
   const selectedView = useUIStore((s) => s.selectedView)
   const setSelectedView = useUIStore((s) => s.setSelectedView)
@@ -450,22 +451,28 @@ function App() {
   // contexts actually leaving the set are stopped, which also keeps the
   // "already-attached contexts aren't restarted" invariant.
   const watchedContextsRef = useRef<string[]>([])
+  const watchedSessionsRef = useRef(contextSessions)
   useEffect(() => {
     const prev = watchedContextsRef.current
+    const prevSessions = watchedSessionsRef.current
     const removed = prev.filter((ctx) => !activeContexts.includes(ctx))
-    const added = activeContexts.filter((ctx) => !prev.includes(ctx))
+    // The backend stopped these itself when their kubeconfig was replaced, so
+    // they start again without a stopWatch that could land after the start.
+    const restarted = activeContexts.filter(
+      (ctx) => prev.includes(ctx) && prevSessions[ctx] !== contextSessions[ctx],
+    )
+    const added = activeContexts.filter((ctx) => !prev.includes(ctx) || restarted.includes(ctx))
     watchedContextsRef.current = activeContexts
-    for (const ctx of removed) {
-      api.stopWatch(ctx).catch(console.error)
-      clearCRDContext(ctx)
-    }
+    watchedSessionsRef.current = contextSessions
+    for (const ctx of removed) api.stopWatch(ctx).catch(console.error)
+    for (const ctx of [...removed, ...restarted]) clearCRDContext(ctx)
     // Only drop the resource data of contexts actually leaving the set; a full
     // wipe would flash retained contexts' tables to skeleton until their
     // (effect-driven) reload lands. Full reset on a true disconnect.
     if (activeContexts.length === 0) {
       resetResources()
     } else {
-      for (const ctx of removed) clearResourceContext(ctx)
+      for (const ctx of [...removed, ...restarted]) clearResourceContext(ctx)
     }
     resetCRDs()
     resetHelm()
@@ -504,6 +511,7 @@ function App() {
     }
   }, [
     activeContexts,
+    contextSessions,
     resetResources,
     clearResourceContext,
     clearCRDContext,
@@ -669,7 +677,10 @@ function App() {
 
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
             <main className="flex min-h-0 flex-1 overflow-hidden">
-              <ResourceWorkspace><MainView /></ResourceWorkspace>
+              {/* Views hold data of their own, which a replaced kubeconfig makes stale. */}
+              <ResourceWorkspace key={activeContexts.map((ctx) => contextSessions[ctx] ?? 0).join()}>
+                <MainView />
+              </ResourceWorkspace>
             </main>
             <TerminalDrawer />
           </div>

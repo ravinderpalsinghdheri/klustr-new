@@ -478,7 +478,7 @@ func (m *ClientManager) contextServers() map[string]string {
 	if m.rules == nil {
 		return out
 	}
-	raw, err := m.loadingRules().Load()
+	raw, err := loadVisibleConfig(m.loadingRules(), m.clustersDir)
 	if err != nil {
 		return out
 	}

@@ -22,10 +22,12 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
-import { api, type ConnectionResult, type ContextInfo } from '@/lib/api'
+import { api, type ContextInfo } from '@/lib/api'
 import { useNamespaceFavorites } from '@/store/namespaceFavorites'
+import { useTerminalStore } from '@/store/terminals'
 import { useActiveContexts, useUIStore } from '@/store/ui'
 import { ClusterFields, type ClusterFieldValues } from './ClusterFields'
+import { reachabilityLabel } from './connection'
 import { ConnectionTest } from './ConnectionTest'
 import { ErrorBox } from './ErrorBox'
 import { KubeconfigPicker, type KubeconfigChoice } from './KubeconfigPicker'
@@ -36,10 +38,11 @@ export function EditClusterDialog({
   onClose,
 }: {
   context: ContextInfo
-  onTested?: (result: ConnectionResult) => void
+  onTested?: () => void
   onClose: () => void
 }) {
   const isActive = useActiveContexts().includes(context.name)
+  const detailDirty = useUIStore((s) => s.detailDirty)
   const [fields, setFields] = useState<ClusterFieldValues>(() => ({
     contextName: context.name,
     tags: useUIStore.getState().contextTags[context.name] ?? [],
@@ -53,10 +56,19 @@ export function EditClusterDialog({
   const save = useMutation({
     mutationFn: async () => {
       if (choice) await api.replaceKubeconfig(context.name, choice.source, choice.context.name)
-      if (newName !== context.name) {
-        await api.renameContext(context.name, newName)
+      if (newName === context.name) {
+        if (choice) useUIStore.getState().reconnectContext(context.name)
+      } else {
+        try {
+          await api.renameContext(context.name, newName)
+        } catch (err) {
+          // The replacement is in place and has stopped the old sessions.
+          if (choice) useUIStore.getState().reconnectContext(context.name)
+          throw err
+        }
         useUIStore.getState().renameContext(context.name, newName)
         useNamespaceFavorites.getState().rename(context.name, newName)
+        useTerminalStore.getState().renameContext(context.name, newName)
       }
       useUIStore.getState().setContextTags(newName, fields.tags)
     },
@@ -66,8 +78,13 @@ export function EditClusterDialog({
   const remove = useMutation({
     mutationFn: () => api.removeCluster(context.name),
     onSuccess: () => {
-      useUIStore.getState().forgetContext(context.name)
-      useNamespaceFavorites.getState().clear(context.name)
+      if (!context.replaces) {
+        useUIStore.getState().forgetContext(context.name)
+        useNamespaceFavorites.getState().clear(context.name)
+      } else if (context.replaces !== context.name) {
+        useUIStore.getState().renameContext(context.name, context.replaces)
+        useNamespaceFavorites.getState().rename(context.name, context.replaces)
+      }
       toast.success(`Removed ${context.name}`)
       onClose()
     },
@@ -75,11 +92,18 @@ export function EditClusterDialog({
 
   const pending = save.isPending || remove.isPending
   const error = save.error ?? remove.error
-  const locked = !context.added
-    ? 'This context comes from your own kubeconfig, which Klustr does not change.'
-    : isActive
-      ? 'Disconnect from this cluster to rename its context, replace its kubeconfig or remove it.'
-      : null
+  const editingYaml = isActive && detailDirty
+  const own = !context.added || context.replaces !== ''
+  const note = editingYaml
+    ? 'Save or discard your open YAML changes to rename this context or replace its kubeconfig.'
+    : [
+        own && 'Changes stay in Klustr; your own kubeconfig file is not modified.',
+        isActive &&
+          'Renaming or replacing reconnects the cluster: its port-forwards close and its shells restart.',
+        isActive && context.added && 'Disconnect to remove the cluster.',
+      ]
+        .filter(Boolean)
+        .join(' ')
 
   return (
     <>
@@ -88,7 +112,11 @@ export function EditClusterDialog({
           <DialogHeader>
             <DialogTitle>Cluster details</DialogTitle>
             <DialogDescription>
-              {context.added ? 'Added in Klustr.' : 'From your own kubeconfig.'}
+              {!context.added
+                ? 'From your own kubeconfig.'
+                : context.replaces
+                  ? 'From your own kubeconfig, changed in Klustr.'
+                  : 'Added in Klustr.'}
             </DialogDescription>
           </DialogHeader>
           <div className="-mx-4 flex max-h-[65vh] min-w-0 flex-col gap-4 overflow-y-auto px-4 py-1">
@@ -104,7 +132,8 @@ export function EditClusterDialog({
                 setFields(next)
                 if (save.error) save.reset()
               }}
-              contextNameLocked={locked}
+              contextNameLocked={editingYaml}
+              contextNameNote={note}
               disabled={pending}
             />
             {replacing ? (
@@ -123,27 +152,25 @@ export function EditClusterDialog({
                 />
               </section>
             ) : (
-              context.added &&
-              !isActive && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="self-start"
-                  onClick={() => setReplacing(true)}
-                  disabled={pending}
-                >
-                  Replace kubeconfig…
-                </Button>
-              )
+              <Button
+                variant="outline"
+                size="sm"
+                className="self-start"
+                onClick={() => setReplacing(true)}
+                disabled={pending || editingYaml}
+              >
+                Replace Kubeconfig
+              </Button>
             )}
             <ConnectionTest
               key={choiceCount}
               test={() =>
                 choice
-                  ? api.testKubeconfig(choice.source, choice.context.name)
-                  : api.testConnection(context.name)
+                  ? api.testKubeconfigReachability(choice.source, choice.context.name)
+                  : api.testReachability(context.name)
               }
-              onResult={(result) => !choice && onTested?.(result)}
+              labelFor={reachabilityLabel}
+              onResult={() => !choice && onTested?.()}
               disabled={pending}
             />
           </div>
@@ -175,8 +202,9 @@ export function EditClusterDialog({
           <AlertDialogHeader>
             <AlertDialogTitle>Remove {context.name} from Klustr?</AlertDialogTitle>
             <AlertDialogDescription>
-              Klustr deletes its copy of the kubeconfig. The cluster and the original file are not
-              affected.
+              {context.replaces
+                ? `Klustr drops its changes, and "${context.replaces}" from your own kubeconfig shows again. The cluster and your file are not affected.`
+                : 'Klustr deletes its copy of the kubeconfig. The cluster and the original file are not affected.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

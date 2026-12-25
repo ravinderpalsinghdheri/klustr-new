@@ -983,9 +983,15 @@ export interface ContextInfo {
 
     /**
      * Added marks a cluster added in Klustr, which can be renamed and removed;
-     * the others live in the user's own kubeconfig.
+     * the others live in the user's own kubeconfig, which Klustr never edits.
      */
     "added": boolean;
+
+    /**
+     * Replaces names the context of the user's own kubeconfig that this added
+     * one stands in for; empty otherwise.
+     */
+    "replaces": string;
 }
 
 export interface CredentialProviderInfo {

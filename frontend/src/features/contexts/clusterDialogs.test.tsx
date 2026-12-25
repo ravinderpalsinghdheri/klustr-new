@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   removeCluster: vi.fn(),
   testConnection: vi.fn(),
   testKubeconfig: vi.fn(),
+  testReachability: vi.fn(),
+  testKubeconfigReachability: vi.fn(),
   replaceKubeconfig: vi.fn(),
 }))
 vi.mock('@/lib/api', () => ({ api: mocks }))
@@ -35,6 +37,7 @@ const initial = useUIStore.getState()
 const context = (name: string, added = true): ContextInfo => ({
   name,
   added,
+  replaces: '',
   cluster: 'kubernetes',
   server: `https://${name}.test`,
   user: 'admin',
@@ -148,6 +151,22 @@ it('renames an added cluster and carries its tags over', async () => {
   expect(onClose).toHaveBeenCalled()
 })
 
+it('renames a connected cluster and its terminals, but not over unsaved YAML', async () => {
+  const { useTerminalStore } = await import('@/store/terminals')
+  useTerminalStore.getState().openTab('a')
+  useUIStore.setState({ selectedContext: 'a', detailDirty: true })
+  await render(<EditClusterDialog context={context('a')} onClose={onClose} />)
+  expect(field('Context name').disabled).toBe(true)
+  await act(async () => useUIStore.setState({ detailDirty: false }))
+  expect(document.body.textContent).toContain('reconnects the cluster')
+  await type(field('Context name'), 'lab')
+  await click('Save')
+  expect(mocks.renameContext).toHaveBeenCalledWith('a', 'lab')
+  expect(useUIStore.getState().selectedContext).toBe('lab')
+  expect(useTerminalStore.getState().tabs.map((t) => t.contextName)).toEqual(['lab'])
+  expect(onClose).toHaveBeenCalled()
+})
+
 it('changes nothing when the rename is refused', async () => {
   useUIStore.setState({ contextTags: { a: ['dev'] } })
   mocks.renameContext.mockRejectedValue('a context named "b" already exists')
@@ -159,32 +178,86 @@ it('changes nothing when the rename is refused', async () => {
   expect(onClose).not.toHaveBeenCalled()
 })
 
-it('locks the context name and removal for a context from the user kubeconfig', async () => {
+it('renames and replaces a context from the user kubeconfig, but does not remove it', async () => {
   await render(<EditClusterDialog context={context('a', false)} onClose={onClose} />)
-  expect(field('Context name').disabled).toBe(true)
+  expect(document.body.textContent).toContain('your own kubeconfig file is not modified')
   expect(document.body.textContent).not.toContain('Remove')
+  expect(button('Replace Kubeconfig').disabled).toBe(false)
   await click('Staging')
+  await type(field('Context name'), 'lab')
   await click('Save')
-  expect(mocks.renameContext).not.toHaveBeenCalled()
-  expect(useUIStore.getState().contextTags).toEqual({ a: ['staging'] })
+  expect(mocks.renameContext).toHaveBeenCalledWith('a', 'lab')
+  expect(useUIStore.getState().contextTags).toEqual({ lab: ['staging'] })
 })
 
-it('tests an existing cluster on demand and says what is wrong', async () => {
+it('reconnects a connected cluster whose kubeconfig is replaced, even if the rename fails', async () => {
+  useUIStore.setState({ selectedContext: 'a', detailDirty: true })
+  mocks.pickKubeconfigFile.mockResolvedValue('/k/new')
+  mocks.inspectKubeconfig.mockResolvedValue({ currentContext: '', contexts: [candidate('x')] })
+  await render(<EditClusterDialog context={context('a')} onClose={onClose} />)
+  expect(button('Replace Kubeconfig').disabled).toBe(true)
+  await act(async () => useUIStore.setState({ detailDirty: false }))
+  await click('Replace Kubeconfig')
+  await click('Browse…')
+  mocks.replaceKubeconfig.mockRejectedValueOnce('rejected the credentials')
+  await click('Save')
+  expect(useUIStore.getState().contextSessions).toEqual({})
+
+  await type(field('Context name'), 'taken')
+  mocks.renameContext.mockRejectedValueOnce('already exists')
+  await click('Save')
+  expect(useUIStore.getState().contextSessions).toEqual({ a: 1 })
+  expect(onClose).not.toHaveBeenCalled()
+
+  await type(field('Context name'), 'a')
+  await click('Save')
+  expect(useUIStore.getState()).toMatchObject({ selectedContext: 'a', contextSessions: { a: 2 } })
+  expect(onClose).toHaveBeenCalled()
+})
+
+it('hands the settings back to the original context when its stand-in is removed', async () => {
+  useUIStore.setState({ contextTags: { lab: ['dev'] } })
+  await render(
+    <EditClusterDialog context={{ ...context('lab'), replaces: 'a' }} onClose={onClose} />,
+  )
+  await click('Remove')
+  expect(document.body.textContent).toContain('"a" from your own kubeconfig shows again')
+  await click('Remove')
+  expect(mocks.removeCluster).toHaveBeenCalledWith('lab')
+  expect(useUIStore.getState().contextTags).toEqual({ a: ['dev'] })
+})
+
+it('tests the TCP port of a cluster, as often as asked', async () => {
   const onTested = vi.fn()
-  mocks.testConnection.mockResolvedValueOnce({ status: 'connected', version: 'v1.31.0', message: 'ok', detail: '' })
+  const status = () => document.querySelector('[role=status]')!
+  mocks.testReachability.mockResolvedValueOnce({ status: 'connected', version: '', message: 'ok', detail: '' })
   await render(
     <EditClusterDialog context={context('a')} onTested={onTested} onClose={onClose} />,
   )
-  expect(mocks.testConnection).not.toHaveBeenCalled()
+  expect(mocks.testReachability).not.toHaveBeenCalled()
   await click('Test connection')
-  expect(mocks.testConnection).toHaveBeenCalledWith('a')
-  expect(document.body.textContent).toContain('Connected · Kubernetes v1.31.0')
-  expect(onTested).toHaveBeenCalledWith(expect.objectContaining({ status: 'connected' }))
+  expect(mocks.testReachability).toHaveBeenCalledWith('a')
+  expect(status().querySelector('span')).toMatchObject({ textContent: 'Connected' })
+  expect(onTested).toHaveBeenCalledTimes(1)
 
-  mocks.testConnection.mockResolvedValueOnce({ status: 'failed', version: '', message: 'The token expired', detail: '401' })
+  mocks.testReachability.mockResolvedValueOnce({ status: 'disconnected', version: '', message: 'refused', detail: 'dial tcp' })
   await click('Test connection')
-  expect(document.body.textContent).toContain('Connection failed')
-  expect(document.body.textContent).toContain('The token expired')
+  expect(status().querySelector('span')).toMatchObject({ textContent: 'Not Connected' })
+  expect(status().querySelector('span')!.className).toContain('text-destructive')
+  expect(status().textContent).toContain('refused')
+  expect(mocks.testConnection).not.toHaveBeenCalled()
+})
+
+it('tests the server of a replacement kubeconfig before it is saved', async () => {
+  mocks.pickKubeconfigFile.mockResolvedValue('/k/new')
+  mocks.inspectKubeconfig.mockResolvedValue({ currentContext: '', contexts: [candidate('x')] })
+  mocks.testKubeconfigReachability.mockResolvedValue({ status: 'connected', version: '', message: 'ok', detail: '' })
+  await render(<EditClusterDialog context={context('a')} onClose={onClose} />)
+  await click('Replace Kubeconfig')
+  await click('Browse…')
+  await click('Test connection')
+  expect(mocks.testKubeconfigReachability).toHaveBeenCalledWith({ path: '/k/new', content: '' }, 'x')
+  expect(mocks.testReachability).not.toHaveBeenCalled()
 })
 
 it('tests a pasted kubeconfig before it is added', async () => {
@@ -225,7 +298,7 @@ it('replaces the kubeconfig of an existing cluster', async () => {
   mocks.inspectKubeconfig.mockResolvedValue({ currentContext: '', contexts: [candidate('x')] })
   mocks.replaceKubeconfig.mockRejectedValueOnce('rejected the credentials')
   await render(<EditClusterDialog context={context('a')} onClose={onClose} />)
-  await click('Replace kubeconfig…')
+  await click('Replace Kubeconfig')
   expect(button('Save').disabled).toBe(true)
   await click('Browse…')
   expect(mocks.inspectKubeconfig).toHaveBeenCalledWith({ path: '/k/new', content: '' }, 'a')

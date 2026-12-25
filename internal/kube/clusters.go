@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -17,14 +18,15 @@ import (
 	"time"
 	"unicode"
 
+	k8sruntime "k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
 
 // Clusters added in Klustr are kept as one kubeconfig file each, holding a
-// single context, in a directory Klustr owns. The files join the end of the
-// loading precedence, so the user's own kubeconfig is never written to and
-// always wins a name clash.
+// single context, in a directory Klustr owns; the user's own kubeconfig is
+// never written to. They join the end of the loading precedence, so the user's
+// file wins a name clash, except for a stand-in (see replacesExtension).
 
 const (
 	// maxKubeconfigSize bounds a picked file, which may be anything at all.
@@ -81,20 +83,92 @@ func addedClustersDir() string {
 	return filepath.Join(dir, "klustr", "clusters")
 }
 
-// addedClusterFiles lists the added kubeconfigs. A file that does not parse is
-// left out: one broken entry in the precedence makes every context unloadable.
-func addedClusterFiles(dir string) []string {
+// addedClusterFiles lists the added kubeconfigs, those standing in for one of
+// the user's own contexts apart. A file that does not parse is left out: one
+// broken entry in the precedence makes every context unloadable.
+func addedClusterFiles(dir string) (standIns, added []string) {
 	if dir == "" {
-		return []string{}
+		return nil, nil
 	}
 	paths, err := filepath.Glob(filepath.Join(dir, "*"+addedClusterExt))
 	if err != nil {
-		return []string{}
+		return nil, nil
 	}
-	return slices.DeleteFunc(paths, func(path string) bool {
-		_, err := clientcmd.LoadFromFile(path)
-		return err != nil
-	})
+	for _, path := range paths {
+		cfg, err := clientcmd.LoadFromFile(path)
+		if err != nil {
+			continue
+		}
+		standIn := false
+		for _, kctx := range cfg.Contexts {
+			standIn = standIn || replacedContext(kctx) != ""
+		}
+		if standIn {
+			standIns = append(standIns, path)
+		} else {
+			added = append(added, path)
+		}
+	}
+	return standIns, added
+}
+
+// replacesExtension marks a stored context that stands in for one of the user's
+// own kubeconfig, by that context's name. Renaming or replacing such a context
+// writes a stand-in, since the user's file is never edited.
+const replacesExtension = "klustr.dev/replaces"
+
+func replacedContext(kctx *clientcmdapi.Context) string {
+	ext, ok := kctx.Extensions[replacesExtension].(*k8sruntime.Unknown)
+	if !ok {
+		return ""
+	}
+	var name string
+	if err := json.Unmarshal(ext.Raw, &name); err != nil {
+		return ""
+	}
+	return name
+}
+
+func setReplacedContext(kctx *clientcmdapi.Context, name string) error {
+	delete(kctx.Extensions, replacesExtension)
+	if name == "" {
+		return nil
+	}
+	raw, err := json.Marshal(name)
+	if err != nil {
+		return err
+	}
+	if kctx.Extensions == nil {
+		kctx.Extensions = map[string]k8sruntime.Object{}
+	}
+	kctx.Extensions[replacesExtension] = &k8sruntime.Unknown{Raw: raw, ContentType: k8sruntime.ContentTypeJSON}
+	return nil
+}
+
+// loadVisibleConfig loads the merged kubeconfig without the user's contexts
+// that a renamed stand-in replaces.
+func loadVisibleConfig(rules *clientcmd.ClientConfigLoadingRules, addedDir string) (*clientcmdapi.Config, error) {
+	cfg, err := rules.Load()
+	if err != nil {
+		return nil, err
+	}
+	hidden := map[string]string{}
+	for name, kctx := range cfg.Contexts {
+		if addedClusterID(addedDir, kctx.LocationOfOrigin) == "" {
+			continue
+		}
+		original := cfg.Contexts[replacedContext(kctx)]
+		if original != nil && addedClusterID(addedDir, original.LocationOfOrigin) == "" {
+			hidden[replacedContext(kctx)] = name
+		}
+	}
+	for original, name := range hidden {
+		delete(cfg.Contexts, original)
+		if cfg.CurrentContext == original {
+			cfg.CurrentContext = name
+		}
+	}
+	return cfg, nil
 }
 
 // addedClusterID returns the id of the added cluster stored at path, or "" for
@@ -214,6 +288,7 @@ func displayCommand(exec *clientcmdapi.ExecConfig) string {
 func addedKubeconfig(cfg *clientcmdapi.Config, id, contextName string) *clientcmdapi.Config {
 	src := cfg.Contexts[cfg.CurrentContext]
 	kctx := src.DeepCopy()
+	delete(kctx.Extensions, replacesExtension)
 	kctx.Cluster = scopedEntryName(src.Cluster, id)
 	kctx.AuthInfo = scopedEntryName(src.AuthInfo, id)
 	out := clientcmdapi.NewConfig()
@@ -283,7 +358,7 @@ func writeAddedKubeconfig(path string, cfg *clientcmdapi.Config) error {
 }
 
 // InspectKubeconfig parses and validates a kubeconfig without contacting any
-// cluster or running any credential command. replacing names the added cluster
+// cluster or running any credential command. replacing names the cluster
 // the kubeconfig is meant for, or is empty for a new one.
 func (m *ClientManager) InspectKubeconfig(src KubeconfigSource, replacing string) (*KubeconfigInspection, error) {
 	cfg, err := readKubeconfigSource(src)
@@ -291,6 +366,10 @@ func (m *ClientManager) InspectKubeconfig(src KubeconfigSource, replacing string
 		return nil, err
 	}
 	existing, err := m.loadingRules().Load()
+	if err != nil {
+		return nil, err
+	}
+	visible, err := loadVisibleConfig(m.loadingRules(), m.clustersDir)
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +390,7 @@ func (m *ClientManager) InspectKubeconfig(src KubeconfigSource, replacing string
 		}
 		if extracted, err := extractContext(cfg, src.Path, name); err != nil {
 			c.Problem = err.Error()
-		} else if dup := findDuplicate(existing, extracted, replacing); dup != "" {
+		} else if dup := findDuplicate(visible, extracted, replacing); dup != "" {
 			c.Problem = errDuplicateCluster(dup).Error()
 		}
 		out.Contexts = append(out.Contexts, c)
@@ -352,12 +431,11 @@ func (m *ClientManager) AddCluster(ctx context.Context, src KubeconfigSource, co
 	if err := m.assertNotDuplicate(cfg, ""); err != nil {
 		return nil, err
 	}
-	raw := make([]byte, 8)
-	if _, err := rand.Read(raw); err != nil {
+	path, err := m.newClusterPath()
+	if err != nil {
 		return nil, err
 	}
-	id := hex.EncodeToString(raw)
-	if err := writeAddedKubeconfig(filepath.Join(m.clustersDir, id+addedClusterExt), addedKubeconfig(cfg, id, newName)); err != nil {
+	if err := writeAddedKubeconfig(path, addedKubeconfig(cfg, addedClusterID(m.clustersDir, path), newName)); err != nil {
 		return nil, err
 	}
 	m.refreshLoadingRules()
@@ -365,12 +443,12 @@ func (m *ClientManager) AddCluster(ctx context.Context, src KubeconfigSource, co
 	return &AddedCluster{ContextName: newName, Version: result.Version}, nil
 }
 
-// ReplaceKubeconfig swaps the kubeconfig behind an added cluster for one context
-// of src, under the same rules as AddCluster. The entry keeps its name, so
-// nothing remembered about it is lost.
+// ReplaceKubeconfig swaps the kubeconfig behind a cluster for one context of
+// src, under the same rules as AddCluster. The entry keeps its name, so nothing
+// remembered about it is lost. Sessions are stopped; the caller reconnects.
 func (m *ClientManager) ReplaceKubeconfig(ctx context.Context, contextName string, src KubeconfigSource, srcContext string) error {
 	m.waitEnvReady(ctx)
-	if _, err := m.addedClusterPath(contextName); err != nil {
+	if _, _, err := m.storedCluster(contextName); err != nil {
 		return err
 	}
 	cfg, err := loadContext(src, srcContext)
@@ -384,14 +462,18 @@ func (m *ClientManager) ReplaceKubeconfig(ctx context.Context, contextName strin
 	m.clustersMu.Lock()
 	defer m.clustersMu.Unlock()
 	// Looked up again: the cluster may have been removed during the check.
-	path, err := m.addedClusterPath(contextName)
+	path, stored, err := m.storedCluster(contextName)
 	if err != nil {
 		return err
 	}
 	if err := m.assertNotDuplicate(cfg, contextName); err != nil {
 		return err
 	}
-	if err := writeAddedKubeconfig(path, addedKubeconfig(cfg, addedClusterID(m.clustersDir, path), contextName)); err != nil {
+	next := addedKubeconfig(cfg, addedClusterID(m.clustersDir, path), contextName)
+	if err := setReplacedContext(next.Contexts[contextName], replacedContext(stored.Contexts[contextName])); err != nil {
+		return err
+	}
+	if err := writeAddedKubeconfig(path, next); err != nil {
 		return err
 	}
 	m.StopWatch(contextName)
@@ -401,7 +483,7 @@ func (m *ClientManager) ReplaceKubeconfig(ctx context.Context, contextName strin
 }
 
 func (m *ClientManager) assertNotDuplicate(cfg *clientcmdapi.Config, except string) error {
-	existing, err := m.loadingRules().Load()
+	existing, err := loadVisibleConfig(m.loadingRules(), m.clustersDir)
 	if err != nil {
 		return err
 	}
@@ -411,6 +493,10 @@ func (m *ClientManager) assertNotDuplicate(cfg *clientcmdapi.Config, except stri
 	return nil
 }
 
+// refuseDuplicateClusters is off for now, so one cluster can be added more than
+// once under different context names. Names stay unique either way.
+var refuseDuplicateClusters = false
+
 func errDuplicateCluster(name string) error {
 	return fmt.Errorf("this cluster is already in Klustr as %q", name)
 }
@@ -419,6 +505,9 @@ func errDuplicateCluster(name string) error {
 // and namespace with the same credentials as cfg's current one. The same
 // server with other credentials is a different entry.
 func findDuplicate(existing, cfg *clientcmdapi.Config, except string) string {
+	if !refuseDuplicateClusters {
+		return ""
+	}
 	want, err := connectionIdentity(cfg, cfg.CurrentContext)
 	if err != nil {
 		return ""
@@ -467,25 +556,49 @@ func (m *ClientManager) assertContextNameFree(name string) error {
 	return nil
 }
 
-// addedClusterPath returns the file holding an added cluster's context. A
-// context from the user's own kubeconfig is refused: Klustr does not edit it.
-func (m *ClientManager) addedClusterPath(contextName string) (string, error) {
-	existing, err := m.loadingRules().Load()
-	if err != nil {
+func (m *ClientManager) newClusterPath() (string, error) {
+	if m.clustersDir == "" {
+		return "", errors.New("no user configuration directory to store the cluster in")
+	}
+	raw := make([]byte, 8)
+	if _, err := rand.Read(raw); err != nil {
 		return "", err
+	}
+	return filepath.Join(m.clustersDir, hex.EncodeToString(raw)+addedClusterExt), nil
+}
+
+// storedCluster returns the file Klustr keeps a context in and its contents.
+// For a context of the user's own kubeconfig that is a stand-in not written
+// yet. It holds only the context entry: the cluster and user it names still
+// come from the user's file, so credentials rotated there keep working.
+func (m *ClientManager) storedCluster(contextName string) (string, *clientcmdapi.Config, error) {
+	existing, err := loadVisibleConfig(m.loadingRules(), m.clustersDir)
+	if err != nil {
+		return "", nil, err
 	}
 	kctx := existing.Contexts[contextName]
 	if kctx == nil {
-		return "", fmt.Errorf("context %q not found", contextName)
+		return "", nil, fmt.Errorf("context %q not found", contextName)
 	}
-	if addedClusterID(m.clustersDir, kctx.LocationOfOrigin) == "" {
-		return "", fmt.Errorf("context %q comes from your own kubeconfig, which Klustr does not change", contextName)
+	if addedClusterID(m.clustersDir, kctx.LocationOfOrigin) != "" {
+		cfg, err := clientcmd.LoadFromFile(kctx.LocationOfOrigin)
+		return kctx.LocationOfOrigin, cfg, err
 	}
-	return kctx.LocationOfOrigin, nil
+	path, err := m.newClusterPath()
+	if err != nil {
+		return "", nil, err
+	}
+	standIn := kctx.DeepCopy()
+	if err := setReplacedContext(standIn, contextName); err != nil {
+		return "", nil, err
+	}
+	cfg := clientcmdapi.NewConfig()
+	cfg.Contexts[contextName] = standIn
+	return path, cfg, nil
 }
 
-// RenameContext renames the context of a cluster added in Klustr. Sessions on
-// the old name are stopped, since every client and watcher is keyed by it.
+// RenameContext renames a context within Klustr. Sessions on the old name are
+// stopped, since every client and watcher is keyed by it.
 func (m *ClientManager) RenameContext(contextName, newName string) error {
 	if contextName == newName {
 		return nil
@@ -495,16 +608,20 @@ func (m *ClientManager) RenameContext(contextName, newName string) error {
 	}
 	m.clustersMu.Lock()
 	defer m.clustersMu.Unlock()
-	path, err := m.addedClusterPath(contextName)
+	path, cfg, err := m.storedCluster(contextName)
 	if err != nil {
 		return err
 	}
-	if err := m.assertContextNameFree(newName); err != nil {
-		return err
-	}
-	cfg, err := clientcmd.LoadFromFile(path)
+	existing, err := m.loadingRules().Load()
 	if err != nil {
 		return err
+	}
+	restoring := newName == replacedContext(cfg.Contexts[contextName])
+	if taken := existing.Contexts[newName]; taken != nil {
+		// Only the user's own context that this one stands in for may be there.
+		if !restoring || addedClusterID(m.clustersDir, taken.LocationOfOrigin) != "" {
+			return errContextNameTaken(newName)
+		}
 	}
 	cfg.Contexts[newName] = cfg.Contexts[contextName]
 	delete(cfg.Contexts, contextName)
@@ -516,12 +633,26 @@ func (m *ClientManager) RenameContext(contextName, newName string) error {
 			return err
 		}
 	}
-	if err := writeAddedKubeconfig(path, cfg); err != nil {
+	if restoring && len(cfg.Clusters) == 0 {
+		// Back to the original name with nothing else changed: no stand-in needed.
+		err = os.Remove(path)
+	} else {
+		err = writeAddedKubeconfig(path, cfg)
+	}
+	if err != nil {
 		return err
 	}
 	if mapped {
 		_ = m.creds.clearMapping(contextName)
 	}
+	// The guard moves before the frontend knows the new name, so a connected
+	// read-only cluster is never writable in between.
+	m.mu.Lock()
+	if m.readOnly[contextName] {
+		m.readOnly[newName] = true
+		delete(m.readOnly, contextName)
+	}
+	m.mu.Unlock()
 	m.StopWatch(contextName)
 	m.refreshLoadingRules()
 	m.emitContextsChanged()
@@ -529,15 +660,30 @@ func (m *ClientManager) RenameContext(contextName, newName string) error {
 }
 
 // RemoveCluster forgets a cluster added in Klustr. The cluster itself and the
-// kubeconfig it was added from are untouched.
+// kubeconfig it was added from are untouched. Removing a stand-in brings the
+// user's own context back, with its credential mapping.
 func (m *ClientManager) RemoveCluster(contextName string) error {
 	m.clustersMu.Lock()
 	defer m.clustersMu.Unlock()
-	path, err := m.addedClusterPath(contextName)
+	existing, err := loadVisibleConfig(m.loadingRules(), m.clustersDir)
 	if err != nil {
 		return err
 	}
-	if m.creds.hasMapping(contextName) {
+	kctx := existing.Contexts[contextName]
+	if kctx == nil {
+		return fmt.Errorf("context %q not found", contextName)
+	}
+	path := kctx.LocationOfOrigin
+	if addedClusterID(m.clustersDir, path) == "" {
+		return fmt.Errorf("context %q comes from your own kubeconfig, which Klustr does not change", contextName)
+	}
+	original := replacedContext(kctx)
+	if mapping, ok := m.creds.mapping(contextName); ok && original != contextName {
+		if original != "" {
+			if err := m.creds.setMapping(original, mapping); err != nil {
+				return err
+			}
+		}
 		if err := m.creds.clearMapping(contextName); err != nil {
 			return err
 		}

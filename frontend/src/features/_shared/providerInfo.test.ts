@@ -13,6 +13,7 @@ function ctx(name: string, execCommand = ''): ContextInfo {
     awsExec: execCommand === 'aws',
     awsVaultExec: execCommand === 'aws-vault',
     awsProfileHint: '',
+    replaces: '',
     added: false,
   }
 }

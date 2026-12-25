@@ -38,6 +38,7 @@ import { providerMeta, versionProbeTargets } from '@/features/_shared/providerIn
 import { api, type ConnectionResult, type ContextInfo } from '@/lib/api'
 import { onKubeChange } from '@/lib/events'
 import {
+  useActiveContexts,
   useUIStore,
   type ContextGroup,
   type LastSession,
@@ -52,7 +53,7 @@ import {
 } from './contextTagMeta'
 import { ContextTagMenuContent } from './ContextTagPicker'
 import { AddClusterDialog } from './AddClusterDialog'
-import { connectionLabel, untestedLabel } from './connection'
+import { usageLabel } from './connection'
 import { EditClusterDialog } from './EditClusterDialog'
 import {
   CredentialHelpersHint,
@@ -512,9 +513,15 @@ export function ConnectionsScreen() {
       {editingCluster && (
         <EditClusterDialog
           context={editingCluster}
-          onTested={(result) =>
-            setConnections((prev) => ({ ...prev, [editingCluster.name]: result }))
-          }
+          // The dialog only tests the TCP port; the card's version and the
+          // reason in its tooltip come from the full check.
+          onTested={() => {
+            const { name } = editingCluster
+            api
+              .testConnection(name)
+              .then((result) => setConnections((prev) => ({ ...prev, [name]: result })))
+              .catch(() => {})
+          }}
           onClose={() => setEditingCluster(null)}
         />
       )}
@@ -1320,7 +1327,9 @@ function ContextCard({
   const cluster = context.cluster && context.cluster !== context.name ? context.cluster : null
   const host = !cluster ? hostnameOf(context.server) : null
   const version = connection?.version && shortenK8sVersion(connection.version)
-  const status = connection ? connectionLabel(connection) : untestedLabel(context)
+  const active = useActiveContexts().includes(context.name)
+  const health = useUIStore((s) => s.contextHealth[context.name])
+  const status = usageLabel(active, health)
   const secondary = cluster ?? host
   return (
     <li>
@@ -1421,7 +1430,7 @@ function ContextCard({
           </div>
           <div
             className={`mt-1 flex items-center gap-1.5 text-[11px] ${status.textClass}`}
-            title={connection?.message}
+            title={connection?.status === 'connected' ? undefined : connection?.message}
           >
             <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${status.dotClass}`} />
             {status.text}
