@@ -1,4 +1,4 @@
-
+# Replace the existing Klustr name with Infrastructure in the application header/sidebar branding,
 Add a **Timestamps** option in both locations:
 
 1. **Deployment → Logs**
