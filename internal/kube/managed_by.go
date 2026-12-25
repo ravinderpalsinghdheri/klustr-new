@@ -478,7 +478,7 @@ func (m *ClientManager) contextServers() map[string]string {
 	if m.rules == nil {
 		return out
 	}
-	raw, err := m.rules.Load()
+	raw, err := m.loadingRules().Load()
 	if err != nil {
 		return out
 	}

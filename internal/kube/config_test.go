@@ -91,7 +91,7 @@ func TestLoadRawConfig(t *testing.T) {
 	}
 
 	rules := &clientcmd.ClientConfigLoadingRules{ExplicitPath: path}
-	kc, err := loadRawConfig(rules)
+	kc, err := loadRawConfig(rules, "")
 	if err != nil {
 		t.Fatalf("loadRawConfig: %v", err)
 	}
@@ -129,7 +129,7 @@ func TestLoadRawConfigExecHints(t *testing.T) {
 	}
 
 	rules := &clientcmd.ClientConfigLoadingRules{ExplicitPath: path}
-	kc, err := loadRawConfig(rules)
+	kc, err := loadRawConfig(rules, "")
 	if err != nil {
 		t.Fatalf("loadRawConfig: %v", err)
 	}
@@ -159,7 +159,7 @@ func TestLoadRawConfigExecHints(t *testing.T) {
 
 func TestLoadRawConfigMissingFile(t *testing.T) {
 	rules := &clientcmd.ClientConfigLoadingRules{ExplicitPath: filepath.Join(t.TempDir(), "nope")}
-	if _, err := loadRawConfig(rules); err == nil {
+	if _, err := loadRawConfig(rules, ""); err == nil {
 		t.Fatal("expected error for missing file")
 	}
 }

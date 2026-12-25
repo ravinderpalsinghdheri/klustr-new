@@ -40,6 +40,7 @@ export const AGGREGATED_CONTEXTS_KEY = 'klustr-aggregated-contexts'
 export const NAMESPACES_BY_CONTEXT_KEY = 'klustr-namespaces-by-context'
 export const GLOBAL_READ_ONLY_KEY = 'klustr-read-only'
 export const CONTEXT_TAGS_KEY = 'klustr-context-tags'
+export const CONTEXT_ALIASES_KEY = 'klustr-context-aliases'
 export const CUSTOM_TAGS_KEY = 'klustr-custom-tags'
 export const CONTEXT_GROUPS_KEY = 'klustr-context-groups'
 export const LAST_SESSION_KEY = 'klustr-last-session'
@@ -365,6 +366,26 @@ export function readContextTags(): Record<string, ContextTag[]> {
 
 export function persistContextTags(map: Record<string, ContextTag[]>) {
   localStorage.setItem(CONTEXT_TAGS_KEY, JSON.stringify(map))
+}
+
+// ---- context display names -------------------------------------------------
+
+export function readContextAliases(): Record<string, string> {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(CONTEXT_ALIASES_KEY) ?? '{}') as unknown
+    if (!parsed || typeof parsed !== 'object') return {}
+    return Object.fromEntries(
+      Object.entries(parsed).filter(
+        (e): e is [string, string] => typeof e[1] === 'string' && e[1].length > 0,
+      ),
+    )
+  } catch {
+    return {}
+  }
+}
+
+export function persistContextAliases(map: Record<string, string>) {
+  localStorage.setItem(CONTEXT_ALIASES_KEY, JSON.stringify(map))
 }
 
 export function readCustomTags(): Record<string, CustomTagDef> {

@@ -24,6 +24,9 @@ type ContextInfo struct {
 	AWSExec        bool   `json:"awsExec"`
 	AWSVaultExec   bool   `json:"awsVaultExec"`
 	AWSProfileHint string `json:"awsProfileHint"`
+	// Added marks a cluster added in Klustr, which can be renamed and removed;
+	// the others live in the user's own kubeconfig.
+	Added bool `json:"added"`
 }
 
 type Kubeconfig struct {
@@ -31,7 +34,7 @@ type Kubeconfig struct {
 	CurrentContext string        `json:"currentContext"`
 }
 
-func loadRawConfig(rules *clientcmd.ClientConfigLoadingRules) (*Kubeconfig, error) {
+func loadRawConfig(rules *clientcmd.ClientConfigLoadingRules, addedDir string) (*Kubeconfig, error) {
 	raw, err := rules.Load()
 	if err != nil {
 		return nil, err
@@ -52,6 +55,11 @@ func loadRawConfig(rules *clientcmd.ClientConfigLoadingRules) (*Kubeconfig, erro
 		}
 		if auth, ok := raw.AuthInfos[c.AuthInfo]; ok && auth != nil {
 			applyExecHints(&info, auth.Exec)
+		}
+		if id := addedClusterID(addedDir, c.LocationOfOrigin); id != "" {
+			info.Added = true
+			info.Cluster = unscopedEntryName(info.Cluster, id)
+			info.User = unscopedEntryName(info.User, id)
 		}
 		contexts = append(contexts, info)
 	}

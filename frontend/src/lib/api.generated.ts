@@ -7,6 +7,7 @@ import { call, type Strict } from '@/lib/wailsCall'
 export type APIServiceDetail = Strict<kube.APIServiceDetail>
 export type APIServiceInfo = Strict<kube.APIServiceInfo>
 export type AccessSubject = Strict<kube.AccessSubject>
+export type AddedCluster = Strict<kube.AddedCluster>
 export type AdmissionPolicyAuditAnnotation = Strict<kube.AdmissionPolicyAuditAnnotation>
 export type AdmissionPolicyBindingDetail = Strict<kube.AdmissionPolicyBindingDetail>
 export type AdmissionPolicyBindingInfo = Strict<kube.AdmissionPolicyBindingInfo>
@@ -73,6 +74,7 @@ export type ClusterRoleInfo = Strict<kube.ClusterRoleInfo>
 export type ConditionDetail = Strict<kube.ConditionDetail>
 export type ConfigMapDetail = Strict<kube.ConfigMapDetail>
 export type ConfigMapInfo = Strict<kube.ConfigMapInfo>
+export type ConnectionResult = Strict<kube.ConnectionResult>
 export type ContainerDetail = Strict<kube.ContainerDetail>
 export type ContainerEnvFrom = Strict<kube.ContainerEnvFrom>
 export type ContainerEnvVar = Strict<kube.ContainerEnvVar>
@@ -219,6 +221,9 @@ export type KarpenterNodePoolInfo = Strict<kube.KarpenterNodePoolInfo>
 export type KarpenterResolvedRequirement = Strict<kube.KarpenterResolvedRequirement>
 export type KarpenterResolvedResource = Strict<kube.KarpenterResolvedResource>
 export type Kubeconfig = Strict<kube.Kubeconfig>
+export type KubeconfigCandidate = Strict<kube.KubeconfigCandidate>
+export type KubeconfigInspection = Strict<kube.KubeconfigInspection>
+export type KubeconfigSource = Strict<kube.KubeconfigSource>
 export type KyvernoAttestation = Strict<kube.KyvernoAttestation>
 export type KyvernoAttestor = Strict<kube.KyvernoAttestor>
 export type KyvernoAutogenRule = Strict<kube.KyvernoAutogenRule>
@@ -385,6 +390,7 @@ export type WorkloadRevision = Strict<kube.WorkloadRevision>
 export type UpdateResult = Strict<update.Result>
 
 export const generatedApi = {
+  addCluster: call(bindings.AddCluster),
   addHelmRepo: call(bindings.AddHelmRepo),
   applyResourceYAML: call(bindings.ApplyResourceYAML),
   approveCertificateSigningRequest: call(bindings.ApproveCertificateSigningRequest),
@@ -539,6 +545,7 @@ export const generatedApi = {
   getWorkloadRevisionTemplate: call(bindings.GetWorkloadRevisionTemplate),
   getWorkloadsOverview: call(bindings.GetWorkloadsOverview),
   helmChartVersions: call(bindings.HelmChartVersions),
+  inspectKubeconfig: call(bindings.InspectKubeconfig),
   installHelmRelease: call(bindings.InstallHelmRelease),
   isMetricsServerKlustrManaged: call(bindings.IsMetricsServerKlustrManaged),
   listAPIServices: call(bindings.ListAPIServices),
@@ -697,6 +704,7 @@ export const generatedApi = {
   patchHPAReplicas: call(bindings.PatchHPAReplicas),
   patchSecretValue: call(bindings.PatchSecretValue),
   pauseKEDAScaledObject: call(bindings.PauseKEDAScaledObject),
+  pickKubeconfigFile: call(bindings.PickKubeconfigFile),
   pingContext: call(bindings.PingContext),
   podLogTargets: call(bindings.PodLogTargets),
   podsForOwner: call(bindings.PodsForOwner),
@@ -705,8 +713,11 @@ export const generatedApi = {
   recommendInsecureKubeletTLS: call(bindings.RecommendInsecureKubeletTLS),
   reconcileFluxResource: call(bindings.ReconcileFluxResource),
   refreshArgoApplication: call(bindings.RefreshArgoApplication),
+  removeCluster: call(bindings.RemoveCluster),
   removeHelmRepo: call(bindings.RemoveHelmRepo),
+  renameContext: call(bindings.RenameContext),
   renewCertificate: call(bindings.RenewCertificate),
+  replaceKubeconfig: call(bindings.ReplaceKubeconfig),
   rerunTektonPipelineRun: call(bindings.RerunTektonPipelineRun),
   resizeExec: call(bindings.ResizeExec),
   resizeLocalTerminal: call(bindings.ResizeLocalTerminal),
@@ -746,6 +757,8 @@ export const generatedApi = {
   syncArgoApplication: call(bindings.SyncArgoApplication),
   tektonPipelineRunsForPipeline: call(bindings.TektonPipelineRunsForPipeline),
   tektonRunState: call(bindings.TektonRunState),
+  testConnection: call(bindings.TestConnection),
+  testKubeconfig: call(bindings.TestKubeconfig),
   uninstallHelmRelease: call(bindings.UninstallHelmRelease),
   updateHelmRepos: call(bindings.UpdateHelmRepos),
   upgradeHelmRelease: call(bindings.UpgradeHelmRelease),

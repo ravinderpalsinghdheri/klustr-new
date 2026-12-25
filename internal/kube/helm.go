@@ -113,11 +113,11 @@ type helmManager struct {
 
 	mu      sync.Mutex
 	configs map[string]*action.Configuration
-	rules   *clientcmd.ClientConfigLoadingRules
+	rules   func() *clientcmd.ClientConfigLoadingRules
 	creds   *credentialManager
 }
 
-func newHelmManager(rules *clientcmd.ClientConfigLoadingRules, creds *credentialManager) (*helmManager, error) {
+func newHelmManager(rules func() *clientcmd.ClientConfigLoadingRules, creds *credentialManager) (*helmManager, error) {
 	// Inherit helm CLI's repo config + cache paths (cli.New() honors HELM_* env
 	// vars and falls back to helm's platform defaults). Sharing the paths means
 	// repositories added via `helm repo add` are immediately usable inside
@@ -167,7 +167,7 @@ func (h *helmManager) configFor(contextName, namespace string) (*action.Configur
 		return cfg, nil
 	}
 
-	getter := &restClientGetter{rules: h.rules, contextName: contextName, namespace: namespace, creds: h.creds}
+	getter := &restClientGetter{rules: h.rules(), contextName: contextName, namespace: namespace, creds: h.creds}
 	c := &action.Configuration{}
 	if err := c.Init(getter, namespace, "secret", func(format string, v ...interface{}) {}); err != nil {
 		return nil, err

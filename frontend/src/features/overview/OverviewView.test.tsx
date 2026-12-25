@@ -20,6 +20,7 @@ vi.mock('@/lib/api', () => ({
   },
 }))
 vi.mock('@/store/ui', () => ({
+  useContextLabel: () => String,
   useActiveContexts: () => mocks.contexts,
   useIsAggregated: () => true,
   useUIStore: () => undefined,

@@ -24,6 +24,7 @@ vi.mock('@/lib/events', () => ({
   deltaTouches: () => true,
 }))
 vi.mock('@/store/ui', () => ({
+  useContextLabel: () => String,
   useUIStore: (selector: (state: object) => unknown) =>
     selector({
       openResource: mocks.open,

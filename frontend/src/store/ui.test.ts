@@ -653,3 +653,59 @@ describe('context groups', () => {
     expect(useUIStore.getState().activeGroupId).toBeNull()
   })
 })
+
+describe('renaming and forgetting a context', () => {
+  beforeEach(() => {
+    resetStore()
+    localStorage.clear()
+    useUIStore.setState({
+      contextAliases: { old: 'Shop', other: 'Other' },
+      contextTags: { old: ['prod'], other: ['dev'] },
+      contextGroups: [
+        { id: 'g', name: 'pair', contexts: ['old', 'other'], color: 'sky' },
+        { id: 'solo', name: 'solo', contexts: ['old'], color: 'sky' },
+      ],
+      defaultContext: 'old',
+      lastSession: { contexts: ['old', 'other'], groupId: 'g', at: 1 },
+      namespacesByContext: { old: ['a'], 'old\nother': ['b'], other: ['c'] },
+      hiddenSidebarItemsByContext: { old: ['pods'] },
+    })
+  })
+
+  it('moves everything stored under the old name', () => {
+    useUIStore.getState().renameContext('old', 'zeta')
+    const s = useUIStore.getState()
+    expect(s.contextAliases).toEqual({ zeta: 'Shop', other: 'Other' })
+    expect(s.contextTags).toEqual({ zeta: ['prod'], other: ['dev'] })
+    expect(s.contextGroups.map((g) => g.contexts)).toEqual([['zeta', 'other'], ['zeta']])
+    expect(s.defaultContext).toBe('zeta')
+    expect(s.lastSession?.contexts).toEqual(['zeta', 'other'])
+    // Keys list the contexts sorted, so the new name changes its position.
+    expect(s.namespacesByContext).toEqual({ zeta: ['a'], 'other\nzeta': ['b'], other: ['c'] })
+    expect(s.hiddenSidebarItemsByContext).toEqual({ zeta: ['pods'] })
+    expect(Object.values(localStorage).join()).not.toContain('old')
+    expect(JSON.parse(localStorage.getItem('klustr-context-aliases')!)).toEqual(s.contextAliases)
+  })
+
+  it('drops everything stored under a removed name', () => {
+    useUIStore.getState().forgetContext('old')
+    const s = useUIStore.getState()
+    expect(s.contextAliases).toEqual({ other: 'Other' })
+    expect(s.contextTags).toEqual({ other: ['dev'] })
+    expect(s.contextGroups).toHaveLength(1)
+    expect(s.contextGroups[0].contexts).toEqual(['other'])
+    expect(s.defaultContext).toBeNull()
+    expect(s.lastSession?.contexts).toEqual(['other'])
+    expect(s.namespacesByContext).toEqual({ other: ['c'] })
+    expect(s.hiddenSidebarItemsByContext).toEqual({})
+  })
+
+  it('treats a blank display name, or one equal to the context name, as none', () => {
+    const { setContextAlias } = useUIStore.getState()
+    setContextAlias('old', '  Store  ')
+    expect(useUIStore.getState().contextAliases.old).toBe('Store')
+    setContextAlias('old', ' ')
+    setContextAlias('other', 'other')
+    expect(useUIStore.getState().contextAliases).toEqual({})
+  })
+})

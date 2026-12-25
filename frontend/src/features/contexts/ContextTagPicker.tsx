@@ -22,7 +22,7 @@ import {
 } from './contextTagMeta'
 import { TagBadge } from './TagBadge'
 
-function NewTagForm({
+export function NewTagForm({
   onCreated,
   onCancel,
 }: {

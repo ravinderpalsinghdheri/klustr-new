@@ -115,6 +115,44 @@ func (a *App) PingContext(name string) (*kube.ServerVersion, error) {
 	return a.clients.Ping(a.ctx, name)
 }
 
+// PickKubeconfigFile returns the chosen path, or "" when the user cancels.
+func (a *App) PickKubeconfigFile() (string, error) {
+	return a.wails.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+		CanChooseFiles: true,
+		// The usual place, ~/.kube, is hidden.
+		ShowHiddenFiles: true,
+		Title:           "Select a kubeconfig file",
+	}).PromptForSingleSelection()
+}
+
+func (a *App) InspectKubeconfig(source kube.KubeconfigSource, replacing string) (*kube.KubeconfigInspection, error) {
+	return a.clients.InspectKubeconfig(source, replacing)
+}
+
+func (a *App) AddCluster(source kube.KubeconfigSource, contextName, newName string) (*kube.AddedCluster, error) {
+	return a.clients.AddCluster(a.ctx, source, contextName, newName)
+}
+
+func (a *App) ReplaceKubeconfig(contextName string, source kube.KubeconfigSource, sourceContext string) error {
+	return a.clients.ReplaceKubeconfig(a.ctx, contextName, source, sourceContext)
+}
+
+func (a *App) TestConnection(contextName string) kube.ConnectionResult {
+	return a.clients.TestConnection(a.ctx, contextName)
+}
+
+func (a *App) TestKubeconfig(source kube.KubeconfigSource, contextName string) (*kube.ConnectionResult, error) {
+	return a.clients.TestKubeconfig(a.ctx, source, contextName)
+}
+
+func (a *App) RenameContext(contextName, newName string) error {
+	return a.clients.RenameContext(contextName, newName)
+}
+
+func (a *App) RemoveCluster(contextName string) error {
+	return a.clients.RemoveCluster(contextName)
+}
+
 func (a *App) StartWatch(name string) error {
 	return a.clients.Watch(a.ctx, name)
 }

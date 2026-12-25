@@ -20,6 +20,7 @@ vi.mock('@/lib/events', () => ({
   },
 }))
 vi.mock('@/store/ui', () => ({
+  useContextLabel: () => String,
   useActiveContexts: () => mocks.contexts,
   useIsAggregated: () => mocks.contexts.length > 1,
   useUIStore: (select: (s: object) => unknown) => select({ openResourceInView: mocks.open }),

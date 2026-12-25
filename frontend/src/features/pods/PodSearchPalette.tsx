@@ -14,7 +14,7 @@ import { onKubeChange } from '@/lib/events'
 import { applyDeltaToList } from '@/lib/applyDelta'
 import { useContextResourceData } from '@/features/_shared/useContextResourceData'
 import { useResources } from '@/store/resources'
-import { useActiveContexts, useIsAggregated, useUIStore } from '@/store/ui'
+import { useActiveContexts, useContextLabel, useIsAggregated, useUIStore } from '@/store/ui'
 
 type Hit = { pod: PodInfo; ctx: string }
 
@@ -140,6 +140,7 @@ function useSearchPods(activeContexts: string[]) {
 type ResultsProps = { activeContexts: string[]; query: string; close: () => void }
 
 function PodSearchResults({ activeContexts, query, close }: ResultsProps) {
+  const labelOf = useContextLabel()
   const hits = useSearchPods(activeContexts)
   const isAggregated = useIsAggregated()
   const openResourceInView = useUIStore((s) => s.openResourceInView)
@@ -191,7 +192,7 @@ function PodSearchResults({ activeContexts, query, close }: ResultsProps) {
                 </div>
                 {isAggregated && (
                   <span className="ml-2 shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                    {ctx}
+                    {labelOf(ctx)}
                   </span>
                 )}
               </CommandItem>

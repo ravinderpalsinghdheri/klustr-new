@@ -93,14 +93,16 @@ type ClientManager struct {
 	creds       *credentialManager
 	appCtx      context.Context
 	credRewatch map[string]bool
+	// clustersDir holds the clusters added in Klustr (clusters.go); clustersMu
+	// serializes changes to it.
+	clustersDir string
+	clustersMu  sync.Mutex
 }
 
 func NewClientManager() *ClientManager {
-	rules := clientcmd.NewDefaultClientConfigLoadingRules()
 	creds := newCredentialManager()
-	helm, _ := newHelmManager(rules, creds)
 	m := &ClientManager{
-		rules:       rules,
+		rules:       clientcmd.NewDefaultClientConfigLoadingRules(),
 		cache:       make(map[string]*kubernetes.Clientset),
 		watchers:    make(map[string]*contextWatcher),
 		watchLocks:  make(map[string]*sync.Mutex),
@@ -109,13 +111,15 @@ func NewClientManager() *ClientManager {
 		terms:       newTerminalSessionManager(),
 		pf:          newPFManager(),
 		metrics:     newMetricsCache(),
-		helm:        helm,
 		readOnly:    make(map[string]bool),
 		draining:    make(map[string]bool),
 		envReady:    make(chan struct{}),
 		creds:       creds,
 		credRewatch: make(map[string]bool),
+		clustersDir: addedClustersDir(),
 	}
+	m.helm, _ = newHelmManager(m.loadingRules, creds)
+	m.refreshLoadingRules()
 	m.creds.setOnRefreshed(m.onCredentialsRefreshed)
 	return m
 }
@@ -150,13 +154,24 @@ func (m *ClientManager) emitContextsChanged() {
 }
 
 // refreshLoadingRules re-derives the kubeconfig search precedence after the
-// shell env import: KUBECONFIG may only exist in the login shell, and rules
-// snapshotted it at construction. helm shares the same rules pointer, so the
-// in-place swap propagates everywhere.
+// shell env import (KUBECONFIG may only exist in the login shell, and rules
+// snapshotted it at construction) and after an added cluster changes.
 func (m *ClientManager) refreshLoadingRules() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.rules.Precedence = clientcmd.NewDefaultClientConfigLoadingRules().Precedence
+	m.rules.Precedence = append(
+		clientcmd.NewDefaultClientConfigLoadingRules().Precedence,
+		addedClusterFiles(m.clustersDir)...,
+	)
+}
+
+// loadingRules returns a snapshot that does not race refreshLoadingRules,
+// which rewrites m.rules.Precedence under m.mu.
+func (m *ClientManager) loadingRules() *clientcmd.ClientConfigLoadingRules {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rules := *m.rules
+	return &rules
 }
 
 // waitEnvReady blocks until the shell env import finished. The fallback
@@ -210,15 +225,10 @@ func (m *ClientManager) SetOnChange(cb func(ContextChange)) {
 }
 
 func (m *ClientManager) Kubeconfig() (*Kubeconfig, error) {
-	// Read a lock-guarded snapshot of the loading rules: this stays fast (a local
-	// file read, no waiting on the shell-env import) yet does not race
-	// refreshLoadingRules, which rewrites m.rules.Precedence under m.mu. When the
-	// import finishes it emits _contexts so the Welcome screen re-lists and picks
-	// up a KUBECONFIG defined only in the login shell.
-	m.mu.Lock()
-	rules := *m.rules
-	m.mu.Unlock()
-	return loadRawConfig(&rules)
+	// This stays fast: a local file read, no waiting on the shell-env import.
+	// When the import finishes it emits _contexts so the Welcome screen re-lists
+	// and picks up a KUBECONFIG defined only in the login shell.
+	return loadRawConfig(m.loadingRules(), m.clustersDir)
 }
 
 func (m *ClientManager) Clientset(contextName string) (*kubernetes.Clientset, error) {
@@ -255,8 +265,12 @@ func (m *ClientManager) Ping(ctx context.Context, contextName string) (*ServerVe
 	if err != nil {
 		return nil, err
 	}
+	return pingServer(ctx, cfg, pingTimeout)
+}
+
+func pingServer(ctx context.Context, cfg *rest.Config, timeout time.Duration) (*ServerVersion, error) {
 	cfgCopy := *cfg
-	cfgCopy.Timeout = pingTimeout
+	cfgCopy.Timeout = timeout
 
 	cs, err := kubernetes.NewForConfig(&cfgCopy)
 	if err != nil {
@@ -478,7 +492,7 @@ func (m *ClientManager) AccessibleKinds(contextName string) []string {
 
 func (m *ClientManager) restConfig(contextName string) (*rest.Config, error) {
 	overrides := &clientcmd.ConfigOverrides{CurrentContext: contextName}
-	cfg, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(m.rules, overrides).ClientConfig()
+	cfg, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(m.loadingRules(), overrides).ClientConfig()
 	if err != nil {
 		return nil, err
 	}
@@ -635,7 +649,7 @@ func (m *ClientManager) CaptureCredentials(ctx context.Context, contextName stri
 // like the access-review test SAs. It's the seed value contextWatcher uses
 // when probing scoped list access for kinds the user lacks cluster-wide.
 func (m *ClientManager) contextDefaultNamespace(contextName string) string {
-	raw, err := m.rules.Load()
+	raw, err := m.loadingRules().Load()
 	if err != nil {
 		return ""
 	}
@@ -707,7 +721,7 @@ func (m *ClientManager) StartLocalTerminal(
 	onData TerminalDataFunc,
 	onClose TerminalCloseFunc,
 ) (string, error) {
-	return m.terms.start(parent, m.rules, contextName, cols, rows, onData, onClose)
+	return m.terms.start(parent, m.loadingRules(), contextName, cols, rows, onData, onClose)
 }
 
 func (m *ClientManager) SendLocalTerminalInput(sessionID, data string) {

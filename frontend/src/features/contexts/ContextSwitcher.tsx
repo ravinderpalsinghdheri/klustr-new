@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ChevronDown, LogOut } from 'lucide-react'
+import { ChevronDown, LogOut, Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Command,
@@ -13,8 +13,10 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { api, type ContextInfo } from '@/lib/api'
 import { ProviderIcon, ProviderIconStack } from '@/features/_shared/providerIcons'
-import { useActiveContexts, useUIStore } from '@/store/ui'
+import { onKubeChange } from '@/lib/events'
+import { useActiveContexts, useContextLabel, useUIStore } from '@/store/ui'
 import { COLOR_PALETTE, resolveTagMeta } from './contextTagMeta'
+import { EditClusterDialog } from './EditClusterDialog'
 import { TagBadge } from './TagBadge'
 
 export function ContextSwitcher() {
@@ -22,6 +24,8 @@ export function ContextSwitcher() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
+  const [editing, setEditing] = useState<ContextInfo | null>(null)
+  const labelOf = useContextLabel()
 
   const activeContexts = useActiveContexts()
   const toggleAggregated = useUIStore((s) => s.toggleAggregatedContext)
@@ -36,20 +40,25 @@ export function ContextSwitcher() {
 
   useEffect(() => {
     let cancelled = false
-    api
-      .listContexts()
-      .then((cfg) => {
-        if (cancelled) return
-        setContexts(cfg.contexts)
-        setLoading(false)
-      })
-      .catch((e: unknown) => {
-        if (cancelled) return
-        setError(String(e))
-        setLoading(false)
-      })
+    const load = () =>
+      api
+        .listContexts()
+        .then((cfg) => {
+          if (cancelled) return
+          setContexts(cfg.contexts)
+          setError(null)
+          setLoading(false)
+        })
+        .catch((e: unknown) => {
+          if (cancelled) return
+          setError(String(e))
+          setLoading(false)
+        })
+    void load()
+    const unsub = onKubeChange('_contexts', () => void load())
     return () => {
       cancelled = true
+      unsub()
     }
   }, [])
 
@@ -60,7 +69,7 @@ export function ContextSwitcher() {
       : activeContexts.length === 0
         ? 'Select context'
         : activeContexts.length === 1
-          ? activeContexts[0]
+          ? labelOf(activeContexts[0])
           : `${activeContexts.length} contexts`
   const activeContextInfos = activeContexts
     .map((name) => contexts.find((c) => c.name === name))
@@ -73,7 +82,7 @@ export function ContextSwitcher() {
         <Button
           variant="outline"
           disabled={loading || !!error}
-          title={activeContexts.length > 1 ? activeContexts.join(', ') : undefined}
+          title={activeContexts.length > 1 ? activeContexts.map(labelOf).join(', ') : undefined}
         >
           {activeContextInfos.length > 0 && (
             <ProviderIconStack
@@ -188,6 +197,7 @@ export function ContextSwitcher() {
                     <CommandItem
                       key={c.name}
                       value={c.name}
+                      keywords={[labelOf(c.name)]}
                       onSelect={() => {
                         setSelectedContext(c.name)
                         setOpen(false)
@@ -204,7 +214,7 @@ export function ContextSwitcher() {
                             className="min-w-0 flex-1 truncate text-sm font-medium"
                             title={c.name}
                           >
-                            {c.name}
+                            {labelOf(c.name)}
                           </span>
                           {tagMetas.map((m) => (
                             <TagBadge key={m.id} meta={m} size="xs" />
@@ -224,6 +234,19 @@ export function ContextSwitcher() {
                           </div>
                         )}
                       </div>
+                      <button
+                        type="button"
+                        aria-label={`Edit ${labelOf(c.name)}`}
+                        title="Cluster details"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setOpen(false)
+                          setEditing(c)
+                        }}
+                        className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      >
+                        <Pencil className="size-3.5" />
+                      </button>
                     </CommandItem>
                   )
                 })}
@@ -232,6 +255,13 @@ export function ContextSwitcher() {
           </CommandList>
         </Command>
       </PopoverContent>
+      {editing && (
+        <EditClusterDialog
+          context={editing}
+          contexts={contexts}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </Popover>
   )
 }

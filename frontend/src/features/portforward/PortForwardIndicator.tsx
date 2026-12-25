@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { api, type PortForwardInfo } from '@/lib/api'
 import { forwardAddress, forwardURL, routes } from './serviceForward'
 import { BrowserOpenURL } from '@/lib/runtime'
+import { useContextLabel } from '@/store/ui'
 import { usePortForwards } from '@/store/portForwards'
 
 export function PortForwardIndicator() {
@@ -85,6 +86,7 @@ export function PortForwardIndicator() {
 }
 
 function ForwardDetails({ info }: { info: PortForwardInfo }) {
+  const labelOf = useContextLabel()
   const url = forwardURL(info)
   const service = info.serviceName
   const unit = info.mode === 'page' ? 'load' : 'connection'
@@ -103,7 +105,7 @@ function ForwardDetails({ info }: { info: PortForwardInfo }) {
           <ExternalLink className="size-3 shrink-0" />
         </button>
       ) : <span className="max-w-full truncate font-mono" title={label}>{label}</span>}
-      <span className="max-w-full truncate text-muted-foreground">{info.namespace} · {info.context}</span>
+      <span className="max-w-full truncate text-muted-foreground">{info.namespace} · {labelOf(info.context)}</span>
       {service && info.status !== 'error' && <>
         <span className="text-muted-foreground">{routes.find((route) => route.id === info.mode)?.name} · {info.protocol.toUpperCase()} · {info.readyPods} ready</span>
         <div className="flex w-full items-center justify-between gap-2">

@@ -6,6 +6,7 @@ type State = {
   toggle: (contextName: string, namespace: string) => void
   setAll: (contextName: string, namespaces: string[]) => void
   clear: (contextName: string) => void
+  rename: (contextName: string, newName: string) => void
 }
 
 export const useNamespaceFavorites = create<State>()(
@@ -32,6 +33,11 @@ export const useNamespaceFavorites = create<State>()(
           const next = { ...s.byContext }
           delete next[contextName]
           return { byContext: next }
+        }),
+      rename: (contextName, newName) =>
+        set((s) => {
+          const { [contextName]: favorites, ...rest } = s.byContext
+          return favorites ? { byContext: { ...rest, [newName]: favorites } } : s
         }),
     }),
     { name: 'klustr.namespaceFavorites' },

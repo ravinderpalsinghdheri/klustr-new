@@ -12,6 +12,10 @@ import * as kube$0 from "../internal/kube/models.js";
 // @ts-ignore: Unused imports
 import * as update$0 from "../internal/update/models.js";
 
+export function AddCluster(source: kube$0.KubeconfigSource, contextName: string, newName: string): $CancellablePromise<kube$0.AddedCluster | null> {
+    return $Call.ByID(1620496570, source, contextName, newName);
+}
+
 export function AddHelmRepo(name: string, url: string): $CancellablePromise<void> {
     return $Call.ByID(1500685000, name, url);
 }
@@ -640,6 +644,10 @@ export function GetWorkloadsOverview(contextName: string, $namespace: string): $
 
 export function HelmChartVersions(repoName: string, chartName: string): $CancellablePromise<string[] | null> {
     return $Call.ByID(2896100666, repoName, chartName);
+}
+
+export function InspectKubeconfig(source: kube$0.KubeconfigSource, replacing: string): $CancellablePromise<kube$0.KubeconfigInspection | null> {
+    return $Call.ByID(1161226248, source, replacing);
 }
 
 export function InstallHelmRelease(opts: kube$0.HelmInstallOptions): $CancellablePromise<kube$0.HelmDryRunResult | null> {
@@ -1274,6 +1282,13 @@ export function PauseKEDAScaledObject(contextName: string, $namespace: string, n
     return $Call.ByID(1861190523, contextName, $namespace, name, replicas);
 }
 
+/**
+ * PickKubeconfigFile returns the chosen path, or "" when the user cancels.
+ */
+export function PickKubeconfigFile(): $CancellablePromise<string> {
+    return $Call.ByID(3683504301);
+}
+
 export function PingContext(name: string): $CancellablePromise<kube$0.ServerVersion | null> {
     return $Call.ByID(4084413612, name);
 }
@@ -1306,12 +1321,24 @@ export function RefreshArgoApplication(contextName: string, $namespace: string, 
     return $Call.ByID(1560869377, contextName, $namespace, name, mode);
 }
 
+export function RemoveCluster(contextName: string): $CancellablePromise<void> {
+    return $Call.ByID(1679680337, contextName);
+}
+
 export function RemoveHelmRepo(name: string): $CancellablePromise<void> {
     return $Call.ByID(810776357, name);
 }
 
+export function RenameContext(contextName: string, newName: string): $CancellablePromise<void> {
+    return $Call.ByID(1982795846, contextName, newName);
+}
+
 export function RenewCertificate(contextName: string, $namespace: string, name: string): $CancellablePromise<void> {
     return $Call.ByID(447122797, contextName, $namespace, name);
+}
+
+export function ReplaceKubeconfig(contextName: string, source: kube$0.KubeconfigSource, sourceContext: string): $CancellablePromise<void> {
+    return $Call.ByID(2373649732, contextName, source, sourceContext);
 }
 
 export function RerunTektonPipelineRun(contextName: string, $namespace: string, name: string): $CancellablePromise<string> {
@@ -1473,6 +1500,14 @@ export function TektonPipelineRunsForPipeline(contextName: string, $namespace: s
 
 export function TektonRunState(contextName: string, resource: string, $namespace: string, name: string): $CancellablePromise<string> {
     return $Call.ByID(3319875690, contextName, resource, $namespace, name);
+}
+
+export function TestConnection(contextName: string): $CancellablePromise<kube$0.ConnectionResult> {
+    return $Call.ByID(150102837, contextName);
+}
+
+export function TestKubeconfig(source: kube$0.KubeconfigSource, contextName: string): $CancellablePromise<kube$0.ConnectionResult | null> {
+    return $Call.ByID(4074210842, source, contextName);
 }
 
 export function UninstallHelmRelease(contextName: string, $namespace: string, name: string, keepHistory: boolean): $CancellablePromise<void> {

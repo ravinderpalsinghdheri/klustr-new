@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import { DEFAULT_DARK, DEFAULT_LIGHT, getTheme, type ThemeId } from '@/features/_shared/themes'
@@ -24,6 +25,7 @@ import {
   persistAggregatedContexts,
   persistCollapsedNavGroups,
   persistContextGroups,
+  persistContextAliases,
   persistContextTags,
   persistCustomTags,
   persistDefaultContext,
@@ -43,6 +45,7 @@ import {
   persistLogWrap,
   readCollapsedNavGroups,
   readContextGroups,
+  readContextAliases,
   readContextTags,
   readCustomTags,
   readDefaultContext,
@@ -109,6 +112,8 @@ type UIState = {
   expandedCRDGroups: string[]
   hiddenSidebarItemsByContext: Record<string, ResourceView[]>
   defaultContext: string | null
+  // Display names, by context name. Absent means the context name is shown.
+  contextAliases: Record<string, string>
   contextTags: Record<string, ContextTag[]>
   customTags: Record<string, CustomTagDef>
   contextGroups: ContextGroup[]
@@ -151,6 +156,12 @@ type UIState = {
   setDefaultContext: (name: string | null) => void
   toggleContextTag: (name: string, tagId: string) => void
   clearContextTags: (name: string) => void
+  setContextTags: (name: string, tagIds: string[]) => void
+  setContextAlias: (name: string, alias: string) => void
+  // renameContext and forgetContext follow a kubeconfig change for a context
+  // that is not connected: everything remembered under its name moves or goes.
+  renameContext: (name: string, newName: string) => void
+  forgetContext: (name: string) => void
   addCustomTag: (def: CustomTagDef) => void
   removeCustomTag: (id: string) => void
   upsertContextGroup: (group: ContextGroup) => void
@@ -271,6 +282,62 @@ function applyNamespaceSelection(
   return { selectedNamespaces: next, namespacesByContext: map }
 }
 
+function replaceKey<V>(
+  map: Record<string, V>,
+  name: string,
+  newName: string | null,
+): Record<string, V> {
+  if (!(name in map)) return map
+  const { [name]: value, ...rest } = map
+  return newName === null ? rest : { ...rest, [newName]: value }
+}
+
+// replaceContext rewrites every persisted per-context setting for a renamed
+// (or, with null, removed) context.
+function replaceContext(s: UIState, name: string, newName: string | null) {
+  const replaceIn = (list: readonly string[]) =>
+    list.flatMap((n) => (n !== name ? [n] : newName === null ? [] : [newName]))
+
+  const contextAliases = replaceKey(s.contextAliases, name, newName)
+  const contextTags = replaceKey(s.contextTags, name, newName)
+  const hiddenSidebarItemsByContext = replaceKey(s.hiddenSidebarItemsByContext, name, newName)
+  const contextGroups = s.contextGroups
+    .map((g) => ({ ...g, contexts: replaceIn(g.contexts) }))
+    .filter((g) => g.contexts.length > 0)
+  const defaultContext = s.defaultContext === name ? newName : s.defaultContext
+  const sessionContexts = replaceIn(s.lastSession?.contexts ?? [])
+  const lastSession =
+    s.lastSession && sessionContexts.length > 0
+      ? { ...s.lastSession, contexts: sessionContexts }
+      : null
+  // Keys here are whole context sets (see namespaceKey). A set that loses a
+  // member is a different selection, so it is dropped rather than shortened.
+  const namespacesByContext = Object.fromEntries(
+    Object.entries(s.namespacesByContext).flatMap(([key, namespaces]) => {
+      const contexts = key.split('\n')
+      if (!contexts.includes(name)) return [[key, namespaces]]
+      return newName === null ? [] : [[namespaceKey(dedupeSorted(replaceIn(contexts))), namespaces]]
+    }),
+  )
+
+  persistContextAliases(contextAliases)
+  persistContextTags(contextTags)
+  persistHiddenSidebarItemsByContext(hiddenSidebarItemsByContext)
+  persistContextGroups(contextGroups)
+  persistDefaultContext(defaultContext)
+  persistLastSession(lastSession)
+  persistNamespacesByContext(namespacesByContext)
+  return {
+    contextAliases,
+    contextTags,
+    hiddenSidebarItemsByContext,
+    contextGroups,
+    defaultContext,
+    lastSession,
+    namespacesByContext,
+  }
+}
+
 export const useUIStore = create<UIState>((set, get) => {
   const navigate = (action: () => void) => {
     if (!get().detailDirty) action()
@@ -370,6 +437,7 @@ export const useUIStore = create<UIState>((set, get) => {
     hiddenSidebarItemsByContext,
     expandedCRDGroups: readExpandedCRDGroups(),
     defaultContext: initialDefaultContext,
+    contextAliases: readContextAliases(),
     contextTags: readContextTags(),
     customTags: readCustomTags(),
     contextGroups: readContextGroups(),
@@ -670,6 +738,25 @@ export const useUIStore = create<UIState>((set, get) => {
         persistContextTags(next)
         return { contextTags: next }
       }),
+    setContextTags: (name, tagIds) =>
+      set((s) => {
+        const next = { ...s.contextTags }
+        if (tagIds.length === 0) delete next[name]
+        else next[name] = tagIds.slice(0, MAX_TAGS_PER_CONTEXT)
+        persistContextTags(next)
+        return { contextTags: next }
+      }),
+    setContextAlias: (name, alias) =>
+      set((s) => {
+        const next = { ...s.contextAliases }
+        const value = alias.trim()
+        if (!value || value === name) delete next[name]
+        else next[name] = value
+        persistContextAliases(next)
+        return { contextAliases: next }
+      }),
+    renameContext: (name, newName) => set((s) => replaceContext(s, name, newName)),
+    forgetContext: (name) => set((s) => replaceContext(s, name, null)),
     addCustomTag: (def) =>
       set((s) => {
         const next = { ...s.customTags, [def.id]: def }
@@ -722,6 +809,12 @@ export const useUIStore = create<UIState>((set, get) => {
       }),
   }
 })
+
+// Resolves a context name to what the UI shows for it.
+export function useContextLabel(): (name: string) => string {
+  const aliases = useUIStore((s) => s.contextAliases)
+  return useCallback((name: string) => aliases[name] ?? name, [aliases])
+}
 
 export function useActiveContexts(): string[] {
   return useUIStore(

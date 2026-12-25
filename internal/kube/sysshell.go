@@ -72,7 +72,7 @@ func (m *ClientManager) OpenPodExecInSystemTerminal(
 		shellPath = "/bin/sh"
 	}
 
-	kubeconfigPath, err := writeContextKubeconfig(m.rules, contextName)
+	kubeconfigPath, err := writeContextKubeconfig(m.loadingRules(), contextName)
 	if err != nil {
 		return err
 	}
@@ -160,7 +160,7 @@ func (m *ClientManager) OpenInSystemTerminal(contextName, appID string) error {
 		return fmt.Errorf("context name is required")
 	}
 
-	kubeconfigPath, err := writeContextKubeconfig(m.rules, contextName)
+	kubeconfigPath, err := writeContextKubeconfig(m.loadingRules(), contextName)
 	if err != nil {
 		return err
 	}

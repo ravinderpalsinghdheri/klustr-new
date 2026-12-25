@@ -39,6 +39,11 @@ export interface AccessSubject {
     "namespace": string;
 }
 
+export interface AddedCluster {
+    "contextName": string;
+    "version": string;
+}
+
 export interface AdmissionPolicyAuditAnnotation {
     "key": string;
     "valueExpression": string;
@@ -884,6 +889,17 @@ export interface ConfigMapInfo {
     "createdAt": string;
 }
 
+/**
+ * ConnectionResult is the outcome of a connection test. Message is written for
+ * the user; Detail is the underlying error and never holds a credential.
+ */
+export interface ConnectionResult {
+    "status": string;
+    "version": string;
+    "message": string;
+    "detail": string;
+}
+
 export interface ContainerDetail {
     "name": string;
     "image": string;
@@ -964,6 +980,12 @@ export interface ContextInfo {
     "awsExec": boolean;
     "awsVaultExec": boolean;
     "awsProfileHint": string;
+
+    /**
+     * Added marks a cluster added in Klustr, which can be renamed and removed;
+     * the others live in the user's own kubeconfig.
+     */
+    "added": boolean;
 }
 
 export interface CredentialProviderInfo {
@@ -2929,6 +2951,48 @@ export interface KarpenterResolvedResource {
 export interface Kubeconfig {
     "contexts": ContextInfo[] | null;
     "currentContext": string;
+}
+
+/**
+ * KubeconfigCandidate is one context of a kubeconfig that is about to be added.
+ */
+export interface KubeconfigCandidate {
+    "name": string;
+    "cluster": string;
+    "server": string;
+    "user": string;
+
+    /**
+     * SuggestedName is Name, or a free variant when a context already uses it.
+     */
+    "suggestedName": string;
+
+    /**
+     * ExecCommand is the credential command connecting would run. The UI shows
+     * it before the connection check, which is the first thing to run it.
+     */
+    "execCommand": string;
+    "insecure": boolean;
+
+    /**
+     * Problem says why the context cannot be added; empty when it is valid.
+     */
+    "problem": string;
+}
+
+export interface KubeconfigInspection {
+    "contexts": KubeconfigCandidate[] | null;
+    "currentContext": string;
+}
+
+/**
+ * KubeconfigSource is a kubeconfig the user picked or pasted. Path wins when
+ * both are set; a picked file is read in Go, so its contents never cross the
+ * binding.
+ */
+export interface KubeconfigSource {
+    "path": string;
+    "content": string;
 }
 
 /**
