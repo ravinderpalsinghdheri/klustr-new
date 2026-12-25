@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from 'react'
-import { Circle, Download, Ellipsis, Eraser, Filter, History, Pause, Play, Regex, TextWrap } from 'lucide-react'
+import { Circle, Clock, Download, Ellipsis, Eraser, Filter, History, Pause, Play, Regex, TextWrap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import {
@@ -24,6 +24,9 @@ type Props = {
   filterError: string | null
   streaming: boolean
   previous?: boolean
+  // Only views that offer timestamps pass this; the toggle is hidden otherwise.
+  onToggleTimestamps?: () => void
+  timestamps?: boolean
 }
 
 export function LogToolbar({
@@ -38,6 +41,8 @@ export function LogToolbar({
   filterError,
   streaming,
   previous = false,
+  onToggleTimestamps,
+  timestamps = false,
 }: Props) {
   const filterId = useId()
   const errorId = `${filterId}-error`
@@ -128,6 +133,21 @@ export function LogToolbar({
             <TextWrap />
             <span className="hidden @min-[38rem]/log-toolbar:inline">Wrap</span>
           </Button>
+          {onToggleTimestamps && (
+            <Button
+              type="button"
+              size="sm"
+              variant={timestamps ? 'secondary' : 'ghost'}
+              className="w-7 px-0 transition-colors @min-[38rem]/log-toolbar:w-28"
+              aria-pressed={timestamps}
+              aria-label="Timestamps"
+              title="Show the time of each log line (UTC)"
+              onClick={onToggleTimestamps}
+            >
+              <Clock />
+              <span className="hidden @min-[38rem]/log-toolbar:inline">Timestamps</span>
+            </Button>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button type="button" size="icon-sm" variant="ghost" aria-label="More log actions" title="More log actions">

@@ -44,6 +44,7 @@ type Props = {
   namespace: string
   selector: Record<string, string>
   title: string
+  timestampsOption?: boolean
 }
 
 type Session = {
@@ -52,7 +53,7 @@ type Session = {
   unsubClose: () => void
 }
 
-export function MultiPodLogsTab({ contextName, namespace, selector, title }: Props) {
+export function MultiPodLogsTab({ contextName, namespace, selector, title, timestampsOption = false }: Props) {
   const setLogWrap = useUIStore((s) => s.setLogWrap)
   const selectorKey = useMemo(
     () =>
@@ -69,6 +70,8 @@ export function MultiPodLogsTab({ contextName, namespace, selector, title }: Pro
   const [useRegex, setUseRegex] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const [tailLines, setTailLines] = useState(DEFAULT_TAIL_LINES)
+  const [showTimestamps, setShowTimestamps] = useState(false)
+  const timestamps = timestampsOption && showTimestamps
 
   const appliedPredicate = useMemo(() => {
     if (!filterValue) {
@@ -132,7 +135,7 @@ export function MultiPodLogsTab({ contextName, namespace, selector, title }: Pro
         const rawPrefix = `${target.pod}/${container} | `
         const prefixWidth = columnWidth(rawPrefix)
         api
-          .startPodLogs(contextName, namespace, target.pod, container, true, false, tailLines)
+          .startPodLogs(contextName, namespace, target.pod, container, true, false, tailLines, timestamps)
           .then((id) => {
             if (cancelled) {
               api.stopPodLogs(id).catch(() => {})
@@ -172,7 +175,7 @@ export function MultiPodLogsTab({ contextName, namespace, selector, title }: Pro
         EventsOff(`pod:logs:line:${s.id}`, `pod:logs:close:${s.id}`)
       }
     }
-  }, [contextName, namespace, targets, title, tailLines, append, appendMarker, reset])
+  }, [contextName, namespace, targets, title, tailLines, timestamps, append, appendMarker, reset])
 
   const saveLogs = () => {
     const lines = view.filteredText()
@@ -201,6 +204,8 @@ export function MultiPodLogsTab({ contextName, namespace, selector, title }: Pro
         onRegexChange={setUseRegex}
         filterError={filterError}
         streaming={streaming}
+        timestamps={timestamps}
+        onToggleTimestamps={timestampsOption ? () => setShowTimestamps((v) => !v) : undefined}
         source={
           <>
             <span className="min-w-0 flex-1 text-muted-foreground">

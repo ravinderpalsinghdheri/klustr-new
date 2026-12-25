@@ -431,7 +431,7 @@ func (g *sessionGate) wait() string {
 	return g.id
 }
 
-func (a *App) StartPodLogs(contextName, namespace, podName, container string, follow, previous bool, tailLines int) (string, error) {
+func (a *App) StartPodLogs(contextName, namespace, podName, container string, follow, previous bool, tailLines int, timestamps bool) (string, error) {
 	gate := newSessionGate()
 	id, err := a.clients.StartLogs(
 		a.ctx,
@@ -442,6 +442,7 @@ func (a *App) StartPodLogs(contextName, namespace, podName, container string, fo
 		follow,
 		previous,
 		int64(tailLines),
+		timestamps,
 		func(lines []string) {
 			if id := gate.wait(); id != "" {
 				a.emit("pod:logs:line:"+id, lines)

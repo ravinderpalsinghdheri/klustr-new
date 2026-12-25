@@ -34,9 +34,10 @@ type Props = {
   initialContainer?: string
   containerRequestId?: number
   active: boolean
+  timestampsOption?: boolean
 }
 
-export function PodLogsTab({ detail, contextName, initialContainer, containerRequestId, active }: Props) {
+export function PodLogsTab({ detail, contextName, initialContainer, containerRequestId, active, timestampsOption = false }: Props) {
   const fallbackContext = useUIStore((s) => s.selectedContext)
   const selectedContext = contextName ?? fallbackContext
   const setLogWrap = useUIStore((s) => s.setLogWrap)
@@ -69,9 +70,11 @@ export function PodLogsTab({ detail, contextName, initialContainer, containerReq
   }, [detail.containers, detail.initContainers, container])
   const showPrevious = previous && canPrevious
   const [tailLines, setTailLines] = useState(DEFAULT_TAIL_LINES)
+  const [showTimestamps, setShowTimestamps] = useState(false)
+  const timestamps = timestampsOption && showTimestamps
   // A start failure belongs to the stream that failed; switching container,
   // mode or tail leaves it behind instead of resetting it from the effect.
-  const streamKey = JSON.stringify([selectedContext, detail.namespace, detail.name, container, showPrevious, tailLines])
+  const streamKey = JSON.stringify([selectedContext, detail.namespace, detail.name, container, showPrevious, tailLines, timestamps])
   const [failure, setFailure] = useState<{ key: string; message: string } | null>(null)
   const error = failure?.key === streamKey ? failure.message : null
   const [streaming, setStreaming] = useState(false)
@@ -120,7 +123,7 @@ export function PodLogsTab({ detail, contextName, initialContainer, containerReq
     let unsubClose: (() => void) | null = null
 
     api
-      .startPodLogs(selectedContext, detail.namespace, detail.name, container, !showPrevious, showPrevious, tailLines)
+      .startPodLogs(selectedContext, detail.namespace, detail.name, container, !showPrevious, showPrevious, tailLines, timestamps)
       .then((id) => {
         if (cancelled) {
           api.stopPodLogs(id).catch(() => {})
@@ -151,7 +154,7 @@ export function PodLogsTab({ detail, contextName, initialContainer, containerReq
         EventsOff(`pod:logs:line:${sessionId}`, `pod:logs:close:${sessionId}`)
       }
     }
-  }, [selectedContext, detail.namespace, detail.name, container, showPrevious, tailLines, streamKey, append, appendMarker, reset])
+  }, [selectedContext, detail.namespace, detail.name, container, showPrevious, tailLines, timestamps, streamKey, append, appendMarker, reset])
 
   const saveLogs = () => {
     const lines = view.filteredText()
@@ -182,6 +185,8 @@ export function PodLogsTab({ detail, contextName, initialContainer, containerReq
         onRegexChange={setUseRegex}
         filterError={filterError}
         streaming={streaming}
+        timestamps={timestamps}
+        onToggleTimestamps={timestampsOption ? () => setShowTimestamps((v) => !v) : undefined}
         previous={showPrevious}
         source={
           <>

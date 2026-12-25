@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -21,7 +22,22 @@ const (
 	// saturate the bridge / renderer. Flush on whichever comes first.
 	logFlushInterval = 60 * time.Millisecond
 	logFlushMaxLines = 256
+	// Fixed width, so the messages after it line up.
+	logTimestampLayout = "2006-01-02T15:04:05.000Z"
 )
+
+// normalizeLogTimestamp rewrites the timestamp the kubelet puts in front of a
+// line to UTC milliseconds. The kubelet writes it in the node's own time zone,
+// so pods on different nodes could otherwise disagree. A line without one (such
+// as an error the kubelet writes into the stream) is returned unchanged.
+func normalizeLogTimestamp(line string) string {
+	stamp, message, _ := strings.Cut(line, " ")
+	t, err := time.Parse(time.RFC3339Nano, stamp)
+	if err != nil {
+		return line
+	}
+	return t.UTC().Format(logTimestampLayout) + " " + message
+}
 
 type LogBatchFunc func(lines []string)
 type LogCloseFunc func(err error)
@@ -49,14 +65,16 @@ func (mgr *logSessionManager) start(
 	namespace, podName, container string,
 	follow, previous bool,
 	tailLines int64,
+	timestamps bool,
 	onBatch LogBatchFunc,
 	onClose LogCloseFunc,
 ) (string, error) {
 	ctx, cancel := context.WithCancel(parent)
 	opts := &corev1.PodLogOptions{
-		Container: container,
-		Follow:    follow && !previous,
-		Previous:  previous,
+		Container:  container,
+		Follow:     follow && !previous,
+		Previous:   previous,
+		Timestamps: timestamps,
 	}
 	if tailLines > 0 {
 		opts.TailLines = &tailLines
@@ -94,8 +112,12 @@ func (mgr *logSessionManager) start(
 			scanner := bufio.NewScanner(stream)
 			scanner.Buffer(make([]byte, 64*1024), logScannerMaxLine)
 			for scanner.Scan() {
+				line := scanner.Text()
+				if timestamps {
+					line = normalizeLogTimestamp(line)
+				}
 				select {
-				case lineCh <- scanner.Text():
+				case lineCh <- line:
 				case <-ctx.Done():
 					return
 				}

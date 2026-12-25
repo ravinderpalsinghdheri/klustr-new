@@ -93,7 +93,7 @@ describe('PodLogsTab tail', () => {
 
   it('starts from the last 200 lines', async () => {
     await act(async () => root.render(<PodLogsTab detail={detail} contextName="cluster-a" active />))
-    expect(mocks.startPodLogs).toHaveBeenCalledWith('cluster-a', 'default', 'api-0', 'app', true, false, 200)
+    expect(mocks.startPodLogs).toHaveBeenCalledWith('cluster-a', 'default', 'api-0', 'app', true, false, 200, false)
     expect(mocks.view.reset).toHaveBeenLastCalledWith(expect.stringContaining('# streaming app (last 200 lines)'))
   })
 
@@ -102,7 +102,7 @@ describe('PodLogsTab tail', () => {
     await pick('Select how many lines to load', '0')
 
     expect(mocks.stopPodLogs).toHaveBeenCalledWith('log-1')
-    expect(mocks.startPodLogs).toHaveBeenLastCalledWith('cluster-a', 'default', 'api-0', 'app', true, false, 0)
+    expect(mocks.startPodLogs).toHaveBeenLastCalledWith('cluster-a', 'default', 'api-0', 'app', true, false, 0, false)
     expect(mocks.view.reset).toHaveBeenLastCalledWith(expect.stringContaining('# streaming app (whole log)'))
   })
 
@@ -113,7 +113,7 @@ describe('PodLogsTab tail', () => {
       container.querySelector<HTMLButtonElement>('button[aria-label="Show previous container logs"]')!.click()
     })
 
-    expect(mocks.startPodLogs).toHaveBeenLastCalledWith('cluster-a', 'default', 'api-0', 'app', false, true, 1000)
+    expect(mocks.startPodLogs).toHaveBeenLastCalledWith('cluster-a', 'default', 'api-0', 'app', false, true, 1000, false)
     expect(mocks.view.reset).toHaveBeenLastCalledWith(
       expect.stringContaining('# previous instance of app (last 1000 lines before termination)'),
     )
@@ -122,7 +122,7 @@ describe('PodLogsTab tail', () => {
     await act(async () => {
       container.querySelector<HTMLButtonElement>('button[aria-label="Show previous container logs"]')!.click()
     })
-    expect(mocks.startPodLogs).toHaveBeenLastCalledWith('cluster-a', 'default', 'api-0', 'app', true, false, 1000)
+    expect(mocks.startPodLogs).toHaveBeenLastCalledWith('cluster-a', 'default', 'api-0', 'app', true, false, 1000, false)
     expect(container.querySelector('[role="status"]')?.textContent).toBe('live')
   })
 
@@ -140,7 +140,7 @@ describe('PodLogsTab tail', () => {
     expect(previous.getAttribute('aria-pressed')).toBe('false')
     expect(previous.parentElement?.title).toContain('has not restarted')
     expect(container.querySelector('[role="status"]')?.textContent).toBe('live')
-    expect(mocks.startPodLogs).toHaveBeenLastCalledWith('cluster-a', 'default', 'api-0', 'sidecar', true, false, 200)
+    expect(mocks.startPodLogs).toHaveBeenLastCalledWith('cluster-a', 'default', 'api-0', 'sidecar', true, false, 200, false)
   })
 
   it('follows a new container link in the same mounted inspector without losing the tail selection', async () => {
@@ -149,7 +149,7 @@ describe('PodLogsTab tail', () => {
     await pick('Select how many lines to load', '1000')
     await act(async () => root.render(<PodLogsTab detail={multi} contextName="cluster-a" initialContainer="sidecar" active />))
 
-    expect(mocks.startPodLogs).toHaveBeenLastCalledWith('cluster-a', 'default', 'api-0', 'sidecar', true, false, 1000)
+    expect(mocks.startPodLogs).toHaveBeenLastCalledWith('cluster-a', 'default', 'api-0', 'sidecar', true, false, 1000, false)
     expect(mocks.stopPodLogs).toHaveBeenCalledWith('log-2')
 
     await pick('Select container', 'app')
@@ -177,8 +177,27 @@ describe('PodLogsTab tail', () => {
     await act(async () => render(2))
     expect(container.querySelector<HTMLSelectElement>('select[aria-label="Select container"]')?.value).toBe('app')
     expect(mocks.startPodLogs).toHaveBeenCalledTimes(starts + 1)
-    expect(mocks.startPodLogs).toHaveBeenLastCalledWith('cluster-a', 'default', 'api-0', 'app', true, false, 1000)
+    expect(mocks.startPodLogs).toHaveBeenLastCalledWith('cluster-a', 'default', 'api-0', 'app', true, false, 1000, false)
     await act(async () => render(3))
     expect(mocks.startPodLogs).toHaveBeenCalledTimes(starts + 1)
+  })
+
+  it('restarts the stream with timestamps when toggled, and back without them', async () => {
+    await act(async () => root.render(<PodLogsTab detail={detail} contextName="cluster-a" active timestampsOption />))
+    const toggle = () => container.querySelector<HTMLButtonElement>('button[aria-label="Timestamps"]')!
+    expect(toggle().getAttribute('aria-pressed')).toBe('false')
+
+    await act(async () => toggle().click())
+    expect(toggle().getAttribute('aria-pressed')).toBe('true')
+    expect(mocks.stopPodLogs).toHaveBeenCalledWith('log-1')
+    expect(mocks.startPodLogs).toHaveBeenLastCalledWith('cluster-a', 'default', 'api-0', 'app', true, false, 200, true)
+
+    await act(async () => toggle().click())
+    expect(mocks.startPodLogs).toHaveBeenLastCalledWith('cluster-a', 'default', 'api-0', 'app', true, false, 200, false)
+  })
+
+  it('hides the timestamps toggle unless the view offers it', async () => {
+    await act(async () => root.render(<PodLogsTab detail={detail} contextName="cluster-a" active />))
+    expect(container.querySelector('button[aria-label="Timestamps"]')).toBeNull()
   })
 })

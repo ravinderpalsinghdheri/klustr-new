@@ -86,8 +86,8 @@ describe('MultiPodLogsTab tail', () => {
     container.remove()
   })
 
-  const render = () => act(async () => {
-    root.render(<MultiPodLogsTab contextName="cluster-a" namespace="default" selector={selector} title="api" />)
+  const render = (timestampsOption = false) => act(async () => {
+    root.render(<MultiPodLogsTab contextName="cluster-a" namespace="default" selector={selector} title="api" timestampsOption={timestampsOption} />)
   })
 
   const pick = (value: string) => act(async () => {
@@ -107,9 +107,9 @@ describe('MultiPodLogsTab tail', () => {
       ['1000', '1,000 lines'],
     ])
     expect(mocks.startPodLogs.mock.calls).toEqual([
-      ['cluster-a', 'default', 'api-0', 'app', true, false, 50],
-      ['cluster-a', 'default', 'api-0', 'sidecar', true, false, 50],
-      ['cluster-a', 'default', 'api-1', 'app', true, false, 50],
+      ['cluster-a', 'default', 'api-0', 'app', true, false, 50, false],
+      ['cluster-a', 'default', 'api-0', 'sidecar', true, false, 50, false],
+      ['cluster-a', 'default', 'api-1', 'app', true, false, 50, false],
     ])
     expect(mocks.view.reset).toHaveBeenCalledWith(
       '\x1b[2m# tailing api: 2 pods (last 50 lines per container)\x1b[0m',
@@ -130,9 +130,9 @@ describe('MultiPodLogsTab tail', () => {
       ['pod:logs:line:log-3', 'pod:logs:close:log-3'],
     ])
     expect(mocks.startPodLogs.mock.calls.slice(3)).toEqual([
-      ['cluster-a', 'default', 'api-0', 'app', true, false, tail],
-      ['cluster-a', 'default', 'api-0', 'sidecar', true, false, tail],
-      ['cluster-a', 'default', 'api-1', 'app', true, false, tail],
+      ['cluster-a', 'default', 'api-0', 'app', true, false, tail, false],
+      ['cluster-a', 'default', 'api-0', 'sidecar', true, false, tail, false],
+      ['cluster-a', 'default', 'api-1', 'app', true, false, tail, false],
     ])
     expect(mocks.view.reset).toHaveBeenCalledTimes(2)
     expect(mocks.view.reset).toHaveBeenLastCalledWith(
@@ -191,5 +191,21 @@ describe('MultiPodLogsTab tail', () => {
     expect(mocks.podLogTargets).toHaveBeenCalledTimes(2)
     expect(mocks.startPodLogs.mock.calls.slice(starts).map((call) => call[6])).toEqual([1000, 1000, 1000])
     expect(container.querySelector<HTMLSelectElement>(`select[aria-label="${pickerLabel}"]`)?.value).toBe('1000')
+  })
+
+  it('restarts every container stream with timestamps when toggled', async () => {
+    await render(true)
+    const toggle = container.querySelector<HTMLButtonElement>('button[aria-label="Timestamps"]')!
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+    await act(async () => toggle.click())
+
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    expect(mocks.stopPodLogs.mock.calls).toEqual([['log-1'], ['log-2'], ['log-3']])
+    expect(mocks.startPodLogs.mock.calls.slice(3).map((call) => call.slice(6))).toEqual([[50, true], [50, true], [50, true]])
+  })
+
+  it('hides the timestamps toggle unless the view offers it', async () => {
+    await render()
+    expect(container.querySelector('button[aria-label="Timestamps"]')).toBeNull()
   })
 })

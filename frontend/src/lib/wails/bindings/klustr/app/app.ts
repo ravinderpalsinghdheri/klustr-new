@@ -1423,8 +1423,8 @@ export function StartPodDebug(contextName: string, $namespace: string, podName: 
     return $Call.ByID(1742170837, contextName, $namespace, podName, target, image, shell, elevated);
 }
 
-export function StartPodLogs(contextName: string, $namespace: string, podName: string, container: string, follow: boolean, previous: boolean, tailLines: number): $CancellablePromise<string> {
-    return $Call.ByID(3907176113, contextName, $namespace, podName, container, follow, previous, tailLines);
+export function StartPodLogs(contextName: string, $namespace: string, podName: string, container: string, follow: boolean, previous: boolean, tailLines: number, timestamps: boolean): $CancellablePromise<string> {
+    return $Call.ByID(3907176113, contextName, $namespace, podName, container, follow, previous, tailLines, timestamps);
 }
 
 export function StartPortForward(contextName: string, $namespace: string, podName: string, localPort: number, remotePort: number): $CancellablePromise<kube$0.PortForwardInfo> {
