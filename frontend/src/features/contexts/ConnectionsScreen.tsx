@@ -18,12 +18,15 @@ import {
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Input } from '@/components/ui/input'
 import {
   Popover,
@@ -42,12 +45,10 @@ import {
   useUIStore,
   type ContextGroup,
   type LastSession,
-  type TagColor,
 } from '@/store/ui'
 import {
   BUILT_IN_TAG_ORDER,
   COLOR_PALETTE,
-  TAG_COLOR_ORDER,
   resolveTagMeta,
   type ContextTagMeta,
 } from './contextTagMeta'
@@ -55,6 +56,8 @@ import { ContextTagMenuContent } from './ContextTagPicker'
 import { AddClusterDialog } from './AddClusterDialog'
 import { usageLabel } from './connection'
 import { EditClusterDialog } from './EditClusterDialog'
+import { GroupDetailsDialog } from './GroupDetailsDialog'
+import { GroupEditorDialog } from './GroupEditorDialog'
 import {
   CredentialHelpersHint,
   CredentialKeyButton,
@@ -94,6 +97,9 @@ export function ConnectionsScreen() {
   const [reloadKey, setReloadKey] = useState(0)
   const [picked, setPicked] = useState<Set<string>>(() => new Set())
   const [editing, setEditing] = useState<ContextGroup | null>(null)
+  const [openGroupId, setOpenGroupId] = useState<string | null>(null)
+  const [deletingGroup, setDeletingGroup] = useState<ContextGroup | null>(null)
+  const openGroup = contextGroups.find((g) => g.id === openGroupId)
   const [mappingTarget, setMappingTarget] = useState<ContextInfo | null>(null)
   const [adding, setAdding] = useState(false)
   const [editingCluster, setEditingCluster] = useState<ContextInfo | null>(null)
@@ -391,7 +397,7 @@ export function ConnectionsScreen() {
                   color: 'sky',
                 })
               }
-              title="Create a saved group of 2+ contexts"
+              title="Create a saved group of contexts"
             >
               <Plus />
               New group
@@ -416,9 +422,10 @@ export function ConnectionsScreen() {
             <GroupChipRow
               groups={contextGroups}
               contexts={contexts}
+              onOpen={(g) => setOpenGroupId(g.id)}
               onConnect={connectGroup}
               onEdit={(g) => setEditing(g)}
-              onDelete={(id) => removeContextGroup(id)}
+              onDelete={setDeletingGroup}
             />
           )}
 
@@ -497,6 +504,18 @@ export function ConnectionsScreen() {
         </div>
       )}
 
+      {openGroup && (
+        <GroupDetailsDialog
+          key={openGroup.id}
+          group={openGroup}
+          contexts={contexts}
+          onConnect={() => connectGroup(openGroup)}
+          onEdit={() => setEditing(openGroup)}
+          onDelete={() => setDeletingGroup(openGroup)}
+          onClose={() => setOpenGroupId(null)}
+        />
+      )}
+
       {editing && (
         <GroupEditorDialog
           group={editing}
@@ -508,6 +527,28 @@ export function ConnectionsScreen() {
           }}
         />
       )}
+
+      <AlertDialog
+        open={deletingGroup !== null}
+        onOpenChange={(open) => !open && setDeletingGroup(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete group {deletingGroup?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Its clusters stay in Klustr; only the group is deleted.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => deletingGroup && removeContextGroup(deletingGroup.id)}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {adding && <AddClusterDialog onClose={() => setAdding(false)} />}
       {editingCluster && (
@@ -814,15 +855,17 @@ function LastSessionCard({
 function GroupChipRow({
   groups,
   contexts,
+  onOpen,
   onConnect,
   onEdit,
   onDelete,
 }: {
   groups: ContextGroup[]
   contexts: ContextInfo[]
+  onOpen: (group: ContextGroup) => void
   onConnect: (group: ContextGroup) => void
   onEdit: (group: ContextGroup) => void
-  onDelete: (id: string) => void
+  onDelete: (group: ContextGroup) => void
 }) {
   return (
     <div className="flex flex-col gap-2">
@@ -844,9 +887,10 @@ function GroupChipRow({
                 palette={palette}
                 members={members}
                 missing={missing}
+                onOpen={() => onOpen(g)}
                 onConnect={() => onConnect(g)}
                 onEdit={() => onEdit(g)}
-                onDelete={() => onDelete(g.id)}
+                onDelete={() => onDelete(g)}
               />
             </li>
           )
@@ -861,6 +905,7 @@ function GroupCard({
   palette,
   members,
   missing,
+  onOpen,
   onConnect,
   onEdit,
   onDelete,
@@ -869,6 +914,7 @@ function GroupCard({
   palette: { dotClass: string; barClass: string }
   members: ContextInfo[]
   missing: number
+  onOpen: () => void
   onConnect: () => void
   onEdit: () => void
   onDelete: () => void
@@ -886,12 +932,12 @@ function GroupCard({
     <div
       role="button"
       tabIndex={0}
-      aria-label={`Connect to ${group.name}`}
-      onClick={onConnect}
+      aria-label={`Open group ${group.name}`}
+      onClick={onOpen}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault()
-          onConnect()
+          onOpen()
         }
       }}
       className="group relative flex h-full cursor-pointer items-center gap-3 overflow-hidden rounded-lg border border-border bg-card/60 pl-4 pr-3 py-3 text-left transition-colors hover:border-ring hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -952,7 +998,21 @@ function GroupCard({
           <Trash2 className="size-3" />
         </button>
       </div>
-      <ArrowRight className="ml-1 size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+      {members.length > 0 && (
+        <button
+          type="button"
+          aria-label={`Connect to ${group.name}`}
+          title="Connect"
+          onClick={(e) => {
+            e.stopPropagation()
+            onConnect()
+          }}
+          onKeyDown={(e) => e.stopPropagation()}
+          className="ml-1 shrink-0 rounded text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+        >
+          <ArrowRight className="size-4" />
+        </button>
+      )}
     </div>
   )
 }
@@ -1055,168 +1115,6 @@ function ContextSection({
         ))}
       </ul>
     </section>
-  )
-}
-
-function GroupEditorDialog({
-  group,
-  contexts,
-  onCancel,
-  onSave,
-}: {
-  group: ContextGroup
-  contexts: ContextInfo[]
-  onCancel: () => void
-  onSave: (group: ContextGroup) => void
-}) {
-  const [name, setName] = useState(group.name)
-  const [members, setMembers] = useState<Set<string>>(() => new Set(group.contexts))
-  const [color, setColor] = useState<TagColor>(group.color)
-  const [filter, setFilter] = useState('')
-  const isNew = group.name.length === 0
-  const trimmed = name.trim()
-  const canSave = trimmed.length > 0 && members.size >= 2
-
-  const toggleMember = (n: string) => {
-    setMembers((prev) => {
-      const next = new Set(prev)
-      if (next.has(n)) next.delete(n)
-      else next.add(n)
-      return next
-    })
-  }
-
-  const filtered = useMemo(() => {
-    const q = filter.trim().toLowerCase()
-    if (!q) return contexts
-    return contexts.filter((c) => c.name.toLowerCase().includes(q))
-  }, [contexts, filter])
-
-  return (
-    <Dialog open onOpenChange={(o) => !o && onCancel()}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{isNew ? 'New group' : 'Edit group'}</DialogTitle>
-        </DialogHeader>
-        <div className="flex flex-col gap-3 py-2">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-muted-foreground">Name</label>
-            <Input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. prod, staging-fleet"
-              autoFocus
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-muted-foreground">Color</label>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {TAG_COLOR_ORDER.map((c) => {
-                const palette = COLOR_PALETTE[c]
-                const selected = c === color
-                return (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-label={c}
-                    title={c}
-                    onClick={() => setColor(c)}
-                    className={[
-                      'inline-flex size-5 items-center justify-center rounded-full transition-transform',
-                      palette.dotClass,
-                      selected
-                        ? 'scale-110 ring-2 ring-offset-2 ring-ring ring-offset-background'
-                        : 'hover:scale-105',
-                    ].join(' ')}
-                  />
-                )
-              })}
-            </div>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-medium text-muted-foreground">
-                Members ({members.size})
-              </label>
-              <span className="text-[10px] text-muted-foreground">Pick at least 2</span>
-            </div>
-            <Input
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="Filter contexts…"
-              className="h-8"
-            />
-            <ul className="max-h-72 overflow-y-auto rounded-md border border-border">
-              {filtered.length === 0 && (
-                <li className="px-3 py-2 text-xs text-muted-foreground">No contexts match.</li>
-              )}
-              {filtered.map((c) => {
-                const checked = members.has(c.name)
-                return (
-                  <li
-                    key={c.name}
-                    onClick={() => toggleMember(c.name)}
-                    className="flex cursor-pointer items-center gap-2 border-b border-border/60 px-3 py-1.5 text-sm last:border-b-0 hover:bg-muted/50"
-                  >
-                    <CheckboxBox checked={checked} />
-                    <ProviderIcon context={c} className="size-3.5 shrink-0" />
-                    <span className="truncate" title={c.name}>{c.name}</span>
-                  </li>
-                )
-              })}
-            </ul>
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="ghost" onClick={onCancel}>
-            <X className="size-3.5" />
-            Cancel
-          </Button>
-          <Button
-            disabled={!canSave}
-            onClick={() =>
-              onSave({
-                id: group.id,
-                name: trimmed,
-                contexts: [...members],
-                color,
-              })
-            }
-          >
-            <Check className="size-3.5" />
-            Save
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function CheckboxBox({ checked }: { checked: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={[
-        'inline-flex size-4 shrink-0 items-center justify-center rounded-[3px] border transition-colors',
-        checked
-          ? 'border-primary bg-primary text-primary-foreground'
-          : 'border-muted-foreground/40 bg-transparent',
-      ].join(' ')}
-    >
-      {checked && (
-        <svg
-          viewBox="0 0 12 12"
-          className="size-3"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <polyline points="2.5 6.5 5 9 9.5 3.5" />
-        </svg>
-      )}
-    </span>
   )
 }
 

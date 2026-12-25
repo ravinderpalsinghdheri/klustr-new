@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { readSidebarMode } from './ui.persistence'
+import { readContextGroups, readSidebarMode } from './ui.persistence'
 
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
@@ -623,10 +623,23 @@ describe('context groups', () => {
     expect(groups[0]).toMatchObject({ name: 'prod-renamed', contexts: ['a'], color: 'rose' })
   })
 
-  it('upsert rejects empty name or empty contexts', () => {
+  it('moves a context between groups without duplicating it', () => {
+    const { upsertContextGroup, moveContextToGroup } = useUIStore.getState()
+    upsertContextGroup({ id: 'g1', name: 'one', contexts: ['a', 'b'], color: 'sky' })
+    upsertContextGroup({ id: 'g2', name: 'two', contexts: ['b'], color: 'sky' })
+    const members = () => useUIStore.getState().contextGroups.map((g) => g.contexts)
+    moveContextToGroup('a', 'g1', 'gone')
+    expect(members()).toEqual([['a', 'b'], ['b']])
+    moveContextToGroup('a', 'g1', 'g2')
+    moveContextToGroup('b', 'g1', 'g2')
+    expect(members()).toEqual([[], ['b', 'a']])
+    expect(readContextGroups().map((g) => g.contexts)).toEqual([[], ['b', 'a']])
+  })
+
+  it('upsert rejects an empty name but keeps an empty group', () => {
     useUIStore.getState().upsertContextGroup({ id: 'g1', name: '', contexts: ['a'], color: 'sky' })
     useUIStore.getState().upsertContextGroup({ id: 'g2', name: 'ok', contexts: [], color: 'sky' })
-    expect(useUIStore.getState().contextGroups).toEqual([])
+    expect(useUIStore.getState().contextGroups.map((g) => g.id)).toEqual(['g2'])
   })
 
   it('removeContextGroup drops the matching group', () => {
@@ -707,8 +720,7 @@ describe('renaming and forgetting a context', () => {
     useUIStore.getState().forgetContext('old')
     const s = useUIStore.getState()
     expect(s.contextTags).toEqual({ other: ['dev'] })
-    expect(s.contextGroups).toHaveLength(1)
-    expect(s.contextGroups[0].contexts).toEqual(['other'])
+    expect(s.contextGroups.map((g) => g.contexts)).toEqual([['other'], []])
     expect(s.defaultContext).toBeNull()
     expect(s.lastSession?.contexts).toEqual(['other'])
     expect(s.namespacesByContext).toEqual({ other: ['c'] })

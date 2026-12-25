@@ -136,6 +136,7 @@ export function ContextSwitcher() {
                       <CommandItem
                         key={g.id}
                         value={`__group_${g.id}_${g.name}`}
+                        disabled={members.length === 0}
                         onSelect={() => {
                           // Activate only the members that exist in the live
                           // kubeconfig — setAggregatedContexts just dedupes, it

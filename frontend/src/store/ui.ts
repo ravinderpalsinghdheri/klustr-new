@@ -164,6 +164,7 @@ type UIState = {
   addCustomTag: (def: CustomTagDef) => void
   removeCustomTag: (id: string) => void
   upsertContextGroup: (group: ContextGroup) => void
+  moveContextToGroup: (name: string, fromId: string, toId: string) => void
   removeContextGroup: (id: string) => void
 }
 
@@ -299,9 +300,7 @@ function replaceContext(s: UIState, name: string, newName: string | null) {
 
   const contextTags = replaceKey(s.contextTags, name, newName)
   const hiddenSidebarItemsByContext = replaceKey(s.hiddenSidebarItemsByContext, name, newName)
-  const contextGroups = s.contextGroups
-    .map((g) => ({ ...g, contexts: replaceIn(g.contexts) }))
-    .filter((g) => g.contexts.length > 0)
+  const contextGroups = s.contextGroups.map((g) => ({ ...g, contexts: replaceIn(g.contexts) }))
   const defaultContext = s.defaultContext === name ? newName : s.defaultContext
   const sessionContexts = replaceIn(s.lastSession?.contexts ?? [])
   const lastSession =
@@ -788,11 +787,24 @@ export const useUIStore = create<UIState>((set, get) => {
           contexts: Array.from(new Set(group.contexts.filter((c) => c.length > 0))),
           color,
         }
-        if (cleaned.name.length === 0 || cleaned.contexts.length === 0) return s
+        if (cleaned.name.length === 0) return s
         const idx = s.contextGroups.findIndex((g) => g.id === cleaned.id)
         const next = idx === -1
           ? [...s.contextGroups, cleaned]
           : s.contextGroups.map((g, i) => (i === idx ? cleaned : g))
+        persistContextGroups(next)
+        return { contextGroups: next }
+      }),
+    moveContextToGroup: (name, fromId, toId) =>
+      set((s) => {
+        if (fromId === toId || !s.contextGroups.some((g) => g.id === toId)) return s
+        const next = s.contextGroups.map((g) => {
+          if (g.id === fromId) return { ...g, contexts: g.contexts.filter((n) => n !== name) }
+          if (g.id === toId && !g.contexts.includes(name)) {
+            return { ...g, contexts: [...g.contexts, name] }
+          }
+          return g
+        })
         persistContextGroups(next)
         return { contextGroups: next }
       }),
