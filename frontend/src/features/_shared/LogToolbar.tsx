@@ -10,7 +10,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { cn } from '@/lib/utils'
 import type { LogTimeZone } from './logTimestamps'
 import type { LogTerminal } from './useLogTerminal'
 
@@ -52,6 +51,7 @@ export function LogToolbar({
 }: Props) {
   const filterId = useId()
   const errorId = `${filterId}-error`
+  const otherZone: LogTimeZone = timeZone === 'UTC' ? 'IST' : 'UTC'
   const pauseLabel = view.paused ? 'Resume logs' : 'Pause logs'
   const pauseDescription = view.paused && view.pending > 0
     ? `Resume logs (${view.pending.toLocaleString('en-US')} buffered lines)`
@@ -139,46 +139,34 @@ export function LogToolbar({
             <TextWrap />
             <span className="hidden @min-[38rem]/log-toolbar:inline">Wrap</span>
           </Button>
+          {/* Left of Timestamps, so that button stays under the pointer when this appears. */}
+          {timestamps && onTimeZoneChange && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="w-12 px-0"
+              aria-label={`${timeZone} timestamps, switch to ${otherZone}`}
+              title={`Timestamps are in ${timeZone}. Click to switch to ${otherZone}.`}
+              onClick={() => onTimeZoneChange(otherZone)}
+            >
+              {timeZone}
+            </Button>
+          )}
           {onToggleTimestamps && (
             <Button
               type="button"
               size="sm"
               variant={timestamps ? 'secondary' : 'ghost'}
-              className="w-7 px-0 transition-colors @min-[38rem]/log-toolbar:w-28"
+              className="px-2 transition-colors"
               aria-pressed={timestamps}
-              aria-label="Timestamps"
+              aria-label="Show Timestamps"
               title="Show the time of each log line"
               onClick={onToggleTimestamps}
             >
               <Clock />
-              <span className="hidden @min-[38rem]/log-toolbar:inline">Timestamps</span>
+              Show Timestamps
             </Button>
-          )}
-          {timestamps && onTimeZoneChange && (
-            <button
-              type="button"
-              role="switch"
-              aria-checked={timeZone === 'IST'}
-              aria-label="Show timestamps in IST"
-              title={timeZone === 'IST' ? 'Timestamps are in IST (UTC+05:30)' : 'Timestamps are in UTC'}
-              onClick={() => onTimeZoneChange(timeZone === 'IST' ? 'UTC' : 'IST')}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors hover:bg-accent"
-            >
-              <span
-                className={cn(
-                  'relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition-colors',
-                  timeZone === 'IST' ? 'bg-primary' : 'bg-muted-foreground/30',
-                )}
-              >
-                <span
-                  className={cn(
-                    'inline-block size-3.5 rounded-full bg-white shadow-sm transition-transform duration-200',
-                    timeZone === 'IST' ? 'translate-x-[16px]' : 'translate-x-[2px]',
-                  )}
-                />
-              </span>
-              IST
-            </button>
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

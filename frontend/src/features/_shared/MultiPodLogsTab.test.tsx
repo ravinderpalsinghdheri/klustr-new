@@ -196,7 +196,7 @@ describe('MultiPodLogsTab tail', () => {
 
   it('restarts every container stream with timestamps when toggled', async () => {
     await render(true)
-    const toggle = container.querySelector<HTMLButtonElement>('button[aria-label="Timestamps"]')!
+    const toggle = container.querySelector<HTMLButtonElement>('button[aria-label="Show Timestamps"]')!
     expect(toggle.getAttribute('aria-pressed')).toBe('false')
     await act(async () => toggle.click())
 
@@ -205,18 +205,19 @@ describe('MultiPodLogsTab tail', () => {
     expect(mocks.startPodLogs.mock.calls.slice(3).map((call) => call.slice(6))).toEqual([[50, true], [50, true], [50, true]])
   })
 
-  it('hides the timestamps toggle unless the view offers it', async () => {
+  it('hides the timestamps controls unless the view offers it', async () => {
     await render()
-    expect(container.querySelector('button[aria-label="Timestamps"]')).toBeNull()
+    expect(container.querySelector('button[aria-label="Show Timestamps"]')).toBeNull()
+    expect(container.querySelector('button[aria-label*=" timestamps, switch to "]')).toBeNull()
   })
 
   it('switches timestamps between UTC and IST without restarting the stream', async () => {
-    const zone = () => container.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Show timestamps in IST"]')
+    const zone = () => container.querySelector<HTMLButtonElement>('button[aria-label*=" timestamps, switch to "]')
     const toggleZone = () => act(async () => zone()!.click())
     await render(true)
     expect(zone()).toBeNull()
-    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Timestamps"]')!.click())
-    expect(zone()?.getAttribute('aria-checked')).toBe('false')
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Show Timestamps"]')!.click())
+    expect(zone()?.textContent).toBe('UTC')
     const starts = mocks.startPodLogs.mock.calls.length
     const listener = mocks.eventsOn.mock.calls.filter(([name]) => name.startsWith('pod:logs:line:')).at(-1)![1]
     const texts = () => mocks.view.append.mock.calls.at(-1)![0].map((line: { text: string }) => line.text)
@@ -227,14 +228,26 @@ describe('MultiPodLogsTab tail', () => {
     const shown = mocks.view.append.mock.calls.at(-1)![0][0]
 
     await toggleZone()
-    expect(zone()?.getAttribute('aria-checked')).toBe('true')
+    expect(zone()?.textContent).toBe('IST')
     listener([utc])
     expect(texts()).toEqual(['api-1/app | 2026-05-16T23:20:33.123+05:30 hello'])
     // Lines already on screen are converted too.
     expect(mocks.view.mapLines.mock.calls.at(-1)![0](shown).text).toBe('api-1/app | 2026-05-16T23:20:33.123+05:30 hello')
 
+    // Off hides the timestamps and the label; on again restores the chosen zone.
+    const toggle = () => act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Show Timestamps"]')!.click())
+    await toggle()
+    expect(zone()).toBeNull()
+    listener([utc])
+    expect(texts()).toEqual(['api-1/app | hello'])
+    expect(mocks.view.mapLines.mock.calls.at(-1)![0](shown).text).toBe('api-1/app | hello')
+    await toggle()
+    expect(zone()?.textContent).toBe('IST')
+    listener([utc])
+    expect(texts()).toEqual(['api-1/app | 2026-05-16T23:20:33.123+05:30 hello'])
+
     await toggleZone()
-    expect(zone()?.getAttribute('aria-checked')).toBe('false')
+    expect(zone()?.textContent).toBe('UTC')
     listener([utc])
     expect(texts()).toEqual([`api-1/app | ${utc}`])
     expect(mocks.startPodLogs).toHaveBeenCalledTimes(starts)

@@ -72,10 +72,14 @@ export function PodLogsTab({ detail, contextName, initialContainer, containerReq
   const showPrevious = previous && canPrevious
   const [tailLines, setTailLines] = useState(DEFAULT_TAIL_LINES)
   const [showTimestamps, setShowTimestamps] = useState(false)
-  const timestamps = timestampsOption && showTimestamps
+  // Turning timestamps on the first time restarts the stream to get them. After
+  // that the stream keeps carrying them, so hiding and showing is only a repaint.
+  const [streamTimestamps, setStreamTimestamps] = useState(false)
+  const timestamps = timestampsOption && streamTimestamps
   const [timeZone, setTimeZone] = useState<LogTimeZone>('UTC')
-  // Read by the stream listeners, so a new zone does not restart the stream.
-  const timeZoneRef = useRef(timeZone)
+  // The zone lines are shown in, null while timestamps are hidden. Read by the
+  // stream listeners, so changing it does not restart the stream.
+  const shownZoneRef = useRef<LogTimeZone | null>(null)
   // A start failure belongs to the stream that failed; switching container,
   // mode or tail leaves it behind instead of resetting it from the effect.
   const streamKey = JSON.stringify([selectedContext, detail.namespace, detail.name, container, showPrevious, tailLines, timestamps])
@@ -139,7 +143,7 @@ export function PodLogsTab({ detail, contextName, initialContainer, containerReq
           append(
             lines.map((line): LogLine => {
               const entry: LogLine = { text: line, body: line, prefix: '', prefixWidth: 0 }
-              return timestamps ? lineInZone({ ...entry, source: line }, timeZoneRef.current) : entry
+              return timestamps ? lineInZone({ ...entry, source: line }, shownZoneRef.current) : entry
             }),
           )
         })
@@ -165,10 +169,21 @@ export function PodLogsTab({ detail, contextName, initialContainer, containerReq
     }
   }, [selectedContext, detail.namespace, detail.name, container, showPrevious, tailLines, timestamps, streamKey, append, appendMarker, reset])
 
-  const changeTimeZone = (zone: LogTimeZone) => {
-    timeZoneRef.current = zone
-    setTimeZone(zone)
+  const showLinesIn = (zone: LogTimeZone | null) => {
+    shownZoneRef.current = zone
     mapLines((line) => lineInZone(line, zone))
+  }
+
+  const toggleTimestamps = () => {
+    const show = !showTimestamps
+    setShowTimestamps(show)
+    if (show) setStreamTimestamps(true)
+    showLinesIn(show ? timeZone : null)
+  }
+
+  const changeTimeZone = (zone: LogTimeZone) => {
+    setTimeZone(zone)
+    showLinesIn(zone)
   }
 
   const saveLogs = () => {
@@ -200,10 +215,10 @@ export function PodLogsTab({ detail, contextName, initialContainer, containerReq
         onRegexChange={setUseRegex}
         filterError={filterError}
         streaming={streaming}
-        timestamps={timestamps}
+        timestamps={showTimestamps}
         timeZone={timeZone}
-        onTimeZoneChange={changeTimeZone}
-        onToggleTimestamps={timestampsOption ? () => setShowTimestamps((v) => !v) : undefined}
+        onTimeZoneChange={timestampsOption ? changeTimeZone : undefined}
+        onToggleTimestamps={timestampsOption ? toggleTimestamps : undefined}
         previous={showPrevious}
         source={
           <>

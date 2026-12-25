@@ -4,7 +4,7 @@ import { highlightLogContent } from './logHighlight'
 // A retained log line. text is what the filter matches and Save writes, body is
 // the line as the container printed it, and prefix is pre-styled and stays
 // pinned while unwrapped lines scroll sideways. source is the line as the backend
-// sent it, set only while timestamps are on. styled and width are filled in on
+// sent it, set only when the stream carries timestamps. styled and width are filled in on
 // first use.
 export type LogLine = {
   text: string

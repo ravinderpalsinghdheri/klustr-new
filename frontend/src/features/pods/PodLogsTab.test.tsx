@@ -184,9 +184,9 @@ describe('PodLogsTab tail', () => {
     expect(mocks.startPodLogs).toHaveBeenCalledTimes(starts + 1)
   })
 
-  it('restarts the stream with timestamps when toggled, and back without them', async () => {
+  it('restarts the stream with timestamps only the first time they are turned on', async () => {
     await act(async () => root.render(<PodLogsTab detail={detail} contextName="cluster-a" active timestampsOption />))
-    const toggle = () => container.querySelector<HTMLButtonElement>('button[aria-label="Timestamps"]')!
+    const toggle = () => container.querySelector<HTMLButtonElement>('button[aria-label="Show Timestamps"]')!
     expect(toggle().getAttribute('aria-pressed')).toBe('false')
 
     await act(async () => toggle().click())
@@ -194,22 +194,27 @@ describe('PodLogsTab tail', () => {
     expect(mocks.stopPodLogs).toHaveBeenCalledWith('log-1')
     expect(mocks.startPodLogs).toHaveBeenLastCalledWith('cluster-a', 'default', 'api-0', 'app', true, false, 200, true)
 
+    const starts = mocks.startPodLogs.mock.calls.length
     await act(async () => toggle().click())
-    expect(mocks.startPodLogs).toHaveBeenLastCalledWith('cluster-a', 'default', 'api-0', 'app', true, false, 200, false)
+    expect(toggle().getAttribute('aria-pressed')).toBe('false')
+    await act(async () => toggle().click())
+    expect(toggle().getAttribute('aria-pressed')).toBe('true')
+    expect(mocks.startPodLogs).toHaveBeenCalledTimes(starts)
   })
 
-  it('hides the timestamps toggle unless the view offers it', async () => {
+  it('hides the timestamps controls unless the view offers it', async () => {
     await act(async () => root.render(<PodLogsTab detail={detail} contextName="cluster-a" active />))
-    expect(container.querySelector('button[aria-label="Timestamps"]')).toBeNull()
+    expect(container.querySelector('button[aria-label="Show Timestamps"]')).toBeNull()
+    expect(container.querySelector('button[aria-label*=" timestamps, switch to "]')).toBeNull()
   })
 
   it('switches timestamps between UTC and IST without restarting the stream', async () => {
-    const zone = () => container.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Show timestamps in IST"]')
+    const zone = () => container.querySelector<HTMLButtonElement>('button[aria-label*=" timestamps, switch to "]')
     const toggleZone = () => act(async () => zone()!.click())
     await act(async () => root.render(<PodLogsTab detail={detail} contextName="cluster-a" active timestampsOption />))
     expect(zone()).toBeNull()
-    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Timestamps"]')!.click())
-    expect(zone()?.getAttribute('aria-checked')).toBe('false')
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Show Timestamps"]')!.click())
+    expect(zone()?.textContent).toBe('UTC')
     const starts = mocks.startPodLogs.mock.calls.length
     const listener = mocks.eventsOn.mock.calls.filter(([name]) => name.startsWith('pod:logs:line:')).at(-1)![1]
     const texts = () => mocks.view.append.mock.calls.at(-1)![0].map((line: { text: string }) => line.text)
@@ -220,14 +225,26 @@ describe('PodLogsTab tail', () => {
     const shown = mocks.view.append.mock.calls.at(-1)![0][0]
 
     await toggleZone()
-    expect(zone()?.getAttribute('aria-checked')).toBe('true')
+    expect(zone()?.textContent).toBe('IST')
     listener([utc])
     expect(texts()).toEqual(['2026-05-16T23:20:33.123+05:30 hello'])
     // Lines already on screen are converted too.
     expect(mocks.view.mapLines.mock.calls.at(-1)![0](shown).text).toBe('2026-05-16T23:20:33.123+05:30 hello')
 
+    // Off hides the timestamps and the label; on again restores the chosen zone.
+    const toggle = () => act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Show Timestamps"]')!.click())
+    await toggle()
+    expect(zone()).toBeNull()
+    listener([utc])
+    expect(texts()).toEqual(['hello'])
+    expect(mocks.view.mapLines.mock.calls.at(-1)![0](shown).text).toBe('hello')
+    await toggle()
+    expect(zone()?.textContent).toBe('IST')
+    listener([utc])
+    expect(texts()).toEqual(['2026-05-16T23:20:33.123+05:30 hello'])
+
     await toggleZone()
-    expect(zone()?.getAttribute('aria-checked')).toBe('false')
+    expect(zone()?.textContent).toBe('UTC')
     listener([utc])
     expect(texts()).toEqual([`${utc}`])
     expect(mocks.startPodLogs).toHaveBeenCalledTimes(starts)
