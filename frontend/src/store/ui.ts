@@ -1,4 +1,3 @@
-import { useCallback } from 'react'
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import { DEFAULT_DARK, DEFAULT_LIGHT, getTheme, type ThemeId } from '@/features/_shared/themes'
@@ -25,7 +24,6 @@ import {
   persistAggregatedContexts,
   persistCollapsedNavGroups,
   persistContextGroups,
-  persistContextAliases,
   persistContextTags,
   persistCustomTags,
   persistDefaultContext,
@@ -45,7 +43,6 @@ import {
   persistLogWrap,
   readCollapsedNavGroups,
   readContextGroups,
-  readContextAliases,
   readContextTags,
   readCustomTags,
   readDefaultContext,
@@ -112,8 +109,6 @@ type UIState = {
   expandedCRDGroups: string[]
   hiddenSidebarItemsByContext: Record<string, ResourceView[]>
   defaultContext: string | null
-  // Display names, by context name. Absent means the context name is shown.
-  contextAliases: Record<string, string>
   contextTags: Record<string, ContextTag[]>
   customTags: Record<string, CustomTagDef>
   contextGroups: ContextGroup[]
@@ -157,7 +152,6 @@ type UIState = {
   toggleContextTag: (name: string, tagId: string) => void
   clearContextTags: (name: string) => void
   setContextTags: (name: string, tagIds: string[]) => void
-  setContextAlias: (name: string, alias: string) => void
   // renameContext and forgetContext follow a kubeconfig change for a context
   // that is not connected: everything remembered under its name moves or goes.
   renameContext: (name: string, newName: string) => void
@@ -298,7 +292,6 @@ function replaceContext(s: UIState, name: string, newName: string | null) {
   const replaceIn = (list: readonly string[]) =>
     list.flatMap((n) => (n !== name ? [n] : newName === null ? [] : [newName]))
 
-  const contextAliases = replaceKey(s.contextAliases, name, newName)
   const contextTags = replaceKey(s.contextTags, name, newName)
   const hiddenSidebarItemsByContext = replaceKey(s.hiddenSidebarItemsByContext, name, newName)
   const contextGroups = s.contextGroups
@@ -320,7 +313,6 @@ function replaceContext(s: UIState, name: string, newName: string | null) {
     }),
   )
 
-  persistContextAliases(contextAliases)
   persistContextTags(contextTags)
   persistHiddenSidebarItemsByContext(hiddenSidebarItemsByContext)
   persistContextGroups(contextGroups)
@@ -328,7 +320,6 @@ function replaceContext(s: UIState, name: string, newName: string | null) {
   persistLastSession(lastSession)
   persistNamespacesByContext(namespacesByContext)
   return {
-    contextAliases,
     contextTags,
     hiddenSidebarItemsByContext,
     contextGroups,
@@ -437,7 +428,6 @@ export const useUIStore = create<UIState>((set, get) => {
     hiddenSidebarItemsByContext,
     expandedCRDGroups: readExpandedCRDGroups(),
     defaultContext: initialDefaultContext,
-    contextAliases: readContextAliases(),
     contextTags: readContextTags(),
     customTags: readCustomTags(),
     contextGroups: readContextGroups(),
@@ -746,15 +736,6 @@ export const useUIStore = create<UIState>((set, get) => {
         persistContextTags(next)
         return { contextTags: next }
       }),
-    setContextAlias: (name, alias) =>
-      set((s) => {
-        const next = { ...s.contextAliases }
-        const value = alias.trim()
-        if (!value || value === name) delete next[name]
-        else next[name] = value
-        persistContextAliases(next)
-        return { contextAliases: next }
-      }),
     renameContext: (name, newName) => set((s) => replaceContext(s, name, newName)),
     forgetContext: (name) => set((s) => replaceContext(s, name, null)),
     addCustomTag: (def) =>
@@ -809,12 +790,6 @@ export const useUIStore = create<UIState>((set, get) => {
       }),
   }
 })
-
-// Resolves a context name to what the UI shows for it.
-export function useContextLabel(): (name: string) => string {
-  const aliases = useUIStore((s) => s.contextAliases)
-  return useCallback((name: string) => aliases[name] ?? name, [aliases])
-}
 
 export function useActiveContexts(): string[] {
   return useUIStore(

@@ -38,7 +38,6 @@ import { providerMeta, versionProbeTargets } from '@/features/_shared/providerIn
 import { api, type ConnectionResult, type ContextInfo } from '@/lib/api'
 import { onKubeChange } from '@/lib/events'
 import {
-  useContextLabel,
   useUIStore,
   type ContextGroup,
   type LastSession,
@@ -77,7 +76,6 @@ type GroupedSection = {
 const UNTAGGED_KEY = '__untagged__'
 
 export function ConnectionsScreen() {
-  const labelOf = useContextLabel()
   const setSelectedContext = useUIStore((s) => s.setSelectedContext)
   const setAggregatedContexts = useUIStore((s) => s.setAggregatedContexts)
   const defaultContext = useUIStore((s) => s.defaultContext)
@@ -176,7 +174,6 @@ export function ConnectionsScreen() {
       const meta = providerMeta(c)
       return (
         c.name.toLowerCase().includes(q) ||
-        labelOf(c.name).toLowerCase().includes(q) ||
         (contextTags[c.name] ?? []).some((id) =>
           resolveTagMeta(id, customTags)?.label.toLowerCase().includes(q),
         ) ||
@@ -185,7 +182,7 @@ export function ConnectionsScreen() {
         meta.label.toLowerCase().includes(q)
       )
     })
-  }, [contexts, query, labelOf, contextTags, customTags])
+  }, [contexts, query, contextTags, customTags])
 
   const sections: GroupedSection[] = useMemo(() => {
     const byKey = new Map<string, ContextInfo[]>()
@@ -313,8 +310,8 @@ export function ConnectionsScreen() {
 
   const pickedCount = picked.size
   const pickedNames = useMemo(
-    () => contexts.filter((c) => picked.has(c.name)).map((c) => labelOf(c.name)),
-    [contexts, picked, labelOf],
+    () => contexts.filter((c) => picked.has(c.name)).map((c) => c.name),
+    [contexts, picked],
   )
 
   return (
@@ -338,7 +335,7 @@ export function ConnectionsScreen() {
                   {contextGroups.length > 0 && (
                     <> · {contextGroups.length} group{contextGroups.length === 1 ? '' : 's'}</>
                   )}
-                  {defaultContext && <> · auto-connect: <span className="font-medium text-foreground">{labelOf(defaultContext)}</span></>}
+                  {defaultContext && <> · auto-connect: <span className="font-medium text-foreground">{defaultContext}</span></>}
                   {!defaultContext && <> · pick one or check multiple to view together</>}
                 </>
               ) : (
@@ -511,11 +508,10 @@ export function ConnectionsScreen() {
         />
       )}
 
-      {adding && <AddClusterDialog contexts={contexts} onClose={() => setAdding(false)} />}
+      {adding && <AddClusterDialog onClose={() => setAdding(false)} />}
       {editingCluster && (
         <EditClusterDialog
           context={editingCluster}
-          contexts={contexts}
           onTested={(result) =>
             setConnections((prev) => ({ ...prev, [editingCluster.name]: result }))
           }
@@ -572,14 +568,13 @@ function HeroCard({
   onConnect: () => void
   onClearDefault: () => void
 }) {
-  const labelOf = useContextLabel()
   const meta = providerMeta(context)
   const primary = tagMetas[0] ?? null
   return (
     <div
       role="button"
       tabIndex={0}
-      aria-label={`Connect to ${labelOf(context.name)}`}
+      aria-label={`Connect to ${context.name}`}
       onClick={onConnect}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -605,7 +600,7 @@ function HeroCard({
         </div>
         <div className="mt-0.5 flex items-center gap-2">
           <ProviderIcon context={context} className="size-4 shrink-0" />
-          <span className="truncate text-base font-semibold" title={context.name}>{labelOf(context.name)}</span>
+          <span className="truncate text-base font-semibold" title={context.name}>{context.name}</span>
           {primary && <TagBadge meta={primary} />}
         </div>
         <div className="truncate text-xs text-muted-foreground">
@@ -698,7 +693,6 @@ function LastSessionCard({
   onReconnect: () => void
   onDismiss: () => void
 }) {
-  const labelOf = useContextLabel()
   const isAggregated = session.contexts.length > 1
   const group =
     session.groupId ? contextGroups.find((g) => g.id === session.groupId) ?? null : null
@@ -722,14 +716,14 @@ function LastSessionCard({
   if (isAggregated) {
     title = group ? `Group · ${group.name}` : `${session.contexts.length} contexts`
     subtitle = (
-      <span className="truncate" title={session.contexts.map(labelOf).join(', ')}>
-        {session.contexts.slice(0, 3).map(labelOf).join(', ')}
+      <span className="truncate" title={session.contexts.join(', ')}>
+        {session.contexts.slice(0, 3).join(', ')}
         {session.contexts.length > 3 && ` +${session.contexts.length - 3} more`}
       </span>
     )
   } else {
     const meta = primaryCtx ? providerMeta(primaryCtx) : null
-    title = labelOf(primaryName)
+    title = primaryName
     subtitle = (
       <span className="truncate">
         {meta?.label}
@@ -1068,7 +1062,6 @@ function GroupEditorDialog({
   onCancel: () => void
   onSave: (group: ContextGroup) => void
 }) {
-  const labelOf = useContextLabel()
   const [name, setName] = useState(group.name)
   const [members, setMembers] = useState<Set<string>>(() => new Set(group.contexts))
   const [color, setColor] = useState<TagColor>(group.color)
@@ -1089,10 +1082,8 @@ function GroupEditorDialog({
   const filtered = useMemo(() => {
     const q = filter.trim().toLowerCase()
     if (!q) return contexts
-    return contexts.filter(
-      (c) => c.name.toLowerCase().includes(q) || labelOf(c.name).toLowerCase().includes(q),
-    )
-  }, [contexts, filter, labelOf])
+    return contexts.filter((c) => c.name.toLowerCase().includes(q))
+  }, [contexts, filter])
 
   return (
     <Dialog open onOpenChange={(o) => !o && onCancel()}>
@@ -1162,7 +1153,7 @@ function GroupEditorDialog({
                   >
                     <CheckboxBox checked={checked} />
                     <ProviderIcon context={c} className="size-3.5 shrink-0" />
-                    <span className="truncate" title={c.name}>{labelOf(c.name)}</span>
+                    <span className="truncate" title={c.name}>{c.name}</span>
                   </li>
                 )
               })}
@@ -1316,7 +1307,6 @@ function ContextCard({
   onMapCredentials: () => void
   onEdit: () => void
 }) {
-  const label = useContextLabel()(context.name)
   const customTags = useUIStore((s) => s.customTags)
   const awsVaultDetected = useAwsVaultDetected()
   const hasCredKey =
@@ -1329,16 +1319,15 @@ function ContextCard({
   const primaryTagMeta = tagMetas[0] ?? null
   const cluster = context.cluster && context.cluster !== context.name ? context.cluster : null
   const host = !cluster ? hostnameOf(context.server) : null
-  // A display name hides the context name, which still tells two clusters apart.
   const version = connection?.version && shortenK8sVersion(connection.version)
   const status = connection ? connectionLabel(connection) : untestedLabel(context)
-  const secondary = label !== context.name ? context.name : (cluster ?? host)
+  const secondary = cluster ?? host
   return (
     <li>
       <div
         role="button"
         tabIndex={0}
-        aria-label={`Connect to ${label}`}
+        aria-label={`Connect to ${context.name}`}
         onClick={onConnect}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
@@ -1380,7 +1369,7 @@ function ContextCard({
           </Tooltip>
           <button
             type="button"
-            aria-label={isPicked ? `Unselect ${label}` : `Add ${label} to selection`}
+            aria-label={isPicked ? `Unselect ${context.name}` : `Add ${context.name} to selection`}
             aria-pressed={isPicked}
             onClick={(e) => {
               e.stopPropagation()
@@ -1412,7 +1401,7 @@ function ContextCard({
         </div>
         <div className="min-w-0 flex-1">
           <div className={`flex items-center gap-1.5 ${hasCredKey ? 'pr-[4.75rem]' : 'pr-12'}`}>
-            <span className="truncate text-sm font-semibold leading-tight" title={context.name}>{label}</span>
+            <span className="truncate text-sm font-semibold leading-tight" title={context.name}>{context.name}</span>
             {isDefault && (
               <span
                 className="inline-flex shrink-0 items-center gap-0.5 rounded border border-amber-500/40 bg-amber-500/10 px-1 py-px text-[9px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400"
@@ -1502,7 +1491,7 @@ function ContextCard({
           </Tooltip>
           <button
             type="button"
-            aria-label={`Edit ${label}`}
+            aria-label={`Edit ${context.name}`}
             title="Cluster details"
             onClick={(e) => {
               e.stopPropagation()

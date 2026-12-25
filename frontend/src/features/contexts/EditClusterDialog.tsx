@@ -27,33 +27,27 @@ import { useNamespaceFavorites } from '@/store/namespaceFavorites'
 import { useActiveContexts, useUIStore } from '@/store/ui'
 import { ClusterFields, type ClusterFieldValues } from './ClusterFields'
 import { ConnectionTest } from './ConnectionTest'
-import { useDisplayNameTaken } from './displayName'
 import { ErrorBox } from './ErrorBox'
 import { KubeconfigPicker, type KubeconfigChoice } from './KubeconfigPicker'
 
 export function EditClusterDialog({
   context,
-  contexts,
   onTested,
   onClose,
 }: {
   context: ContextInfo
-  contexts: ContextInfo[]
   onTested?: (result: ConnectionResult) => void
   onClose: () => void
 }) {
-  const { contextAliases, contextTags } = useUIStore.getState()
   const isActive = useActiveContexts().includes(context.name)
   const [fields, setFields] = useState<ClusterFieldValues>(() => ({
-    displayName: contextAliases[context.name] ?? '',
     contextName: context.name,
-    tags: contextTags[context.name] ?? [],
+    tags: useUIStore.getState().contextTags[context.name] ?? [],
   }))
   const [replacing, setReplacing] = useState(false)
   const [choice, setChoice] = useState<KubeconfigChoice | null>(null)
   const [choiceCount, setChoiceCount] = useState(0)
   const [confirmingRemove, setConfirmingRemove] = useState(false)
-  const displayNameTaken = useDisplayNameTaken(fields.displayName, contexts, context.name)
   const newName = fields.contextName.trim()
 
   const save = useMutation({
@@ -64,9 +58,7 @@ export function EditClusterDialog({
         useUIStore.getState().renameContext(context.name, newName)
         useNamespaceFavorites.getState().rename(context.name, newName)
       }
-      const ui = useUIStore.getState()
-      ui.setContextAlias(newName, fields.displayName)
-      ui.setContextTags(newName, fields.tags)
+      useUIStore.getState().setContextTags(newName, fields.tags)
     },
     onSuccess: onClose,
   })
@@ -76,16 +68,15 @@ export function EditClusterDialog({
     onSuccess: () => {
       useUIStore.getState().forgetContext(context.name)
       useNamespaceFavorites.getState().clear(context.name)
-      toast.success(`Removed ${label}`)
+      toast.success(`Removed ${context.name}`)
       onClose()
     },
   })
 
-  const label = contextAliases[context.name] ?? context.name
   const pending = save.isPending || remove.isPending
   const error = save.error ?? remove.error
   const locked = !context.added
-    ? 'This context comes from your own kubeconfig, which Klustr does not change. Set a display name instead.'
+    ? 'This context comes from your own kubeconfig, which Klustr does not change.'
     : isActive
       ? 'Disconnect from this cluster to rename its context, replace its kubeconfig or remove it.'
       : null
@@ -114,7 +105,6 @@ export function EditClusterDialog({
                 if (save.error) save.reset()
               }}
               contextNameLocked={locked}
-              displayNameTaken={displayNameTaken}
               disabled={pending}
             />
             {replacing ? (
@@ -173,7 +163,7 @@ export function EditClusterDialog({
             <Button variant="ghost" onClick={onClose} disabled={pending}>
               Cancel
             </Button>
-            <Button onClick={() => save.mutate()} disabled={pending || !newName || displayNameTaken || (replacing && !choice)}>
+            <Button onClick={() => save.mutate()} disabled={pending || !newName || (replacing && !choice)}>
               {save.isPending && <Spinner />}
               {save.isPending && choice ? 'Checking connection…' : 'Save'}
             </Button>
@@ -183,7 +173,7 @@ export function EditClusterDialog({
       <AlertDialog open={confirmingRemove} onOpenChange={setConfirmingRemove}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove {label} from Klustr?</AlertDialogTitle>
+            <AlertDialogTitle>Remove {context.name} from Klustr?</AlertDialogTitle>
             <AlertDialogDescription>
               Klustr deletes its copy of the kubeconfig. The cluster and the original file are not
               affected.

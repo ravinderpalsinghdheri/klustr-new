@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowUpCircle, Boxes, Folder, Network } from 'lucide-react'
 import { SiGithub } from './brandIcons'
-import { useActiveContexts, useContextLabel, useIsAggregated, useUIStore } from '@/store/ui'
+import { useActiveContexts, useIsAggregated, useUIStore } from '@/store/ui'
 import { usePortForwards } from '@/store/portForwards'
 import { api, type UpdateResult } from '@/lib/api'
 import { BrowserOpenURL } from '@/lib/runtime'
@@ -14,7 +14,6 @@ const STALE_THRESHOLD_MS = 60_000
 const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 
 export function StatusBar() {
-  const labelOf = useContextLabel()
   const activeContexts = useActiveContexts()
   const isAggregated = useIsAggregated()
   const selectedNamespaces = useUIStore((s) => s.selectedNamespaces)
@@ -197,7 +196,7 @@ export function StatusBar() {
                 className={['inline-block size-2 rounded-full', dotClass].join(' ')}
               />
               {i === 0 && <Boxes className="size-3" />}
-              <span className="font-medium">{labelOf(ctx)}</span>
+              <span className="font-medium">{ctx}</span>
               {h && h.latencyMs >= 0 && status !== 'error' && (
                 <span className="font-mono text-muted-foreground/70">{h.latencyMs}ms</span>
               )}

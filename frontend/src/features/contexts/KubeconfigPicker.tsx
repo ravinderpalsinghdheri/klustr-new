@@ -2,7 +2,6 @@ import { lazy, Suspense, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { AlertTriangle, FolderOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useThemeMode } from '@/features/_shared/useThemeMode'
 import {
   api,
@@ -15,8 +14,6 @@ import { ErrorBox } from './ErrorBox'
 const Editor = lazy(() => import('@/lib/monaco').then((m) => ({ default: m.Editor })))
 
 export type KubeconfigChoice = { source: KubeconfigSource; context: KubeconfigCandidate }
-
-type SourceMode = 'file' | 'paste'
 
 function initialContext(inspection: KubeconfigInspection): KubeconfigCandidate | null {
   const usable = inspection.contexts.filter((c) => !c.problem)
@@ -35,7 +32,7 @@ export function KubeconfigPicker({
   disabled: boolean
 }) {
   const theme = useThemeMode()
-  const [mode, setMode] = useState<SourceMode>('file')
+  const [pasting, setPasting] = useState(false)
   const [path, setPath] = useState('')
   const [content, setContent] = useState('')
   const [selected, setSelected] = useState<KubeconfigCandidate | null>(null)
@@ -60,6 +57,8 @@ export function KubeconfigPicker({
     mutationFn: api.pickKubeconfigFile,
     onSuccess: (picked) => {
       if (!picked) return
+      setPasting(false)
+      setContent('')
       setPath(picked)
       reset()
       inspect.mutate({ path: picked, content: '' })
@@ -71,71 +70,76 @@ export function KubeconfigPicker({
 
   return (
     <>
-      <Tabs
-        value={mode}
-        onValueChange={(next) => {
-          setMode(next as SourceMode)
-          setPath('')
-          setContent('')
-          reset()
-          browse.reset()
-        }}
-      >
-        <TabsList>
-          <TabsTrigger value="file" disabled={disabled}>Select file</TabsTrigger>
-          <TabsTrigger value="paste" disabled={disabled}>Paste content</TabsTrigger>
-        </TabsList>
-        <TabsContent value="file" className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => browse.mutate()}
-            disabled={disabled || browse.isPending}
-          >
-            <FolderOpen />
-            Browse…
-          </Button>
+      <div className="flex min-w-0 items-center gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => browse.mutate()}
+          disabled={disabled || browse.isPending}
+        >
+          <FolderOpen />
+          Browse…
+        </Button>
+        {!pasting && (
           <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground" title={path}>
             {path || 'No file selected'}
           </span>
-        </TabsContent>
-        <TabsContent value="paste" className="flex flex-col items-start gap-2">
-          <div className="h-44 w-full overflow-hidden rounded-md border border-border">
-            <Suspense
-              fallback={<div className="p-3 text-xs text-muted-foreground">Loading editor…</div>}
-            >
-              <Editor
-                height="100%"
-                language="yaml"
-                value={content}
-                onChange={(value) => {
-                  setContent(value ?? '')
-                  reset()
-                }}
-                theme={theme === 'dark' ? 'vs-dark' : 'vs-light'}
-                options={{
-                  ariaLabel: 'Kubeconfig YAML',
-                  readOnly: disabled,
-                  minimap: { enabled: false },
-                  scrollBeyondLastLine: false,
-                  automaticLayout: true,
-                  fontSize: 12,
-                }}
-              />
-            </Suspense>
-          </div>
-          {!inspection && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => inspect.mutate({ path: '', content })}
-              disabled={disabled || !content.trim() || inspect.isPending}
-            >
-              Validate
-            </Button>
-          )}
-        </TabsContent>
-      </Tabs>
+        )}
+        <Button
+          variant={pasting ? 'secondary' : 'ghost'}
+          size="sm"
+          className="ml-auto"
+          aria-pressed={pasting}
+          onClick={() => {
+            if (pasting) return
+            setPasting(true)
+            setPath('')
+            reset()
+            browse.reset()
+          }}
+          disabled={disabled}
+        >
+          Paste content
+        </Button>
+      </div>
+      {pasting && (
+        <div className="flex flex-col items-start gap-2">
+        <div className="h-44 w-full overflow-hidden rounded-md border border-border">
+          <Suspense
+            fallback={<div className="p-3 text-xs text-muted-foreground">Loading editor…</div>}
+          >
+            <Editor
+              height="100%"
+              language="yaml"
+              value={content}
+              onChange={(value) => {
+                setContent(value ?? '')
+                reset()
+              }}
+              theme={theme === 'dark' ? 'vs-dark' : 'vs-light'}
+              options={{
+                ariaLabel: 'Kubeconfig YAML',
+                readOnly: disabled,
+                minimap: { enabled: false },
+                scrollBeyondLastLine: false,
+                automaticLayout: true,
+                fontSize: 12,
+              }}
+            />
+          </Suspense>
+        </div>
+        {!inspection && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => inspect.mutate({ path: '', content })}
+            disabled={disabled || !content.trim() || inspect.isPending}
+          >
+            Validate
+          </Button>
+        )}
+        </div>
+      )}
 
       {error && <ErrorBox message={String(error)} />}
 

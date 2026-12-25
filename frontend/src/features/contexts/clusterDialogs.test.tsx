@@ -100,26 +100,24 @@ const type = (el: HTMLInputElement | HTMLTextAreaElement, value: string) =>
     el.dispatchEvent(new Event('input', { bubbles: true }))
   })
 
-it('adds a picked file with its display name and tags', async () => {
+it('adds a picked file with its tags', async () => {
   mocks.pickKubeconfigFile.mockResolvedValue('/k/kubeconfig.yaml')
   mocks.inspectKubeconfig.mockResolvedValue({
     currentContext: 'b',
     contexts: [candidate('a', { problem: 'no user' }), candidate('b', { suggestedName: 'b-2' })],
   })
   mocks.addCluster.mockResolvedValue({ contextName: 'b-2', version: 'v1.31.0' })
-  await render(<AddClusterDialog contexts={[context('b')]} onClose={onClose} />)
-  expect(button('Add cluster').disabled).toBe(true)
+  await render(<AddClusterDialog onClose={onClose} />)
+  expect(button('Add Cluster').disabled).toBe(true)
 
   await click('Browse…')
   expect(mocks.inspectKubeconfig.mock.calls[0][0]).toEqual({ path: '/k/kubeconfig.yaml', content: '' })
   expect(document.body.textContent).toContain('no user')
   expect(field('Context name').value).toBe('b-2')
 
-  await type(field('Cluster name'), 'Shop')
   await click('Production')
-  await click('Add cluster')
+  await click('Add Cluster')
   expect(mocks.addCluster).toHaveBeenCalledWith({ path: '/k/kubeconfig.yaml', content: '' }, 'b', 'b-2')
-  expect(useUIStore.getState().contextAliases).toEqual({ 'b-2': 'Shop' })
   expect(useUIStore.getState().contextTags).toEqual({ 'b-2': ['prod'] })
   expect(onClose).toHaveBeenCalled()
 })
@@ -131,55 +129,51 @@ it('keeps the dialog open and stores nothing when the connection check fails', a
     contexts: [candidate('a', { execCommand: 'aws eks get-token' })],
   })
   mocks.addCluster.mockRejectedValue('could not connect to the API server')
-  await render(<AddClusterDialog contexts={[]} onClose={onClose} />)
+  await render(<AddClusterDialog onClose={onClose} />)
   await click('Browse…')
   expect(document.body.textContent).toContain('aws eks get-token')
-  await type(field('Cluster name'), 'Shop')
-  await click('Add cluster')
+  await click('Add Cluster')
   expect(document.querySelector('[role=alert]')?.textContent).toContain('could not connect')
-  expect(useUIStore.getState().contextAliases).toEqual({})
+  expect(useUIStore.getState().contextTags).toEqual({})
   expect(onClose).not.toHaveBeenCalled()
 })
 
 it('renames an added cluster and carries its tags over', async () => {
-  useUIStore.setState({ contextTags: { a: ['dev'] }, contextAliases: { b: 'Taken' } })
-  await render(<EditClusterDialog context={context('a')} contexts={[context('a'), context('b')]} onClose={onClose} />)
-  await type(field('Cluster name'), 'Taken')
-  expect(button('Save').disabled).toBe(true)
-  await type(field('Cluster name'), 'Lab')
+  useUIStore.setState({ contextTags: { a: ['dev'] } })
+  await render(<EditClusterDialog context={context('a')} onClose={onClose} />)
   await type(field('Context name'), 'lab')
   await click('Save')
   expect(mocks.renameContext).toHaveBeenCalledWith('a', 'lab')
   expect(useUIStore.getState().contextTags).toEqual({ lab: ['dev'] })
-  expect(useUIStore.getState().contextAliases).toEqual({ b: 'Taken', lab: 'Lab' })
   expect(onClose).toHaveBeenCalled()
 })
 
 it('changes nothing when the rename is refused', async () => {
+  useUIStore.setState({ contextTags: { a: ['dev'] } })
   mocks.renameContext.mockRejectedValue('a context named "b" already exists')
-  await render(<EditClusterDialog context={context('a')} contexts={[context('a')]} onClose={onClose} />)
-  await type(field('Cluster name'), 'Lab')
+  await render(<EditClusterDialog context={context('a')} onClose={onClose} />)
   await type(field('Context name'), 'b')
   await click('Save')
   expect(document.body.textContent).toContain('already exists')
-  expect(useUIStore.getState().contextAliases).toEqual({})
+  expect(useUIStore.getState().contextTags).toEqual({ a: ['dev'] })
+  expect(onClose).not.toHaveBeenCalled()
 })
 
 it('locks the context name and removal for a context from the user kubeconfig', async () => {
-  await render(<EditClusterDialog context={context('a', false)} contexts={[]} onClose={onClose} />)
+  await render(<EditClusterDialog context={context('a', false)} onClose={onClose} />)
   expect(field('Context name').disabled).toBe(true)
   expect(document.body.textContent).not.toContain('Remove')
-  await type(field('Cluster name'), 'Mine')
+  await click('Staging')
   await click('Save')
   expect(mocks.renameContext).not.toHaveBeenCalled()
-  expect(useUIStore.getState().contextAliases).toEqual({ a: 'Mine' })
+  expect(useUIStore.getState().contextTags).toEqual({ a: ['staging'] })
 })
 
 it('tests an existing cluster on demand and says what is wrong', async () => {
   const onTested = vi.fn()
   mocks.testConnection.mockResolvedValueOnce({ status: 'connected', version: 'v1.31.0', message: 'ok', detail: '' })
   await render(
-    <EditClusterDialog context={context('a')} contexts={[]} onTested={onTested} onClose={onClose} />,
+    <EditClusterDialog context={context('a')} onTested={onTested} onClose={onClose} />,
   )
   expect(mocks.testConnection).not.toHaveBeenCalled()
   await click('Test connection')
@@ -196,12 +190,8 @@ it('tests an existing cluster on demand and says what is wrong', async () => {
 it('tests a pasted kubeconfig before it is added', async () => {
   mocks.inspectKubeconfig.mockResolvedValue({ currentContext: '', contexts: [candidate('a')] })
   mocks.testKubeconfig.mockResolvedValue({ status: 'disconnected', version: '', message: 'Check the VPN', detail: '' })
-  await render(<AddClusterDialog contexts={[]} onClose={onClose} />)
-  const tab = button('Paste content')
-  await act(async () => {
-    tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
-    await new Promise((resolve) => setTimeout(resolve, 20))
-  })
+  await render(<AddClusterDialog onClose={onClose} />)
+  await click('Paste content')
   await type(document.querySelector('textarea')!, 'kind: Config')
   await click('Validate')
   await click('Test connection')
@@ -212,14 +202,29 @@ it('tests a pasted kubeconfig before it is added', async () => {
   // Another kubeconfig must not keep the previous result.
   await type(document.querySelector('textarea')!, 'kind: Config2')
   expect(document.body.textContent).not.toContain('Disconnected')
-  expect(button('Add cluster').disabled).toBe(true)
+  expect(button('Add Cluster').disabled).toBe(true)
+})
+
+it('drops the pasted text once a file is picked, and keeps it if picking is cancelled', async () => {
+  mocks.inspectKubeconfig.mockResolvedValue({ currentContext: '', contexts: [candidate('a')] })
+  await render(<AddClusterDialog onClose={onClose} />)
+  await click('Paste content')
+  await type(document.querySelector('textarea')!, 'kind: Config')
+  mocks.pickKubeconfigFile.mockResolvedValueOnce('')
+  await click('Browse…')
+  expect(document.querySelector('textarea')!.value).toBe('kind: Config')
+  mocks.pickKubeconfigFile.mockResolvedValueOnce('/k/file')
+  await click('Browse…')
+  expect(document.querySelector('textarea')).toBeNull()
+  await click('Add Cluster')
+  expect(mocks.addCluster.mock.calls[0][0]).toEqual({ path: '/k/file', content: '' })
 })
 
 it('replaces the kubeconfig of an existing cluster', async () => {
   mocks.pickKubeconfigFile.mockResolvedValue('/k/new')
   mocks.inspectKubeconfig.mockResolvedValue({ currentContext: '', contexts: [candidate('x')] })
   mocks.replaceKubeconfig.mockRejectedValueOnce('rejected the credentials')
-  await render(<EditClusterDialog context={context('a')} contexts={[]} onClose={onClose} />)
+  await render(<EditClusterDialog context={context('a')} onClose={onClose} />)
   await click('Replace kubeconfig…')
   expect(button('Save').disabled).toBe(true)
   await click('Browse…')
@@ -235,7 +240,7 @@ it('replaces the kubeconfig of an existing cluster', async () => {
 
 it('removes an added cluster after confirming', async () => {
   useUIStore.setState({ contextTags: { a: ['dev'] }, defaultContext: 'a' })
-  await render(<EditClusterDialog context={context('a')} contexts={[]} onClose={onClose} />)
+  await render(<EditClusterDialog context={context('a')} onClose={onClose} />)
   await click('Remove')
   expect(mocks.removeCluster).not.toHaveBeenCalled()
   await click('Remove')

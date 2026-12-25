@@ -15,7 +15,6 @@ import {
   useUIStore,
   type ContextTag,
   type CustomTagDef,
-  useContextLabel,
 } from '@/store/ui'
 import { resolveTagMeta } from '@/features/contexts/contextTagMeta'
 import { TerminalAppPickerDialog } from './TerminalAppPickerDialog'
@@ -25,7 +24,6 @@ import { TerminalAppPickerDialog } from './TerminalAppPickerDialog'
 const TerminalTab = lazy(() => import('./TerminalTab').then((m) => ({ default: m.TerminalTab })))
 
 export function TerminalDrawer() {
-  const labelOf = useContextLabel()
   const drawerOpen = useTerminalStore((s) => s.drawerOpen)
   const drawerHeight = useTerminalStore((s) => s.drawerHeight)
   const setDrawerHeightLive = useTerminalStore((s) => s.setDrawerHeightLive)
@@ -165,7 +163,7 @@ export function TerminalDrawer() {
               <DropdownMenuContent align="start">
                 {addPickerContexts.map((ctx) => (
                   <DropdownMenuItem key={ctx} onSelect={() => openTab(ctx)}>
-                    <span className="font-mono text-xs">{labelOf(ctx)}</span>
+                    <span className="font-mono text-xs">{ctx}</span>
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuContent>
@@ -264,7 +262,6 @@ function TabPill({
   onClose,
   onOpenExternal,
 }: PillProps) {
-  const labelOf = useContextLabel()
   const primary = tags[0]
   const meta = primary ? resolveTagMeta(primary, customTags) : null
   const dotClass = meta?.dotClass ?? null
@@ -282,7 +279,7 @@ function TabPill({
         className="flex min-w-0 items-center gap-1.5 outline-none"
       >
         {dotClass && <span className={`size-2 shrink-0 rounded-full ${dotClass}`} aria-hidden />}
-        <span className="max-w-[200px] truncate font-mono" title={contextName}>{labelOf(contextName)}</span>
+        <span className="max-w-[200px] truncate font-mono">{contextName}</span>
       </button>
       <button
         type="button"
@@ -317,7 +314,6 @@ function TabPill({
 }
 
 function EmptyState({ contexts, onPick }: { contexts: string[]; onPick: (ctx: string) => void }) {
-  const labelOf = useContextLabel()
   return (
     <div className="flex h-full items-center justify-center px-4 text-center text-xs text-muted-foreground">
       {contexts.length === 0 ? (
@@ -333,7 +329,7 @@ function EmptyState({ contexts, onPick }: { contexts: string[]; onPick: (ctx: st
                 onClick={() => onPick(ctx)}
                 className="rounded border border-border bg-background px-2 py-1 font-mono text-xs text-foreground transition hover:bg-muted"
               >
-                {labelOf(ctx)}
+                {ctx}
               </button>
             ))}
           </div>

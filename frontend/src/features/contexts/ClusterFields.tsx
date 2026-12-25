@@ -6,7 +6,6 @@ import { BUILT_IN_TAG_ORDER, resolveTagMeta } from './contextTagMeta'
 import { NewTagForm } from './ContextTagPicker'
 
 export type ClusterFieldValues = {
-  displayName: string
   contextName: string
   tags: string[]
 }
@@ -15,35 +14,15 @@ export function ClusterFields({
   value,
   onChange,
   contextNameLocked,
-  displayNameTaken,
   disabled,
 }: {
   value: ClusterFieldValues
   onChange: (value: ClusterFieldValues) => void
   contextNameLocked?: string | null
-  displayNameTaken: boolean
   disabled?: boolean
 }) {
   return (
     <>
-      <label className="flex flex-col gap-1.5">
-        <span className="text-xs font-medium text-muted-foreground">Cluster name</span>
-        <Input
-          value={value.displayName}
-          onChange={(e) => onChange({ ...value, displayName: e.target.value })}
-          placeholder={value.contextName}
-          maxLength={80}
-          aria-invalid={displayNameTaken}
-          disabled={disabled}
-        />
-        {displayNameTaken ? (
-          <span className="text-[11px] text-destructive">Another cluster already uses this name.</span>
-        ) : (
-          <span className="text-[11px] text-muted-foreground">
-            Shown throughout Klustr. Leave empty to use the context name.
-          </span>
-        )}
-      </label>
       <label className="flex flex-col gap-1.5">
         <span className="text-xs font-medium text-muted-foreground">Context name</span>
         <Input

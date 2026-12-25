@@ -7,7 +7,7 @@ import { namespaceQuery } from '@/lib/namespaceFilter'
 import { Copyable } from '@/features/_shared/Copyable'
 import { ErrorBox, Th, Td } from '@/features/_shared/DetailPrimitives'
 import { selectsTextWithin } from '@/features/_shared/textSelection'
-import { useActiveContexts, useContextLabel, useIsAggregated, useUIStore } from '@/store/ui'
+import { useActiveContexts, useIsAggregated, useUIStore } from '@/store/ui'
 
 type TaggedEvent = EventInfo & { contextName: string }
 
@@ -49,7 +49,6 @@ function SortHeader({
 }
 
 export function EventsView() {
-  const labelOf = useContextLabel()
   const activeContexts = useActiveContexts()
   const isAggregated = useIsAggregated()
   const selectedNamespaces = useUIStore((s) => s.selectedNamespaces)
@@ -272,7 +271,7 @@ export function EventsView() {
                           : undefined
                       }
                     >
-                      {isAggregated && <Td className="font-mono text-xs">{labelOf(e.contextName)}</Td>}
+                      {isAggregated && <Td className="font-mono text-xs">{e.contextName}</Td>}
                       <Td><span className={typeClass(e.type)}>{e.type}</span></Td>
                       <Td className="font-mono">{e.reason}</Td>
                       <Td className="whitespace-nowrap text-muted-foreground">{formatAge(e.lastSeen)}</Td>

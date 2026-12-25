@@ -25,7 +25,7 @@ import {
 import { watchOverviewChanges } from './watchOverviewChanges'
 import { formatAge } from '@/lib/time'
 import { useNowTick } from '@/lib/nowTick'
-import { useActiveContexts, useContextLabel, useIsAggregated, useUIStore } from '@/store/ui'
+import { useActiveContexts, useIsAggregated, useUIStore } from '@/store/ui'
 
 const POLL_INTERVAL_MS = 15_000
 const WARNING_LIMIT = 50
@@ -245,7 +245,6 @@ function ClusterSection({
   isFirst: boolean
   showWarnings: boolean
 }) {
-  const labelOf = useContextLabel()
   const { overview, overviewError, warnings, warningsError, lastUpdatedAt } = state
   const [installerOpen, setInstallerOpen] = useState(false)
   const [uninstallerOpen, setUninstallerOpen] = useState(false)
@@ -269,12 +268,12 @@ function ClusterSection({
       <div className="flex items-center justify-between gap-3 border-b border-border px-6 py-3">
         <div className="flex items-center gap-2">
           <h1 className="text-sm font-medium">
-            {isAggregated ? labelOf(contextName) : 'Cluster Overview'}
+            {isAggregated ? contextName : 'Cluster Overview'}
           </h1>
           <span className="text-xs text-muted-foreground">
             {!isAggregated && (
               <>
-                {labelOf(contextName)}
+                {contextName}
                 {overview && ' · '}
               </>
             )}
@@ -388,7 +387,6 @@ function ClusterIdentityCard({
   version: ServerVersion | null
   error: string | null
 }) {
-  const labelOf = useContextLabel()
   const meta = context ? providerMeta(context) : null
 
   return (
@@ -409,7 +407,7 @@ function ClusterIdentityCard({
             {meta?.label ?? 'Kubernetes'}
           </div>
           <div className="truncate text-xs text-muted-foreground" title={contextName}>
-            {labelOf(contextName)}
+            {contextName}
           </div>
         </div>
       </div>
@@ -646,7 +644,6 @@ function WarningsSection({
   error: string | null
   showContext: boolean
 }) {
-  const labelOf = useContextLabel()
   const setSelectedResource = useUIStore((s) => s.setSelectedResource)
   return (
     <div className="flex flex-col px-6 pb-6">
@@ -699,7 +696,7 @@ function WarningsSection({
                           className="block truncate font-mono text-[11px] text-muted-foreground"
                           title={contextName}
                         >
-                          {labelOf(contextName)}
+                          {contextName}
                         </span>
                       </td>
                     )}

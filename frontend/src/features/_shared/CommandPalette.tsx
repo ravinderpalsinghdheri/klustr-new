@@ -14,12 +14,11 @@ import {
 } from '@/components/ui/command'
 import { api, type ContextInfo } from '@/lib/api'
 import { crdKey, useCRDStore } from '@/store/crds'
-import { useActiveContexts, useContextLabel, useUIStore } from '@/store/ui'
+import { useActiveContexts, useUIStore } from '@/store/ui'
 import { groupByAPIGroup } from '@/features/crds/crdGrouping'
 import { useVisibleResourceGroups } from './useVisibleResourceGroups'
 
 export function CommandPalette() {
-  const labelOf = useContextLabel()
   const [open, setOpen] = useState(false)
   const activeContexts = useActiveContexts()
   const toggleAggregatedContext = useUIStore((s) => s.toggleAggregatedContext)
@@ -125,21 +124,19 @@ export function CommandPalette() {
                 <CommandItem
                   key={`term-${ctx}`}
                   value={`terminal ${ctx}`}
-                  keywords={[labelOf(ctx)]}
                   onSelect={() => {
                     useTerminalStore.getState().openTab(ctx)
                     setOpen(false)
                   }}
                 >
                   <SquareTerminal />
-                  <span className="truncate">Open terminal — {labelOf(ctx)}</span>
+                  <span className="truncate">Open terminal — {ctx}</span>
                 </CommandItem>
               ))}
               {activeContexts.map((ctx) => (
                 <CommandItem
                   key={`systerm-${ctx}`}
                   value={`system terminal ${ctx}`}
-                  keywords={[labelOf(ctx)]}
                   onSelect={() => {
                     setOpen(false)
                     api
@@ -152,7 +149,7 @@ export function CommandPalette() {
                   }}
                 >
                   <ExternalLink />
-                  <span className="truncate">Open in system terminal — {labelOf(ctx)}</span>
+                  <span className="truncate">Open in system terminal — {ctx}</span>
                 </CommandItem>
               ))}
             </CommandGroup>
@@ -169,14 +166,13 @@ export function CommandPalette() {
                   <CommandItem
                     key={c.name}
                     value={`context ${c.name} ${c.server}`}
-                    keywords={[labelOf(c.name)]}
                     onSelect={() => {
                       toggleAggregatedContext(c.name)
                       setOpen(false)
                     }}
                   >
                     <ProviderIcon context={c} />
-                    <span className="truncate">{labelOf(c.name)}</span>
+                    <span className="truncate">{c.name}</span>
                     {isActive && (
                       <span className="ml-auto rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-600 dark:text-emerald-400">
                         active

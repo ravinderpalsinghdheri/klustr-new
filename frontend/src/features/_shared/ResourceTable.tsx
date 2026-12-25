@@ -32,7 +32,6 @@ import { stableList } from '@/lib/stableList'
 import { useNowTick } from '@/lib/nowTick'
 import {
   useActiveContexts,
-  useContextLabel,
   useIsAggregated,
   useUIStore,
   sameResource,
@@ -678,17 +677,16 @@ export function ResourceTable<T>({
     }
   }, [resourceContexts, query, kind])
 
-  const labelOf = useContextLabel()
   const tableColumns = useMemo<ColumnDef<Tagged<T>, unknown>[]>(() => {
     const baseCols = columns as unknown as ColumnDef<Tagged<T>, unknown>[]
     if (!isAggregated) return baseCols
     const ctxCol: ColumnDef<Tagged<T>, unknown> = {
       id: 'klustrContext',
       header: 'Context',
-      accessorFn: (row) => labelOf(row[KLUSTR_CTX]),
+      accessorFn: (row) => row[KLUSTR_CTX],
     }
     return [ctxCol, ...baseCols]
-  }, [columns, isAggregated, labelOf])
+  }, [columns, isAggregated])
 
   const allColumnIds = useMemo(() => tableColumns.map((c) => columnId(c)), [tableColumns])
   // Search runs over the row data itself (not TanStack's per-column global

@@ -11,41 +11,25 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
-import { api, type ContextInfo } from '@/lib/api'
+import { api } from '@/lib/api'
 import { useUIStore } from '@/store/ui'
 import { ClusterFields, type ClusterFieldValues } from './ClusterFields'
 import { ConnectionTest } from './ConnectionTest'
-import { useDisplayNameTaken } from './displayName'
 import { ErrorBox } from './ErrorBox'
 import { KubeconfigPicker, type KubeconfigChoice } from './KubeconfigPicker'
 
-export function AddClusterDialog({
-  contexts,
-  onClose,
-}: {
-  contexts: ContextInfo[]
-  onClose: () => void
-}) {
-  const setContextAlias = useUIStore((s) => s.setContextAlias)
+export function AddClusterDialog({ onClose }: { onClose: () => void }) {
   const setContextTags = useUIStore((s) => s.setContextTags)
   const [choice, setChoice] = useState<KubeconfigChoice | null>(null)
   const [choiceCount, setChoiceCount] = useState(0)
-  const [fields, setFields] = useState<ClusterFieldValues>({
-    displayName: '',
-    contextName: '',
-    tags: [],
-  })
-  const displayNameTaken = useDisplayNameTaken(fields.displayName, contexts)
+  const [fields, setFields] = useState<ClusterFieldValues>({ contextName: '', tags: [] })
 
   const add = useMutation({
     mutationFn: ({ source, context }: KubeconfigChoice) =>
       api.addCluster(source, context.name, fields.contextName.trim()),
     onSuccess: ({ contextName, version }) => {
-      setContextAlias(contextName, fields.displayName)
       setContextTags(contextName, fields.tags)
-      toast.success(`Added ${fields.displayName.trim() || contextName}`, {
-        description: `Kubernetes ${version}`,
-      })
+      toast.success(`Added ${contextName}`, { description: `Kubernetes ${version}` })
       onClose()
     },
   })
@@ -81,7 +65,6 @@ export function AddClusterDialog({
                   setFields(next)
                   if (add.error) add.reset()
                 }}
-                displayNameTaken={displayNameTaken}
                 disabled={adding}
               />
               <ConnectionTest
@@ -100,10 +83,10 @@ export function AddClusterDialog({
           </Button>
           <Button
             onClick={() => choice && add.mutate(choice)}
-            disabled={!choice || !fields.contextName.trim() || displayNameTaken || adding}
+            disabled={!choice || !fields.contextName.trim() || adding}
           >
             {adding && <Spinner />}
-            {adding ? 'Checking connection…' : 'Add cluster'}
+            {adding ? 'Checking connection…' : 'Add Cluster'}
           </Button>
         </DialogFooter>
       </DialogContent>

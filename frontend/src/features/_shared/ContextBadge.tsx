@@ -1,5 +1,4 @@
 import { cn } from '@/lib/utils'
-import { useContextLabel } from '@/store/ui'
 
 type Props = {
   contextName: string | null
@@ -8,7 +7,6 @@ type Props = {
 }
 
 export function ContextBadge({ contextName, label = 'Context', className }: Props) {
-  const labelOf = useContextLabel()
   if (!contextName) return null
 
   return (
@@ -20,7 +18,7 @@ export function ContextBadge({ contextName, label = 'Context', className }: Prop
       title={`${label}: ${contextName}`}
     >
       <span className="shrink-0 uppercase tracking-wide text-muted-foreground">{label}</span>
-      <span className="truncate font-mono font-medium text-foreground">{labelOf(contextName)}</span>
+      <span className="truncate font-mono font-medium text-foreground">{contextName}</span>
     </span>
   )
 }

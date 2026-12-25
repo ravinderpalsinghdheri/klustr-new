@@ -14,7 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { api, type ContextInfo } from '@/lib/api'
 import { ProviderIcon, ProviderIconStack } from '@/features/_shared/providerIcons'
 import { onKubeChange } from '@/lib/events'
-import { useActiveContexts, useContextLabel, useUIStore } from '@/store/ui'
+import { useActiveContexts, useUIStore } from '@/store/ui'
 import { COLOR_PALETTE, resolveTagMeta } from './contextTagMeta'
 import { EditClusterDialog } from './EditClusterDialog'
 import { TagBadge } from './TagBadge'
@@ -25,7 +25,6 @@ export function ContextSwitcher() {
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<ContextInfo | null>(null)
-  const labelOf = useContextLabel()
 
   const activeContexts = useActiveContexts()
   const toggleAggregated = useUIStore((s) => s.toggleAggregatedContext)
@@ -69,7 +68,7 @@ export function ContextSwitcher() {
       : activeContexts.length === 0
         ? 'Select context'
         : activeContexts.length === 1
-          ? labelOf(activeContexts[0])
+          ? activeContexts[0]
           : `${activeContexts.length} contexts`
   const activeContextInfos = activeContexts
     .map((name) => contexts.find((c) => c.name === name))
@@ -82,7 +81,7 @@ export function ContextSwitcher() {
         <Button
           variant="outline"
           disabled={loading || !!error}
-          title={activeContexts.length > 1 ? activeContexts.map(labelOf).join(', ') : undefined}
+          title={activeContexts.length > 1 ? activeContexts.join(', ') : undefined}
         >
           {activeContextInfos.length > 0 && (
             <ProviderIconStack
@@ -197,7 +196,6 @@ export function ContextSwitcher() {
                     <CommandItem
                       key={c.name}
                       value={c.name}
-                      keywords={[labelOf(c.name)]}
                       onSelect={() => {
                         setSelectedContext(c.name)
                         setOpen(false)
@@ -214,7 +212,7 @@ export function ContextSwitcher() {
                             className="min-w-0 flex-1 truncate text-sm font-medium"
                             title={c.name}
                           >
-                            {labelOf(c.name)}
+                            {c.name}
                           </span>
                           {tagMetas.map((m) => (
                             <TagBadge key={m.id} meta={m} size="xs" />
@@ -236,7 +234,7 @@ export function ContextSwitcher() {
                       </div>
                       <button
                         type="button"
-                        aria-label={`Edit ${labelOf(c.name)}`}
+                        aria-label={`Edit ${c.name}`}
                         title="Cluster details"
                         onClick={(e) => {
                           e.stopPropagation()
@@ -258,7 +256,6 @@ export function ContextSwitcher() {
       {editing && (
         <EditClusterDialog
           context={editing}
-          contexts={contexts}
           onClose={() => setEditing(null)}
         />
       )}
