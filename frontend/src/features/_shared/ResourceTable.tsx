@@ -512,6 +512,7 @@ export function ResourceTable<T>({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return
+      if (useUIStore.getState().workspace !== 'cluster') return
       if (isEditableTarget(e.target)) return
       e.preventDefault()
       filterRef.current?.focus()

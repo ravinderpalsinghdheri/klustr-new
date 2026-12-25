@@ -1,0 +1,105 @@
+import type { Server, ServerStatus, UpdatesState } from '@/store/servers'
+
+export const DISK_WARN = 85
+export const MEMORY_WARN = 90
+export const CPU_WARN = 95
+
+export type HealthKind = 'checking' | 'online' | 'warning' | 'offline'
+export type Health = { kind: HealthKind; label: string; detail: string }
+
+// One verdict per server, used by the table, the filter chips, the detail
+// header and the node panel, so they always agree.
+export function serverHealth(status: ServerStatus | undefined): Health {
+  if (!status) return { kind: 'checking', label: 'Checking…', detail: '' }
+  switch (status.state) {
+    case 'offline':
+      return { kind: 'offline', label: 'Offline', detail: status.problem }
+    case 'auth':
+      return { kind: 'warning', label: 'Sign-in needed', detail: status.problem }
+    case 'hostkey':
+      return { kind: 'warning', label: 'Confirm key', detail: status.problem }
+    case 'hostkey-changed':
+      return { kind: 'warning', label: 'Key changed', detail: status.problem }
+  }
+  if (status.problem) return { kind: 'warning', label: 'Warning', detail: status.problem }
+  const reasons: string[] = []
+  const disk = fullestDisk(status)
+  if (disk && disk.percent >= DISK_WARN) {
+    reasons.push(`Disk ${disk.mount === '/' ? '' : `${disk.mount} `}is ${disk.percent}% full`)
+  }
+  if (status.memPercent >= MEMORY_WARN) reasons.push(`Memory is ${status.memPercent}% used`)
+  if (status.cpuPercent >= CPU_WARN) reasons.push(`CPU is at ${status.cpuPercent}%`)
+  return reasons.length > 0
+    ? { kind: 'warning', label: 'Warning', detail: reasons.join(' · ') }
+    : { kind: 'online', label: 'Online', detail: '' }
+}
+
+export function fullestDisk(status: ServerStatus | undefined) {
+  return status?.disks.reduce<ServerStatus['disks'][number] | undefined>(
+    (worst, disk) => (!worst || disk.percent > worst.percent ? disk : worst),
+    undefined,
+  )
+}
+
+export const isReachable = (status: ServerStatus | undefined) => status?.state === 'online'
+
+export type StatusFilter = 'all' | 'online' | 'warning' | 'offline' | 'updates'
+
+export function updateCount(updates: UpdatesState | undefined): number {
+  return updates?.data?.packages.length ?? 0
+}
+
+export function matchesFilter(
+  filter: StatusFilter,
+  status: ServerStatus | undefined,
+  updates: UpdatesState | undefined,
+): boolean {
+  if (filter === 'all') return true
+  if (filter === 'updates') return updateCount(updates) > 0
+  return serverHealth(status).kind === filter
+}
+
+export function matchesQuery(server: Server, query: string): boolean {
+  const q = query.trim().toLowerCase()
+  return (
+    q === '' ||
+    [server.name, server.host, server.role, server.group, ...server.tags].some((v) => v.toLowerCase().includes(q))
+  )
+}
+
+export function inGroup(server: Server, group: string | null): boolean {
+  return group === null || server.group === group
+}
+
+export function formatUptime(seconds: number): string {
+  if (seconds <= 0) return '—'
+  const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`
+  if (seconds >= 86_400) return plural(Math.floor(seconds / 86_400), 'day')
+  if (seconds >= 3_600) return plural(Math.floor(seconds / 3_600), 'hour')
+  return plural(Math.max(1, Math.floor(seconds / 60)), 'minute')
+}
+
+export function formatBytes(bytes: number): string {
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']
+  let value = bytes
+  let i = 0
+  while (value >= 1024 && i < units.length - 1) {
+    value /= 1024
+    i++
+  }
+  return `${i > 0 && value < 10 ? value.toFixed(1) : Math.round(value)} ${units[i]}`
+}
+
+export const percentLabel = (value: number | undefined) =>
+  value === undefined || value < 0 ? '–' : `${value}%`
+
+export function nodeRole(roles: string): string {
+  return /control-plane|master/.test(roles) ? 'Control plane' : 'Worker'
+}
+
+export function serverForNode(servers: Server[], context: string, node: string, ip: string): Server | undefined {
+  return (
+    servers.find((s) => s.nodeContext === context && s.nodeName === node) ??
+    servers.find((s) => s.host === ip || s.host === node)
+  )
+}

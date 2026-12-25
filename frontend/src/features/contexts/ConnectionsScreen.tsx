@@ -34,6 +34,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { WorkspaceSwitch } from '@/features/servers/WorkspaceSwitch'
 import { ThemePicker } from '@/features/_shared/ThemePicker'
 import { ReadOnlyToggle } from '@/features/_shared/ReadOnlyToggle'
 import { ProviderIcon, ProviderIconStack } from '@/features/_shared/providerIcons'
@@ -324,7 +325,10 @@ export function ConnectionsScreen() {
   return (
     <div className="flex h-screen flex-col bg-background text-foreground">
       <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
-        <span className="text-sm font-semibold tracking-tight">Infrastructure</span>
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-semibold tracking-tight">Infrastructure</span>
+          <WorkspaceSwitch />
+        </div>
         <div className="flex items-center gap-1">
           <ReadOnlyToggle />
           <ThemePicker />

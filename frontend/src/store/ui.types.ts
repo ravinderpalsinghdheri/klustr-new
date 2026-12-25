@@ -4,6 +4,9 @@
 
 import type { IntegrationView } from '@/lib/integrationCatalog.generated'
 
+// The two halves of the app, picked in the header.
+export type Workspace = 'cluster' | 'servers'
+
 export type SidebarMode = 'expanded' | 'icons'
 
 export const DETAIL_WIDTH_DEFAULT = 560

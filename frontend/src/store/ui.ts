@@ -15,6 +15,7 @@ import {
   type ResourceHistoryEntry,
   type SelectedResource,
   type SidebarMode,
+  type Workspace,
 } from './ui.types'
 import {
   applyThemeClasses,
@@ -40,6 +41,8 @@ import {
   readGlobalReadOnly,
   persistGlobalReadOnly,
   readLogWrap,
+  readWorkspace,
+  persistWorkspace,
   persistLogWrap,
   readCollapsedNavGroups,
   readContextGroups,
@@ -75,9 +78,12 @@ export type {
   SelectedResourceGVR,
   SidebarMode,
   TagColor,
+  Workspace,
 } from './ui.types'
 
 type UIState = {
+  workspace: Workspace
+  setWorkspace: (workspace: Workspace) => void
   contextHealth: Record<string, ContextHealth>
   setContextHealth: (update: (previous: Record<string, ContextHealth>) => Record<string, ContextHealth>) => void
   selectedContext: string | null
@@ -403,6 +409,11 @@ export const useUIStore = create<UIState>((set, get) => {
   }
 
   return {
+    workspace: readWorkspace(),
+    setWorkspace: (workspace) => {
+      persistWorkspace(workspace)
+      set({ workspace })
+    },
     contextSessions: {},
     contextHealth: {},
     setContextHealth: (update) => set((s) => {

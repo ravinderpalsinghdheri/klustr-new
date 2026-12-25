@@ -5,6 +5,7 @@ import { Chips, ErrorBox, Field, MaybeSection, Section, Td, Th } from '@/feature
 import { Copyable } from '@/features/_shared/Copyable'
 import { RelatedPods } from '@/features/_shared/RelatedPods'
 import { useResourceDetail } from '@/features/_shared/useResourceDetail'
+import { NodeServerSection } from '@/features/servers/NodeServerSection'
 
 export function NodeDetailBody({
   contextName,
@@ -30,6 +31,7 @@ export function NodeDetailBody({
           {detail.hostname && <Field label="Hostname"><Copyable value={detail.hostname} /></Field>}
         </Section>
       </div>
+      <NodeServerSection contextName={contextName} node={detail.name} ip={detail.internalIP} />
       <Section title="System">
         <Field label="Kubelet">{detail.version}</Field>
         <Field label="OS">{detail.osImage}</Field>

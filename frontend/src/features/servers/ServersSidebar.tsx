@@ -1,0 +1,103 @@
+import { Activity, Download, FileCode2, KeyRound, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal } from 'lucide-react'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { SidebarResizeHandle } from '@/features/_shared/SidebarResizeHandle'
+import { cn } from '@/lib/utils'
+import { selectOpenSessions, useServersStore, type ServersView } from '@/store/servers'
+import { useUIStore } from '@/store/ui'
+import { inGroup, updateCount } from './health'
+
+const ITEMS: { view: ServersView; label: string; icon: typeof Server; countLabel?: string }[] = [
+  { view: 'all', label: 'All servers', icon: Server, countLabel: 'servers' },
+  { view: 'sessions', label: 'SSH sessions', icon: SquareTerminal, countLabel: 'open sessions' },
+  { view: 'services', label: 'Services', icon: Activity, countLabel: 'failed services' },
+  { view: 'updates', label: 'Updates', icon: Download, countLabel: 'updates waiting' },
+  { view: 'runbooks', label: 'Runbooks', icon: FileCode2 },
+  { view: 'keys', label: 'Keys and access', icon: KeyRound },
+]
+
+export function ServersSidebar() {
+  const mode = useUIStore((s) => s.sidebarMode)
+  const width = useUIStore((s) => s.sidebarWidth)
+  const setWidth = useUIStore((s) => s.setSidebarWidth)
+  const toggleMode = useUIStore((s) => s.toggleSidebarMode)
+  const view = useServersStore((s) => s.view)
+  const setView = useServersStore((s) => s.setView)
+  const servers = useServersStore((s) => s.servers)
+  const group = useServersStore((s) => s.group)
+  const status = useServersStore((s) => s.status)
+  const updates = useServersStore((s) => s.updates)
+  const openSessions = useServersStore(selectOpenSessions)
+  const scoped = servers.filter((s) => inGroup(s, group))
+  const counts: Partial<Record<ServersView, number>> = {
+    all: scoped.length,
+    sessions: openSessions,
+    services: scoped.reduce((n, s) => n + (status[s.id]?.failed.length ?? 0), 0),
+    updates: scoped.reduce((n, s) => n + updateCount(updates[s.id]), 0),
+  }
+  const icons = mode === 'icons'
+  const ToggleIcon = icons ? PanelLeftOpen : PanelLeftClose
+  const toggleLabel = icons ? 'Expand sidebar' : 'Collapse sidebar'
+
+  return (
+    <aside
+      style={icons ? undefined : { width }}
+      className={cn(
+        'relative flex shrink-0 flex-col border-r border-border bg-sidebar text-sidebar-foreground',
+        icons && 'w-12',
+      )}
+    >
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            onClick={toggleMode}
+            aria-label={toggleLabel}
+            className={cn(
+              'flex items-center justify-center rounded text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+              icons ? 'm-1 size-8 self-center' : 'absolute right-1 top-1 z-10 size-7',
+            )}
+          >
+            <ToggleIcon className="size-4" aria-hidden />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="right" sideOffset={6}>
+          {toggleLabel}
+        </TooltipContent>
+      </Tooltip>
+      <nav aria-label="Servers" className={cn('flex flex-1 flex-col overflow-y-auto', icons ? 'items-center gap-1 p-1' : 'p-3')}>
+        {!icons && (
+          <div className="px-2 pb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Servers</div>
+        )}
+        {ITEMS.map(({ view: id, label, icon: Icon, countLabel }) => {
+          const active = view === id
+          const count = counts[id] ?? 0
+          return (
+            <button
+              key={id}
+              type="button"
+              aria-current={active ? 'page' : undefined}
+              aria-label={icons ? label : undefined}
+              title={icons ? label : undefined}
+              onClick={() => setView(id)}
+              className={cn(
+                'flex items-center rounded text-sm outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-1 focus-visible:ring-ring',
+                icons ? 'size-8 shrink-0 justify-center' : 'gap-2 border-l-2 py-1 pl-2 pr-2 text-left',
+                active ? 'border-primary bg-sidebar-accent text-sidebar-accent-foreground' : 'border-transparent',
+                active && icons && 'text-primary',
+              )}
+            >
+              <Icon className="size-4 shrink-0" aria-hidden />
+              {!icons && <span className="flex-1 truncate">{label}</span>}
+              {!icons && count > 0 && (
+                <span className="text-xs tabular-nums text-muted-foreground" title={`${count} ${countLabel}`}>
+                  {count}
+                </span>
+              )}
+            </button>
+          )
+        })}
+      </nav>
+      {!icons && <SidebarResizeHandle width={width} onResize={setWidth} />}
+    </aside>
+  )
+}

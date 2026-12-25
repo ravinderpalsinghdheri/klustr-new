@@ -11,14 +11,32 @@ import { useUIStore } from '@/store/ui'
 
 type Props = {
   tabId: string
+  // The shell runs on this server over SSH, or locally pinned to a context.
+  serverId?: string
   contextName: string
   active: boolean
+  onClosedChange?: (closed: boolean) => void
+}
+
+const LOCAL_SHELL = {
+  open: api.openLocalTerminal,
+  send: api.sendLocalTerminalInput,
+  resize: api.resizeLocalTerminal,
+  stop: api.stopLocalTerminal,
+}
+
+const SERVER_SHELL = {
+  open: api.openServerTerminal,
+  send: api.sendServerTerminalInput,
+  resize: api.resizeServerTerminal,
+  stop: api.stopServerTerminal,
 }
 
 // One <TerminalTab> per local shell session. The component stays mounted
 // for the lifetime of the tab (visibility toggles via the `active` prop)
 // so the xterm.js scrollback survives tab switches.
-export function TerminalTab({ tabId, contextName, active }: Props) {
+export function TerminalTab({ tabId, serverId, contextName, active, onClosedChange }: Props) {
+  const shell = serverId ? SERVER_SHELL : LOCAL_SHELL
   const themeId = useUIStore((s) => s.themeId)
   const session = useUIStore((s) => s.contextSessions[contextName])
   const hostRef = useRef<HTMLDivElement>(null)
@@ -62,7 +80,7 @@ export function TerminalTab({ tabId, contextName, active }: Props) {
       try {
         fit.fit()
         if (sessionRef.current) {
-          api.resizeLocalTerminal(sessionRef.current, term.cols, term.rows).catch(() => {})
+          shell.resize(sessionRef.current, term.cols, term.rows).catch(() => {})
         }
       } catch {
         // ignore
@@ -72,7 +90,7 @@ export function TerminalTab({ tabId, contextName, active }: Props) {
 
     const dataDisposable = term.onData((data) => {
       if (sessionRef.current) {
-        api.sendLocalTerminalInput(sessionRef.current, data).catch(() => {})
+        shell.send(sessionRef.current, data).catch(() => {})
       }
     })
 
@@ -100,17 +118,21 @@ export function TerminalTab({ tabId, contextName, active }: Props) {
     term.clear()
     setClosed(false)
     setError(null)
-    term.writeln(`\x1b[2m# starting shell — context: ${contextName}\x1b[0m`)
+    term.writeln(
+      serverId
+        ? `\x1b[2m# connecting to ${contextName}\x1b[0m`
+        : `\x1b[2m# starting shell — context: ${contextName}\x1b[0m`,
+    )
 
     let cancelled = false
     let unsubOut: (() => void) | null = null
     let unsubClose: (() => void) | null = null
 
-    api
-      .openLocalTerminal(contextName, term.cols, term.rows)
+    shell
+      .open(serverId ?? contextName, term.cols, term.rows)
       .then((id) => {
         if (cancelled) {
-          api.stopLocalTerminal(id).catch(() => {})
+          shell.stop(id).catch(() => {})
           return
         }
         sessionRef.current = id
@@ -126,7 +148,7 @@ export function TerminalTab({ tabId, contextName, active }: Props) {
             term.writeln(`\r\n\x1b[2m# shell exited\x1b[0m`)
           }
         })
-        api.resizeLocalTerminal(id, term.cols, term.rows).catch(() => {})
+        shell.resize(id, term.cols, term.rows).catch(() => {})
       })
       .catch((e: unknown) => {
         if (cancelled) return
@@ -140,11 +162,18 @@ export function TerminalTab({ tabId, contextName, active }: Props) {
       const id = sessionRef.current
       sessionRef.current = null
       if (id) {
-        api.stopLocalTerminal(id).catch(() => {})
+        shell.stop(id).catch(() => {})
         EventsOff(`term:out:${id}`, `term:close:${id}`)
       }
     }
-  }, [contextName, session, nonce])
+    // A renamed server keeps its shell; only the id matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverId ?? contextName, session, nonce])
+
+  const ended = closed || error !== null
+  useEffect(() => {
+    onClosedChange?.(ended)
+  }, [ended, onClosedChange])
 
   // Refit + focus on activation: switching tabs only changes `active`, which
   // doesn't trigger ResizeObserver, so dimensions can stay stale otherwise.
@@ -157,14 +186,14 @@ export function TerminalTab({ tabId, contextName, active }: Props) {
       try {
         fit.fit()
         if (sessionRef.current) {
-          api.resizeLocalTerminal(sessionRef.current, term.cols, term.rows).catch(() => {})
+          shell.resize(sessionRef.current, term.cols, term.rows).catch(() => {})
         }
         term.focus()
       } catch {
         // ignore
       }
     })
-  }, [active])
+  }, [active, shell])
 
   return (
     <div

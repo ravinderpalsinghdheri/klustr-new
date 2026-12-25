@@ -26,6 +26,7 @@ import {
   type LastSession,
   type SidebarMode,
   type TagColor,
+  type Workspace,
 } from './ui.types'
 
 export const THEME_STORAGE_KEY = 'klustr-theme'
@@ -44,6 +45,7 @@ export const CUSTOM_TAGS_KEY = 'klustr-custom-tags'
 export const CONTEXT_GROUPS_KEY = 'klustr-context-groups'
 export const LAST_SESSION_KEY = 'klustr-last-session'
 export const LOG_WRAP_KEY = 'klustr-log-wrap'
+export const WORKSPACE_KEY = 'klustr-workspace'
 
 // Panel widths: whole pixels within bounds, with unreadable values falling
 // back to the default.
@@ -400,4 +402,12 @@ export function readCustomTags(): Record<string, CustomTagDef> {
 
 export function persistCustomTags(map: Record<string, CustomTagDef>) {
   localStorage.setItem(CUSTOM_TAGS_KEY, JSON.stringify(map))
+}
+
+export function readWorkspace(): Workspace {
+  return localStorage.getItem(WORKSPACE_KEY) === 'servers' ? 'servers' : 'cluster'
+}
+
+export function persistWorkspace(value: Workspace): void {
+  localStorage.setItem(WORKSPACE_KEY, value)
 }

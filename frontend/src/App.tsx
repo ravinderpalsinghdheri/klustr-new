@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { ThemePicker } from '@/features/_shared/ThemePicker'
 import { ReadOnlyToggle } from '@/features/_shared/ReadOnlyToggle'
@@ -99,6 +99,8 @@ import { PodSearchPalette } from '@/features/pods/PodSearchPalette'
 import { PortForwardIndicator } from '@/features/portforward/PortForwardIndicator'
 import { TerminalButton } from '@/features/terminal/TerminalButton'
 import { TerminalDrawer } from '@/features/terminal/TerminalDrawer'
+import { ServersApp } from '@/features/servers/ServersApp'
+import { WorkspaceSwitch } from '@/features/servers/WorkspaceSwitch'
 import { Toaster } from '@/components/ui/sonner'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
@@ -119,6 +121,7 @@ import { useMetrics } from '@/store/metrics'
 import { usePortForwards } from '@/store/portForwards'
 import { useTerminalStore } from '@/store/terminals'
 import { useAccessStore } from '@/store/access'
+import { useServersStore } from '@/store/servers'
 
 function MainView() {
   const view = useUIStore((s) => s.selectedView)
@@ -297,7 +300,36 @@ function groupViews(group: ResourceGroup): ResourceView[] {
 
 type NavEntry = { kind: 'view'; view: ResourceView } | { kind: 'crd'; key: string }
 
+// Both halves stay mounted once opened, so switching keeps shells, watches,
+// filters and the open resource. The hidden one ignores window shortcuts.
 function App() {
+  const workspace = useUIStore((s) => s.workspace)
+  const globalReadOnly = useUIStore((s) => s.globalReadOnly)
+  useEffect(() => {
+    api.setServersReadOnly(globalReadOnly).catch(console.error)
+  }, [globalReadOnly])
+  // A cluster node links to its server, so the list is needed on either side.
+  useEffect(() => {
+    void useServersStore.getState().load()
+  }, [])
+  const [serversOpened, setServersOpened] = useState(workspace === 'servers')
+  if (workspace === 'servers' && !serversOpened) setServersOpened(true)
+  return (
+    <>
+      <div className={workspace === 'cluster' ? 'contents' : 'hidden'}>
+        <ClusterApp />
+      </div>
+      {serversOpened && (
+        <div className={workspace === 'servers' ? 'contents' : 'hidden'}>
+          <ServersApp />
+        </div>
+      )}
+    </>
+  )
+}
+
+function ClusterApp() {
+  const visible = useUIStore((s) => s.workspace === 'cluster')
   const activeContexts = useActiveContexts()
   const contextSessions = useUIStore((s) => s.contextSessions)
   const globalReadOnly = useUIStore((s) => s.globalReadOnly)
@@ -364,6 +396,7 @@ function App() {
   }, [selectedView, selectedCRDKey])
 
   useEffect(() => {
+    if (!visible) return
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
@@ -384,9 +417,10 @@ function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [navEntries, selectedView, selectedCRDKey, setSelectedView, setSelectedCRD])
+  }, [visible, navEntries, selectedView, selectedCRDKey, setSelectedView, setSelectedCRD])
 
   useEffect(() => {
+    if (!visible) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== '`') return
       if (!e.metaKey && !e.ctrlKey) return
@@ -396,7 +430,7 @@ function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [visible])
 
   useEffect(() => {
     let request = 0
@@ -551,6 +585,7 @@ function App() {
   }, [activeContexts, resetCRDs, setCRDs])
 
   if (activeContexts.length === 0) {
+    if (!visible) return null
     return (
       <TooltipProvider delayDuration={250}>
         <ConnectionsScreen />
@@ -566,6 +601,7 @@ function App() {
         <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-3">
           <div className="flex items-center gap-2">
             <span className="text-sm font-semibold tracking-tight">Infrastructure</span>
+            <WorkspaceSwitch />
             <ContextSwitcher />
             <NamespaceSelector />
             <ContextTagPicker />
@@ -690,11 +726,15 @@ function App() {
 
         <RowActionDialogs />
         <DetailNavigationDialog />
-        <KeyboardShortcutsDialog />
-        <CredentialSuggestionPrompt />
-        <CommandPalette />
-        <NamespaceSearchPalette />
-        <PodSearchPalette />
+        {visible && (
+          <>
+            <KeyboardShortcutsDialog />
+            <CredentialSuggestionPrompt />
+            <CommandPalette />
+            <NamespaceSearchPalette />
+            <PodSearchPalette />
+          </>
+        )}
         <Toaster position="bottom-right" />
       </div>
     </TooltipProvider>

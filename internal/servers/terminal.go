@@ -1,0 +1,160 @@
+package servers
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+	"sync/atomic"
+
+	"golang.org/x/crypto/ssh"
+)
+
+// terminalSession is an interactive login shell on a server.
+type terminalSession struct {
+	serverID string
+	session  *ssh.Session
+	input    chan string
+	cancel   context.CancelFunc
+}
+
+type terminalManager struct {
+	mu       sync.Mutex
+	sessions map[string]*terminalSession
+	counter  atomic.Uint64
+}
+
+func newTerminalManager() *terminalManager {
+	return &terminalManager{sessions: map[string]*terminalSession{}}
+}
+
+func (t *terminalManager) get(id string) *terminalSession {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.sessions[id]
+}
+
+func (t *terminalManager) stopServer(serverID string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, s := range t.sessions {
+		if s.serverID == serverID {
+			s.cancel()
+		}
+	}
+}
+
+func (t *terminalManager) stopAll() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, s := range t.sessions {
+		s.cancel()
+	}
+}
+
+// OpenTerminal starts a login shell and copies its output to out, which is
+// closed before onClose runs. It refuses in read-only mode, since a shell can
+// change anything.
+func (m *Manager) OpenTerminal(ctx context.Context, id string, cols, rows uint16, out io.WriteCloser, onClose func(error)) (string, error) {
+	s, err := m.writable(id)
+	if err != nil {
+		return "", err
+	}
+	client, _, err := m.connect(ctx, s)
+	if err != nil {
+		return "", err
+	}
+	openCtx, cancelOpen := context.WithTimeout(ctx, handshakeTimeout)
+	defer cancelOpen()
+	session, err := newSession(openCtx, client)
+	if err != nil {
+		return "", fmt.Errorf("the server did not open a shell: %w", err)
+	}
+	if cols == 0 {
+		cols = 80
+	}
+	if rows == 0 {
+		rows = 24
+	}
+	stdin, err := session.StdinPipe()
+	if err == nil {
+		session.Stdout, session.Stderr = out, out
+		err = session.RequestPty("xterm-256color", int(rows), int(cols), ssh.TerminalModes{ssh.ECHO: 1})
+	}
+	if err == nil {
+		err = session.Shell()
+	}
+	if err != nil {
+		_ = session.Close()
+		return "", err
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	t := m.terminals
+	termID := fmt.Sprintf("ssh-%d", t.counter.Add(1))
+	// Input is queued so a stalled connection cannot block the caller, and
+	// keeps its order.
+	sess := &terminalSession{serverID: id, session: session, input: make(chan string, 256), cancel: cancel}
+	t.mu.Lock()
+	t.sessions[termID] = sess
+	t.mu.Unlock()
+
+	go func() {
+		for {
+			select {
+			case data := <-sess.input:
+				if _, err := io.WriteString(stdin, data); err != nil {
+					return
+				}
+			case <-ctx.Done():
+				_ = session.Close()
+				return
+			}
+		}
+	}()
+	go func() {
+		err := session.Wait()
+		stopped := ctx.Err() != nil
+		cancel()
+		t.mu.Lock()
+		delete(t.sessions, termID)
+		t.mu.Unlock()
+		_ = out.Close()
+		var exit *ssh.ExitError
+		var missing *ssh.ExitMissingError
+		switch {
+		// A shell that ends is not an error, whatever its last command returned.
+		case stopped, errors.As(err, &exit):
+			err = nil
+		case errors.As(err, &missing):
+			err = errors.New("connection lost")
+		}
+		onClose(err)
+	}()
+	return termID, nil
+}
+
+func (m *Manager) TerminalInput(termID, data string) {
+	if s := m.terminals.get(termID); s != nil {
+		select {
+		case s.input <- data:
+		default:
+			// The connection takes nothing any more; the shell is as good as gone.
+			s.cancel()
+		}
+	}
+}
+
+func (m *Manager) ResizeTerminal(termID string, cols, rows uint16) {
+	if s := m.terminals.get(termID); s != nil && cols > 0 && rows > 0 {
+		// Off the caller's goroutine: the write blocks on a stalled connection.
+		go func() { _ = s.session.WindowChange(int(rows), int(cols)) }()
+	}
+}
+
+func (m *Manager) StopTerminal(termID string) {
+	if s := m.terminals.get(termID); s != nil {
+		s.cancel()
+	}
+}

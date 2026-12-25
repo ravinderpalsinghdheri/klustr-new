@@ -10,6 +10,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as kube$0 from "../internal/kube/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as servers$0 from "../internal/servers/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as update$0 from "../internal/update/models.js";
 
 export function AddCluster(source: kube$0.KubeconfigSource, contextName: string, newName: string): $CancellablePromise<kube$0.AddedCluster | null> {
@@ -20,12 +23,24 @@ export function AddHelmRepo(name: string, url: string): $CancellablePromise<void
     return $Call.ByID(1500685000, name, url);
 }
 
+/**
+ * AddServers saves new servers. secret is the password or key passphrase for
+ * all of them; it stays in memory.
+ */
+export function AddServers(list: servers$0.Server[] | null, secret: string): $CancellablePromise<servers$0.Server[] | null> {
+    return $Call.ByID(1785012752, list, secret);
+}
+
 export function ApplyResourceYAML(contextName: string, yamlBody: string): $CancellablePromise<void> {
     return $Call.ByID(2845775108, contextName, yamlBody);
 }
 
 export function ApproveCertificateSigningRequest(contextName: string, name: string, message: string): $CancellablePromise<void> {
     return $Call.ByID(992154633, contextName, name, message);
+}
+
+export function CancelServerTask(id: string): $CancellablePromise<void> {
+    return $Call.ByID(3565722545, id);
 }
 
 export function CancelTektonPipelineRun(contextName: string, $namespace: string, name: string): $CancellablePromise<void> {
@@ -58,6 +73,14 @@ export function CertManagerOrdersFor(contextName: string, $namespace: string, re
 
 export function CheckForUpdate(): $CancellablePromise<update$0.Result> {
     return $Call.ByID(2069368719);
+}
+
+export function CheckServer(id: string, retry: boolean): $CancellablePromise<servers$0.Status> {
+    return $Call.ByID(2113914624, id, retry);
+}
+
+export function CheckServerUpdates(id: string, refresh: boolean): $CancellablePromise<servers$0.Updates> {
+    return $Call.ByID(765997942, id, refresh);
 }
 
 export function ClearCredentialMapping(contextName: string): $CancellablePromise<void> {
@@ -112,6 +135,10 @@ export function EnsureCustomResourceWatch(contextName: string, group: string, ve
 
 export function FetchMetricsServerManifest(): $CancellablePromise<string> {
     return $Call.ByID(2628565198);
+}
+
+export function ForgetServerHostKey(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1539381660, id);
 }
 
 export function GetAPIService(contextName: string, name: string): $CancellablePromise<kube$0.APIServiceDetail | null> {
@@ -542,6 +569,10 @@ export function GetSecret(contextName: string, $namespace: string, name: string)
     return $Call.ByID(1549563571, contextName, $namespace, name);
 }
 
+export function GetServerLogs(id: string, service: string, lines: number): $CancellablePromise<string> {
+    return $Call.ByID(819095379, id, service, lines);
+}
+
 export function GetService(contextName: string, $namespace: string, name: string): $CancellablePromise<kube$0.ServiceDetail | null> {
     return $Call.ByID(2821619894, contextName, $namespace, name);
 }
@@ -652,6 +683,17 @@ export function InspectKubeconfig(source: kube$0.KubeconfigSource, replacing: st
 
 export function InstallHelmRelease(opts: kube$0.HelmInstallOptions): $CancellablePromise<kube$0.HelmDryRunResult | null> {
     return $Call.ByID(3570981261, opts);
+}
+
+export function InstallServerKey(id: string, fingerprint: string): $CancellablePromise<void> {
+    return $Call.ByID(93212910, id, fingerprint);
+}
+
+/**
+ * InstallServerUpdates returns at once; progress arrives as servers:task events.
+ */
+export function InstallServerUpdates(id: string): $CancellablePromise<servers$0.Task> {
+    return $Call.ByID(124608015, id);
 }
 
 export function IsMetricsServerKlustrManaged(contextName: string): $CancellablePromise<boolean> {
@@ -1042,6 +1084,10 @@ export function ListListenerSets(contextName: string, $namespace: string): $Canc
     return $Call.ByID(330870404, contextName, $namespace);
 }
 
+export function ListLocalSSHKeys(): $CancellablePromise<servers$0.LocalKey[] | null> {
+    return $Call.ByID(407107086);
+}
+
 export function ListMutatingAdmissionPolicies(name: string): $CancellablePromise<kube$0.AdmissionPolicyInfo[] | null> {
     return $Call.ByID(1170648991, name);
 }
@@ -1150,12 +1196,28 @@ export function ListRoles(name: string, $namespace: string): $CancellablePromise
     return $Call.ByID(1153402390, name, $namespace);
 }
 
+export function ListRunbooks(): $CancellablePromise<servers$0.Runbook[] | null> {
+    return $Call.ByID(4239004844);
+}
+
 export function ListRuntimeClasses(name: string): $CancellablePromise<kube$0.RuntimeClassInfo[] | null> {
     return $Call.ByID(2395929705, name);
 }
 
 export function ListSecrets(name: string, $namespace: string): $CancellablePromise<kube$0.SecretInfo[] | null> {
     return $Call.ByID(1660819166, name, $namespace);
+}
+
+export function ListServerServices(id: string): $CancellablePromise<servers$0.Service[] | null> {
+    return $Call.ByID(1056159894, id);
+}
+
+export function ListServerTasks(): $CancellablePromise<servers$0.Task[] | null> {
+    return $Call.ByID(1734672236);
+}
+
+export function ListServers(): $CancellablePromise<servers$0.Server[] | null> {
+    return $Call.ByID(258445611);
 }
 
 export function ListServiceAccounts(name: string, $namespace: string): $CancellablePromise<kube$0.ServiceAccountInfo[] | null> {
@@ -1266,6 +1328,14 @@ export function OpenPodExecInSystemTerminal(contextName: string, $namespace: str
     return $Call.ByID(1881445131, contextName, $namespace, podName, container, shellPath, appID);
 }
 
+/**
+ * OpenServerTerminal streams a login shell over the same events as a local
+ * terminal; the two kinds of session id never collide.
+ */
+export function OpenServerTerminal(serverID: string, cols: number, rows: number): $CancellablePromise<string> {
+    return $Call.ByID(381683858, serverID, cols, rows);
+}
+
 export function PatchDeploymentPaused(contextName: string, $namespace: string, name: string, paused: boolean): $CancellablePromise<void> {
     return $Call.ByID(2850932948, contextName, $namespace, name, paused);
 }
@@ -1289,6 +1359,13 @@ export function PickKubeconfigFile(): $CancellablePromise<string> {
     return $Call.ByID(3683504301);
 }
 
+/**
+ * PickPrivateKeyFile returns the chosen path, or "" when the user cancels.
+ */
+export function PickPrivateKeyFile(): $CancellablePromise<string> {
+    return $Call.ByID(432477248);
+}
+
 export function PingContext(name: string): $CancellablePromise<kube$0.ServerVersion | null> {
     return $Call.ByID(4084413612, name);
 }
@@ -1309,6 +1386,10 @@ export function PolicyViolationsFor(contextName: string, policyKey: string): $Ca
     return $Call.ByID(3264865606, contextName, policyKey);
 }
 
+export function RebootServer(id: string): $CancellablePromise<void> {
+    return $Call.ByID(2397428743, id);
+}
+
 export function RecommendInsecureKubeletTLS(contextName: string): $CancellablePromise<boolean> {
     return $Call.ByID(832326968, contextName);
 }
@@ -1327,6 +1408,14 @@ export function RemoveCluster(contextName: string): $CancellablePromise<void> {
 
 export function RemoveHelmRepo(name: string): $CancellablePromise<void> {
     return $Call.ByID(810776357, name);
+}
+
+export function RemoveRunbook(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1762911763, id);
+}
+
+export function RemoveServer(id: string): $CancellablePromise<void> {
+    return $Call.ByID(2095055382, id);
 }
 
 export function RenameContext(contextName: string, newName: string): $CancellablePromise<void> {
@@ -1355,6 +1444,10 @@ export function ResizeLocalTerminal(sessionID: string, cols: number, rows: numbe
 
 export function ResizePodResources(contextName: string, $namespace: string, podName: string, container: string, cpuRequest: string, cpuLimit: string, memRequest: string, memLimit: string): $CancellablePromise<void> {
     return $Call.ByID(2977834929, contextName, $namespace, podName, container, cpuRequest, cpuLimit, memRequest, memLimit);
+}
+
+export function ResizeServerTerminal(sessionID: string, cols: number, rows: number): $CancellablePromise<void> {
+    return $Call.ByID(303623202, sessionID, cols, rows);
 }
 
 export function RestartWorkload(contextName: string, kind: string, $namespace: string, name: string): $CancellablePromise<void> {
@@ -1389,8 +1482,20 @@ export function RollbackStatefulSet(contextName: string, $namespace: string, nam
     return $Call.ByID(2703191299, contextName, $namespace, name, toRevision);
 }
 
+export function RunRunbook(id: string, serverIDs: string[] | null): $CancellablePromise<servers$0.Task[] | null> {
+    return $Call.ByID(2210050418, id, serverIDs);
+}
+
+export function RunServerServiceAction(id: string, service: string, action: string): $CancellablePromise<void> {
+    return $Call.ByID(2822314370, id, service, action);
+}
+
 export function SaveResourceYAML(contextName: string, original: string, edited: string, reviewID: string): $CancellablePromise<void> {
     return $Call.ByID(298047367, contextName, original, edited, reviewID);
+}
+
+export function SaveRunbook(runbook: servers$0.Runbook): $CancellablePromise<servers$0.Runbook> {
+    return $Call.ByID(2208316868, runbook);
 }
 
 export function SaveTextFile(defaultName: string, content: string): $CancellablePromise<string> {
@@ -1411,6 +1516,10 @@ export function SendExecInput(sessionID: string, data: string): $CancellableProm
 
 export function SendLocalTerminalInput(sessionID: string, data: string): $CancellablePromise<void> {
     return $Call.ByID(679450126, sessionID, data);
+}
+
+export function SendServerTerminalInput(sessionID: string, data: string): $CancellablePromise<void> {
+    return $Call.ByID(2052979468, sessionID, data);
 }
 
 export function SetArgoApplicationAutomation(contextName: string, $namespace: string, name: string, enabled: boolean): $CancellablePromise<void> {
@@ -1436,6 +1545,18 @@ export function SetKEDAScaledJobPaused(contextName: string, $namespace: string, 
  */
 export function SetReadOnly(name: string, readOnly: boolean): $CancellablePromise<void> {
     return $Call.ByID(3725750725, name, readOnly);
+}
+
+export function SetServerSecret(id: string, secret: string): $CancellablePromise<void> {
+    return $Call.ByID(4168718848, id, secret);
+}
+
+export function SetServersReadOnly(readOnly: boolean): $CancellablePromise<void> {
+    return $Call.ByID(69260943, readOnly);
+}
+
+export function ShutDownServer(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1286648700, id);
 }
 
 export function StartExec(contextName: string, $namespace: string, podName: string, container: string, command: string[] | null): $CancellablePromise<string> {
@@ -1486,6 +1607,10 @@ export function StopPortForward(id: string): $CancellablePromise<void> {
     return $Call.ByID(1397915103, id);
 }
 
+export function StopServerTerminal(sessionID: string): $CancellablePromise<void> {
+    return $Call.ByID(2542308870, sessionID);
+}
+
 export function StopWatch(name: string): $CancellablePromise<void> {
     return $Call.ByID(3862863132, name);
 }
@@ -1518,12 +1643,20 @@ export function TestReachability(contextName: string): $CancellablePromise<kube$
     return $Call.ByID(1270652986, contextName);
 }
 
+export function TrustServerHostKey(id: string, fingerprint: string): $CancellablePromise<void> {
+    return $Call.ByID(3338874687, id, fingerprint);
+}
+
 export function UninstallHelmRelease(contextName: string, $namespace: string, name: string, keepHistory: boolean): $CancellablePromise<void> {
     return $Call.ByID(3463091826, contextName, $namespace, name, keepHistory);
 }
 
 export function UpdateHelmRepos(): $CancellablePromise<void> {
     return $Call.ByID(788656377);
+}
+
+export function UpdateServer(server: servers$0.Server): $CancellablePromise<servers$0.Server> {
+    return $Call.ByID(2767568363, server);
 }
 
 export function UpgradeHelmRelease(opts: kube$0.HelmInstallOptions): $CancellablePromise<kube$0.HelmDryRunResult | null> {

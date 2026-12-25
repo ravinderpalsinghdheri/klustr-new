@@ -1,6 +1,7 @@
 package kube
 
 import (
+	"io"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -97,4 +98,17 @@ func partialRuneLen(b []byte) int {
 		return len(b) - i
 	}
 	return 0
+}
+
+// NewStreamCoalescer batches terminal output into strings for the bridge. The
+// app layer hands it to internal/servers, which does not import this package.
+func NewStreamCoalescer(onData func(string)) io.WriteCloser {
+	return coalescedStream{newByteCoalescer(onData)}
+}
+
+type coalescedStream struct{ *byteCoalescer }
+
+func (c coalescedStream) Close() error {
+	c.close()
+	return nil
 }

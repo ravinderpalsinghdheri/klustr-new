@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"klustr/internal/kube"
+	"klustr/internal/servers"
 	"klustr/internal/update"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -29,6 +30,7 @@ var Version = "dev"
 type App struct {
 	ctx     context.Context
 	clients *kube.ClientManager
+	servers *servers.Manager
 	// wails is the running application, set in ServiceStartup. Events and
 	// dialogs go through it.
 	wails *application.App
@@ -37,6 +39,7 @@ type App struct {
 func New() *App {
 	return &App{
 		clients: kube.NewClientManager(),
+		servers: servers.NewManager(),
 	}
 }
 
@@ -96,6 +99,9 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 	a.clients.SetCredentialEventCallback(func(s kube.CredentialStatus) {
 		a.emit(eventCredsUpdate, s)
 	})
+	a.servers.SetTaskCallback(func(t servers.Task) {
+		a.emit("servers:task", t)
+	})
 	return nil
 }
 
@@ -103,6 +109,7 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 // so port-forwards, log streams and exec sessions tear down gracefully
 // instead of dying with the process.
 func (a *App) ServiceShutdown() error {
+	a.servers.Shutdown()
 	a.clients.Shutdown()
 	return nil
 }
