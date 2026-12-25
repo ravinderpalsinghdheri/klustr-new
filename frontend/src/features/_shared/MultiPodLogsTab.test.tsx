@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => {
       append: vi.fn(),
       appendMarker: vi.fn(),
       reset: vi.fn(),
+      mapLines: vi.fn(),
       setPaused: vi.fn(),
       filteredText: () => [],
       paused: false,
@@ -207,5 +208,36 @@ describe('MultiPodLogsTab tail', () => {
   it('hides the timestamps toggle unless the view offers it', async () => {
     await render()
     expect(container.querySelector('button[aria-label="Timestamps"]')).toBeNull()
+  })
+
+  it('switches timestamps between UTC and IST without restarting the stream', async () => {
+    const zone = () => container.querySelector<HTMLSelectElement>('select[aria-label="Select the time zone of timestamps"]')
+    const pickZone = (value: string) => act(async () => {
+      zone()!.value = value
+      zone()!.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await render(true)
+    expect(zone()).toBeNull()
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Timestamps"]')!.click())
+    expect(zone()?.value).toBe('UTC')
+    const starts = mocks.startPodLogs.mock.calls.length
+    const listener = mocks.eventsOn.mock.calls.filter(([name]) => name.startsWith('pod:logs:line:')).at(-1)![1]
+    const texts = () => mocks.view.append.mock.calls.at(-1)![0].map((line: { text: string }) => line.text)
+    const utc = '2026-05-16T17:50:33.123Z hello'
+
+    listener([utc])
+    expect(texts()).toEqual([`api-1/app | ${utc}`])
+    const shown = mocks.view.append.mock.calls.at(-1)![0][0]
+
+    await pickZone('IST')
+    listener([utc])
+    expect(texts()).toEqual(['api-1/app | 2026-05-16T23:20:33.123+05:30 hello'])
+    // Lines already on screen are converted too.
+    expect(mocks.view.mapLines.mock.calls.at(-1)![0](shown).text).toBe('api-1/app | 2026-05-16T23:20:33.123+05:30 hello')
+
+    await pickZone('UTC')
+    listener([utc])
+    expect(texts()).toEqual([`api-1/app | ${utc}`])
+    expect(mocks.startPodLogs).toHaveBeenCalledTimes(starts)
   })
 })

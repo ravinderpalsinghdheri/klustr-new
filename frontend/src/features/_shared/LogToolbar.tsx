@@ -10,6 +10,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { InlinePicker } from './InlinePicker'
+import { LOG_TIME_ZONES, type LogTimeZone } from './logTimestamps'
 import type { LogTerminal } from './useLogTerminal'
 
 type Props = {
@@ -27,6 +29,8 @@ type Props = {
   // Only views that offer timestamps pass this; the toggle is hidden otherwise.
   onToggleTimestamps?: () => void
   timestamps?: boolean
+  timeZone?: LogTimeZone
+  onTimeZoneChange?: (zone: LogTimeZone) => void
 }
 
 export function LogToolbar({
@@ -43,6 +47,8 @@ export function LogToolbar({
   previous = false,
   onToggleTimestamps,
   timestamps = false,
+  timeZone = 'UTC',
+  onTimeZoneChange,
 }: Props) {
   const filterId = useId()
   const errorId = `${filterId}-error`
@@ -141,12 +147,22 @@ export function LogToolbar({
               className="w-7 px-0 transition-colors @min-[38rem]/log-toolbar:w-28"
               aria-pressed={timestamps}
               aria-label="Timestamps"
-              title="Show the time of each log line (UTC)"
+              title="Show the time of each log line"
               onClick={onToggleTimestamps}
             >
               <Clock />
               <span className="hidden @min-[38rem]/log-toolbar:inline">Timestamps</span>
             </Button>
+          )}
+          {timestamps && onTimeZoneChange && (
+            <InlinePicker
+              value={timeZone}
+              options={LOG_TIME_ZONES}
+              onChange={(zone) => onTimeZoneChange(zone as LogTimeZone)}
+              ariaLabel="Select the time zone of timestamps"
+              minWidth={64}
+              align="end"
+            />
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
