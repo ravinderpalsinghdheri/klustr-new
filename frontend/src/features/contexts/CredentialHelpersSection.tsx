@@ -106,7 +106,7 @@ export function CredentialKeyButton({
           </button>
         </TooltipTrigger>
         <TooltipContent side="bottom" className="max-w-[16rem] text-xs">
-          Map an aws-vault profile — Klustr will run it for this context on connect.
+          Map an aws-vault profile — Infrastructure will run it for this context on connect.
         </TooltipContent>
       </Tooltip>
     )
@@ -212,7 +212,7 @@ export function CredentialHelpersHint({ contexts }: { contexts: ContextInfo[] })
         <span>
           {eligible.length} context{eligible.length === 1 ? ' uses' : 's use'} AWS exec auth, but{' '}
           <span className="font-mono">aws-vault</span> was not found on PATH — install it and
-          Klustr can run it for you.
+          Infrastructure can run it for you.
         </span>
       </p>
     )
@@ -224,7 +224,7 @@ export function CredentialHelpersHint({ contexts }: { contexts: ContextInfo[] })
     <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
       <KeyRound className="size-3 shrink-0" />
       <span>
-        aws-vault detected — click the key on a context card to map a profile; Klustr runs it on
+        aws-vault detected — click the key on a context card to map a profile; Infrastructure runs it on
         connect.
       </span>
     </p>
@@ -302,7 +302,7 @@ export function CredentialMappingDialog({
       onSaved()
       onOpenChange(false)
       toast.success(`${ctx} mapped to aws-vault profile ${profile}`, {
-        description: 'Klustr runs aws-vault automatically when this context connects.',
+        description: 'Infrastructure runs aws-vault automatically when this context connects.',
       })
       void api.captureCredentials(ctx)
     },
@@ -322,10 +322,10 @@ export function CredentialMappingDialog({
                 </p>
               )}
               <p>
-                Klustr will run <span className="font-mono text-xs">aws-vault export</span> for the
+                Infrastructure will run <span className="font-mono text-xs">aws-vault export</span> for the
                 selected profile and feed the credentials to this context&apos;s{' '}
                 <span className="font-mono text-xs">aws eks get-token</span> — the same effect as
-                launching Klustr through <span className="font-mono text-xs">aws-vault exec</span>.
+                launching Infrastructure through <span className="font-mono text-xs">aws-vault exec</span>.
                 Credentials stay in memory and renew before they expire.
               </p>
               {save.error && (

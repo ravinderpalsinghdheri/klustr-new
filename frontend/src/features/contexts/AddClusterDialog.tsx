@@ -43,7 +43,7 @@ export function AddClusterDialog({ onClose }: { onClose: () => void }) {
         <DialogHeader>
           <DialogTitle>Add cluster</DialogTitle>
           <DialogDescription>
-            Klustr keeps its own copy, readable only by you. The original file is not changed.
+            Infrastructure keeps its own copy, readable only by you. The original file is not changed.
           </DialogDescription>
         </DialogHeader>
 

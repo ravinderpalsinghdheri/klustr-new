@@ -226,7 +226,7 @@ export function TerminalDrawer() {
         description={
           externalCtx ? (
             <>
-              Launch a terminal app outside Klustr with{' '}
+              Launch a terminal app outside Infrastructure with{' '}
               <span className="font-mono text-foreground">{externalCtx}</span> already
               selected.
             </>

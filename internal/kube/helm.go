@@ -684,7 +684,7 @@ func (h *helmManager) resolveChartRef(ref string) (string, error) {
 
 	file, err := loadRepoFile(h.settings.RepositoryConfig)
 	if err != nil || len(file.Repositories) == 0 {
-		return "", fmt.Errorf("chart %q has no repo prefix and no Helm repositories are configured in Klustr — add one under Helm → Repositories (or use the form repo_name/chart)", ref)
+		return "", fmt.Errorf("chart %q has no repo prefix and no Helm repositories are configured in Infrastructure — add one under Helm → Repositories (or use the form repo_name/chart)", ref)
 	}
 	matches := make([]string, 0, 2)
 	for _, r := range file.Repositories {

@@ -498,7 +498,7 @@ func (m *ClientManager) assertNotDuplicate(cfg *clientcmdapi.Config, except stri
 var refuseDuplicateClusters = false
 
 func errDuplicateCluster(name string) error {
-	return fmt.Errorf("this cluster is already in Klustr as %q", name)
+	return fmt.Errorf("this cluster is already in Infrastructure as %q", name)
 }
 
 // findDuplicate returns the context in existing that reaches the same server
@@ -675,7 +675,7 @@ func (m *ClientManager) RemoveCluster(contextName string) error {
 	}
 	path := kctx.LocationOfOrigin
 	if addedClusterID(m.clustersDir, path) == "" {
-		return fmt.Errorf("context %q comes from your own kubeconfig, which Klustr does not change", contextName)
+		return fmt.Errorf("context %q comes from your own kubeconfig, which Infrastructure does not change", contextName)
 	}
 	original := replacedContext(kctx)
 	if mapping, ok := m.creds.mapping(contextName); ok && original != contextName {

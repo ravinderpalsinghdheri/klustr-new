@@ -472,7 +472,7 @@ function MetricsBanner({
         </div>
         <div className="opacity-80">
           {klustrManaged
-            ? 'Klustr installed metrics-server in this cluster but the metrics.k8s.io API is not answering. The pod is most likely CrashLooping — uninstall to clean up, then reinstall.'
+            ? 'Infrastructure installed metrics-server in this cluster but the metrics.k8s.io API is not answering. The pod is most likely CrashLooping — uninstall to clean up, then reinstall.'
             : 'Usage values require a working metrics.k8s.io API. Install metrics-server in the cluster to populate CPU and memory usage. Requests, limits, allocatable, and capacity values are still shown.'}
           {error && <span className="ml-2 opacity-60">({error})</span>}
         </div>

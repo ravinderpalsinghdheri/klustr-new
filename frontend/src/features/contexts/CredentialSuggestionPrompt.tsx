@@ -112,7 +112,7 @@ export function CredentialSuggestionPrompt() {
       onSaved={() => {
         api.listCredentialStatuses().then((list) => setStatuses(list ?? []))
       }}
-      reason={`${names} ${stuck.length === 1 ? 'is' : 'are'} failing to authenticate: the kubeconfig runs aws eks get-token, which needs credentials aws-vault can provide. Map a profile and Klustr will run it for you.`}
+      reason={`${names} ${stuck.length === 1 ? 'is' : 'are'} failing to authenticate: the kubeconfig runs aws eks get-token, which needs credentials aws-vault can provide. Map a profile and Infrastructure will run it for you.`}
     />
   )
 }

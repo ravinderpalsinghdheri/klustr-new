@@ -231,7 +231,7 @@ export function StatusBar() {
       {readOnly && (
         <span
           className="font-mono text-primary"
-          title="Read-only mode: Klustr refuses every mutation on the active context(s)."
+          title="Read-only mode: Infrastructure refuses every mutation on the active context(s)."
         >
           read-only
         </span>
@@ -257,10 +257,10 @@ export function StatusBar() {
         type="button"
         onClick={() => BrowserOpenURL(REPO_URL)}
         className="inline-flex items-center gap-1 font-mono text-muted-foreground/80 transition-colors hover:text-foreground"
-        title="Open Klustr on GitHub"
+        title="Open Infrastructure on GitHub"
       >
         <SiGithub className="size-3" />
-        {appVersion && <span>Klustr {appVersion}</span>}
+        {appVersion && <span>Infrastructure {appVersion}</span>}
       </button>
     </footer>
   )

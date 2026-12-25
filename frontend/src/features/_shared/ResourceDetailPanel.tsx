@@ -370,7 +370,7 @@ function ResourceDetailPanelInner({ contextName, resource, expanded, canSplit, o
           fallback={({ error, componentStack, reset }) => (
             <ErrorRecovery
               title="This resource detail could not be displayed"
-              description="The rest of Klustr is still available. Close this detail or try rendering it again."
+              description="The rest of Infrastructure is still available. Close this detail or try rendering it again."
               error={error}
               componentStack={componentStack}
               onRetry={reset}

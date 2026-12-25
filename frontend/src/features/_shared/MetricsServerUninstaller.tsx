@@ -138,7 +138,7 @@ export function MetricsServerUninstaller({ open, onOpenChange, contextName }: Pr
         <DialogHeader>
           <DialogTitle>Uninstall metrics-server</DialogTitle>
           <DialogDescription>
-            Removes the resources that Klustr installs as part of metrics-server. The list comes
+            Removes the resources that Infrastructure installs as part of metrics-server. The list comes
             from the upstream manifest, so any custom modifications you added through
             <code className="ml-1 font-mono text-xs">kubectl</code> or Helm are not touched.
           </DialogDescription>

@@ -194,7 +194,7 @@ func (m *ClientManager) waitEnvReady(ctx context.Context) {
 // in-cluster agent, Klustr itself is the only actor, so refusing to issue the
 // write here means no write is issued. This is an accident guard, not a
 // security boundary — real enforcement is the cluster's RBAC.
-var errReadOnly = errors.New("this context is in read-only mode in Klustr")
+var errReadOnly = errors.New("this context is in read-only mode in Infrastructure")
 
 // SetReadOnly marks a context read-only (no mutations) or clears it.
 func (m *ClientManager) SetReadOnly(contextName string, ro bool) {

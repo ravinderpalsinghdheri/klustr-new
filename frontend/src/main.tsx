@@ -20,7 +20,7 @@ const render = () => root.render(
     <ErrorBoundary
       fallback={({ error, componentStack, reset }) => (
         <ErrorRecovery
-          title="Klustr encountered an unexpected error"
+          title="Infrastructure encountered an unexpected error"
           description="The interface stopped before it could recover safely. You can try rendering it again or reload the application."
           error={error}
           componentStack={componentStack}

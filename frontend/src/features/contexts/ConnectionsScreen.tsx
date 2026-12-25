@@ -324,7 +324,7 @@ export function ConnectionsScreen() {
   return (
     <div className="flex h-screen flex-col bg-background text-foreground">
       <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
-        <span className="text-sm font-semibold tracking-tight">Klustr</span>
+        <span className="text-sm font-semibold tracking-tight">Infrastructure</span>
         <div className="flex items-center gap-1">
           <ReadOnlyToggle />
           <ThemePicker />
@@ -536,7 +536,7 @@ export function ConnectionsScreen() {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete group {deletingGroup?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Its clusters stay in Klustr; only the group is deleted.
+              Its clusters stay in Infrastructure; only the group is deleted.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1392,8 +1392,8 @@ function ContextCard({
             </TooltipTrigger>
             <TooltipContent side="left" className="max-w-[14rem] text-xs">
               {isDefault
-                ? 'Auto-connect enabled — Klustr will skip this picker and open this context on next launch. Click to disable.'
-                : 'Set as auto-connect — Klustr will skip this picker and open this context on next launch.'}
+                ? 'Auto-connect enabled — Infrastructure will skip this picker and open this context on next launch. Click to disable.'
+                : 'Set as auto-connect — Infrastructure will skip this picker and open this context on next launch.'}
             </TooltipContent>
           </Tooltip>
           <button

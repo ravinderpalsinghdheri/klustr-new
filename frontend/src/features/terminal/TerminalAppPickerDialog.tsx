@@ -66,7 +66,7 @@ export function TerminalAppPickerDialog({ open, description, onClose, onLaunch }
         <DialogHeader>
           <DialogTitle>Open in system terminal</DialogTitle>
           <DialogDescription>
-            {description ?? <>Launch a terminal app outside Klustr.</>}
+            {description ?? <>Launch a terminal app outside Infrastructure.</>}
           </DialogDescription>
         </DialogHeader>
 

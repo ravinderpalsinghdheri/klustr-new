@@ -130,7 +130,7 @@ it('does not claim nothing blocks when it cannot see everything', async () => {
   mocks.get.mockResolvedValue(report({ incomplete: [gap] }))
   await render()
   expect(container.textContent).not.toContain('Nothing blocks')
-  expect(container.textContent).toContain('Klustr cannot see everything that could block this node')
+  expect(container.textContent).toContain('Infrastructure cannot see everything that could block this node')
   expect(container.textContent).toContain(gap)
 })
 

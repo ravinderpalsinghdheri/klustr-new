@@ -239,7 +239,7 @@ function Verdict({ report }: { report: KarpenterDisruption }) {
       return (
         <p className="flex items-center gap-2 text-sm">
           <CircleHelp className="size-4 text-muted-foreground" />
-          No blocker found, but Klustr cannot see everything that could block this node.
+          No blocker found, but Infrastructure cannot see everything that could block this node.
         </p>
       )
     }

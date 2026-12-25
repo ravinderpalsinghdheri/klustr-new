@@ -46,7 +46,7 @@ export function ReadOnlyToggle() {
       </TooltipTrigger>
       <TooltipContent side="bottom">
         {readOnly
-          ? 'Read-only mode is ON — Klustr refuses every mutation. Click to allow writes.'
+          ? 'Read-only mode is ON — Infrastructure refuses every mutation. Click to allow writes.'
           : 'Read-only mode is OFF — click to block all mutations on the active context(s).'}
       </TooltipContent>
     </Tooltip>

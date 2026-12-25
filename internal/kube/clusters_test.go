@@ -391,14 +391,14 @@ func TestDuplicateClusterIsRefused(t *testing.T) {
 	srv := versionServer(t, "v1.31.0")
 	m, _ := newClustersManager(t, strings.ReplaceAll(kubeadmConfig(srv.URL, embeddedCA(srv), "good"), kubeadmContext, "mine"))
 	same := KubeconfigSource{Content: kubeadmConfig(srv.URL+"/", embeddedCA(srv), "good")}
-	if _, err := m.AddCluster(context.Background(), same, kubeadmContext, "copy"); err == nil || !strings.Contains(err.Error(), `already in Klustr as "mine"`) {
+	if _, err := m.AddCluster(context.Background(), same, kubeadmContext, "copy"); err == nil || !strings.Contains(err.Error(), `already in Infrastructure as "mine"`) {
 		t.Errorf("err = %v", err)
 	}
 	if files := addedFiles(t, m); len(files) != 0 {
 		t.Errorf("stored %v", files)
 	}
 	got, err := m.InspectKubeconfig(same, "")
-	if err != nil || !strings.Contains(got.Contexts[0].Problem, "already in Klustr") {
+	if err != nil || !strings.Contains(got.Contexts[0].Problem, "already in Infrastructure") {
 		t.Errorf("inspection = %+v, %v", got, err)
 	}
 	// Another user of the same cluster is a different entry.

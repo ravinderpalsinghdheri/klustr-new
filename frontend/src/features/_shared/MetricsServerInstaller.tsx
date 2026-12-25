@@ -159,7 +159,7 @@ export function MetricsServerInstaller({ open, onOpenChange, contextName }: Prop
           <DialogDescription>
             Fetches the upstream{' '}
             <code className="font-mono text-xs">components.yaml</code> from
-            kubernetes-sigs/metrics-server and applies it to the active cluster. Klustr probes
+            kubernetes-sigs/metrics-server and applies it to the active cluster. Infrastructure probes
             the apiserver → kubelet path before installing; if the kubelet serving certificate
             cannot be verified, it patches the Deployment automatically so the install actually
             works. Each resource is tagged with a{' '}

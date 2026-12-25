@@ -97,7 +97,7 @@ export function EditClusterDialog({
   const note = editingYaml
     ? 'Save or discard your open YAML changes to rename this context or replace its kubeconfig.'
     : [
-        own && 'Changes stay in Klustr; your own kubeconfig file is not modified.',
+        own && 'Changes stay in Infrastructure; your own kubeconfig file is not modified.',
         isActive &&
           'Renaming or replacing reconnects the cluster: its port-forwards close and its shells restart.',
         isActive && context.added && 'Disconnect to remove the cluster.',
@@ -115,8 +115,8 @@ export function EditClusterDialog({
               {!context.added
                 ? 'From your own kubeconfig.'
                 : context.replaces
-                  ? 'From your own kubeconfig, changed in Klustr.'
-                  : 'Added in Klustr.'}
+                  ? 'From your own kubeconfig, changed in Infrastructure.'
+                  : 'Added in Infrastructure.'}
             </DialogDescription>
           </DialogHeader>
           <div className="-mx-4 flex max-h-[65vh] min-w-0 flex-col gap-4 overflow-y-auto px-4 py-1">
@@ -200,11 +200,11 @@ export function EditClusterDialog({
       <AlertDialog open={confirmingRemove} onOpenChange={setConfirmingRemove}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove {context.name} from Klustr?</AlertDialogTitle>
+            <AlertDialogTitle>Remove {context.name} from Infrastructure?</AlertDialogTitle>
             <AlertDialogDescription>
               {context.replaces
-                ? `Klustr drops its changes, and "${context.replaces}" from your own kubeconfig shows again. The cluster and your file are not affected.`
-                : 'Klustr deletes its copy of the kubeconfig. The cluster and the original file are not affected.'}
+                ? `Infrastructure drops its changes, and "${context.replaces}" from your own kubeconfig shows again. The cluster and your file are not affected.`
+                : 'Infrastructure deletes its copy of the kubeconfig. The cluster and the original file are not affected.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

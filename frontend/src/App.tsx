@@ -565,7 +565,7 @@ function App() {
         {topBarClass && <div className={`h-[3px] w-full shrink-0 ${topBarClass}`} aria-hidden />}
         <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-3">
           <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold tracking-tight">Klustr</span>
+            <span className="text-sm font-semibold tracking-tight">Infrastructure</span>
             <ContextSwitcher />
             <NamespaceSelector />
             <ContextTagPicker />
