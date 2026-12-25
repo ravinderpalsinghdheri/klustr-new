@@ -38,7 +38,7 @@ func main() {
 	})
 
 	wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  "Klustr",
+		Title:  "Nemesis",
 		URL:    startURL(),
 		Width:  1280,
 		Height: 800,

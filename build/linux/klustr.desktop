@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Klustr
+Name=Nemesis
 GenericName=Kubernetes Client
 Comment=Native Kubernetes desktop client
 Exec=klustr
