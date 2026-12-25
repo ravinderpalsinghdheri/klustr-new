@@ -31,22 +31,3 @@ func TestLogStopForContext(t *testing.T) {
 	}
 	cancelB()
 }
-
-func TestNormalizeLogTimestamp(t *testing.T) {
-	tests := []struct{ name, in, want string }{
-		{"utc nanoseconds", "2026-05-16T17:50:33.123456789Z hello world", "2026-05-16T17:50:33.123Z hello world"},
-		{"node time zone", "2026-05-16T19:50:33.123456789+02:00 hello", "2026-05-16T17:50:33.123Z hello"},
-		{"no fraction", "2026-05-16T17:50:33Z hello", "2026-05-16T17:50:33.000Z hello"},
-		{"keeps indentation", "2026-05-16T17:50:33.1Z   at main.go", "2026-05-16T17:50:33.100Z   at main.go"},
-		{"empty message", "2026-05-16T17:50:33.1Z ", "2026-05-16T17:50:33.100Z "},
-		{"no timestamp", "unable to retrieve container logs", "unable to retrieve container logs"},
-		{"empty line", "", ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := normalizeLogTimestamp(tt.in); got != tt.want {
-				t.Errorf("got %q, want %q", got, tt.want)
-			}
-		})
-	}
-}

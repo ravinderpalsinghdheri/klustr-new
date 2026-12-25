@@ -953,7 +953,6 @@ function WorkloadLogs({ contextName, resource }: { contextName: string | null; r
         namespace={resource.namespace}
         selector={state.selector}
         title={resource.name}
-        timestampsOption={resource.kind === 'Deployment'}
       />
     </Suspense>
   )
@@ -1057,7 +1056,6 @@ function PodTabs({
               initialContainer={requestedContainer}
               containerRequestId={requestedTab === 'logs' && requestedContainer ? detailRequestId : undefined}
               active={activeTab === 'logs'}
-              timestampsOption
             />
           </Suspense>
         )}

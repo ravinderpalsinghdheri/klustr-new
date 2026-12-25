@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { History } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -7,7 +7,6 @@ import { api, type PodDetail } from '@/lib/api'
 import { InlinePicker } from '@/features/_shared/InlinePicker'
 import { LogViewport } from '@/features/_shared/LogViewport'
 import { LogToolbar } from '@/features/_shared/LogToolbar'
-import { lineInZone, type LogTimeZone } from '@/features/_shared/logTimestamps'
 import type { LogLine } from '@/features/_shared/logView'
 import { useLogTerminal } from '@/features/_shared/useLogTerminal'
 import { useUIStore } from '@/store/ui'
@@ -35,10 +34,9 @@ type Props = {
   initialContainer?: string
   containerRequestId?: number
   active: boolean
-  timestampsOption?: boolean
 }
 
-export function PodLogsTab({ detail, contextName, initialContainer, containerRequestId, active, timestampsOption = false }: Props) {
+export function PodLogsTab({ detail, contextName, initialContainer, containerRequestId, active }: Props) {
   const fallbackContext = useUIStore((s) => s.selectedContext)
   const selectedContext = contextName ?? fallbackContext
   const setLogWrap = useUIStore((s) => s.setLogWrap)
@@ -71,18 +69,9 @@ export function PodLogsTab({ detail, contextName, initialContainer, containerReq
   }, [detail.containers, detail.initContainers, container])
   const showPrevious = previous && canPrevious
   const [tailLines, setTailLines] = useState(DEFAULT_TAIL_LINES)
-  const [showTimestamps, setShowTimestamps] = useState(false)
-  // Turning timestamps on the first time restarts the stream to get them. After
-  // that the stream keeps carrying them, so hiding and showing is only a repaint.
-  const [streamTimestamps, setStreamTimestamps] = useState(false)
-  const timestamps = timestampsOption && streamTimestamps
-  const [timeZone, setTimeZone] = useState<LogTimeZone>('UTC')
-  // The zone lines are shown in, null while timestamps are hidden. Read by the
-  // stream listeners, so changing it does not restart the stream.
-  const shownZoneRef = useRef<LogTimeZone | null>(null)
   // A start failure belongs to the stream that failed; switching container,
   // mode or tail leaves it behind instead of resetting it from the effect.
-  const streamKey = JSON.stringify([selectedContext, detail.namespace, detail.name, container, showPrevious, tailLines, timestamps])
+  const streamKey = JSON.stringify([selectedContext, detail.namespace, detail.name, container, showPrevious, tailLines])
   const [failure, setFailure] = useState<{ key: string; message: string } | null>(null)
   const error = failure?.key === streamKey ? failure.message : null
   const [streaming, setStreaming] = useState(false)
@@ -114,7 +103,7 @@ export function PodLogsTab({ detail, contextName, initialContainer, containerReq
   const filterError = appliedPredicate.error
 
   const view = useLogTerminal({ scrollback: 10_000, retain: 50_000, predicate: appliedPredicate.predicate })
-  const { append, appendMarker, reset, mapLines, refit } = view
+  const { append, appendMarker, reset, refit } = view
 
   useEffect(() => {
     if (active) refit()
@@ -131,7 +120,7 @@ export function PodLogsTab({ detail, contextName, initialContainer, containerReq
     let unsubClose: (() => void) | null = null
 
     api
-      .startPodLogs(selectedContext, detail.namespace, detail.name, container, !showPrevious, showPrevious, tailLines, timestamps)
+      .startPodLogs(selectedContext, detail.namespace, detail.name, container, !showPrevious, showPrevious, tailLines)
       .then((id) => {
         if (cancelled) {
           api.stopPodLogs(id).catch(() => {})
@@ -140,12 +129,7 @@ export function PodLogsTab({ detail, contextName, initialContainer, containerReq
         sessionId = id
         setStreaming(true)
         unsubLine = EventsOn(`pod:logs:line:${id}`, (lines: string[]) => {
-          append(
-            lines.map((line): LogLine => {
-              const entry: LogLine = { text: line, body: line, prefix: '', prefixWidth: 0 }
-              return timestamps ? lineInZone({ ...entry, source: line }, shownZoneRef.current) : entry
-            }),
-          )
+          append(lines.map((line): LogLine => ({ text: line, body: line, prefix: '', prefixWidth: 0 })))
         })
         unsubClose = EventsOn(`pod:logs:close:${id}`, (msg: string) => {
           setStreaming(false)
@@ -167,24 +151,7 @@ export function PodLogsTab({ detail, contextName, initialContainer, containerReq
         EventsOff(`pod:logs:line:${sessionId}`, `pod:logs:close:${sessionId}`)
       }
     }
-  }, [selectedContext, detail.namespace, detail.name, container, showPrevious, tailLines, timestamps, streamKey, append, appendMarker, reset])
-
-  const showLinesIn = (zone: LogTimeZone | null) => {
-    shownZoneRef.current = zone
-    mapLines((line) => lineInZone(line, zone))
-  }
-
-  const toggleTimestamps = () => {
-    const show = !showTimestamps
-    setShowTimestamps(show)
-    if (show) setStreamTimestamps(true)
-    showLinesIn(show ? timeZone : null)
-  }
-
-  const changeTimeZone = (zone: LogTimeZone) => {
-    setTimeZone(zone)
-    showLinesIn(zone)
-  }
+  }, [selectedContext, detail.namespace, detail.name, container, showPrevious, tailLines, streamKey, append, appendMarker, reset])
 
   const saveLogs = () => {
     const lines = view.filteredText()
@@ -215,10 +182,6 @@ export function PodLogsTab({ detail, contextName, initialContainer, containerReq
         onRegexChange={setUseRegex}
         filterError={filterError}
         streaming={streaming}
-        timestamps={showTimestamps}
-        timeZone={timeZone}
-        onTimeZoneChange={timestampsOption ? changeTimeZone : undefined}
-        onToggleTimestamps={timestampsOption ? toggleTimestamps : undefined}
         previous={showPrevious}
         source={
           <>

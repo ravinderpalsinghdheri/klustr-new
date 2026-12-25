@@ -667,7 +667,6 @@ func (m *ClientManager) StartLogs(
 	contextName, namespace, podName, container string,
 	follow, previous bool,
 	tailLines int64,
-	timestamps bool,
 	onBatch LogBatchFunc,
 	onClose LogCloseFunc,
 ) (string, error) {
@@ -675,7 +674,7 @@ func (m *ClientManager) StartLogs(
 	if err != nil {
 		return "", err
 	}
-	return m.logs.start(parent, cs, contextName, namespace, podName, container, follow, previous, tailLines, timestamps, onBatch, onClose)
+	return m.logs.start(parent, cs, contextName, namespace, podName, container, follow, previous, tailLines, onBatch, onClose)
 }
 
 func (m *ClientManager) StopLogs(id string) {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { RefreshCcw } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -8,7 +8,6 @@ import { InlinePicker } from '@/features/_shared/InlinePicker'
 import { columnWidth } from '@/features/_shared/logColumns'
 import { LogViewport } from '@/features/_shared/LogViewport'
 import { LogToolbar } from '@/features/_shared/LogToolbar'
-import { lineInZone, type LogTimeZone } from '@/features/_shared/logTimestamps'
 import type { LogLine } from '@/features/_shared/logView'
 import { useLogTerminal } from '@/features/_shared/useLogTerminal'
 import { useUIStore } from '@/store/ui'
@@ -45,7 +44,6 @@ type Props = {
   namespace: string
   selector: Record<string, string>
   title: string
-  timestampsOption?: boolean
 }
 
 type Session = {
@@ -54,7 +52,7 @@ type Session = {
   unsubClose: () => void
 }
 
-export function MultiPodLogsTab({ contextName, namespace, selector, title, timestampsOption = false }: Props) {
+export function MultiPodLogsTab({ contextName, namespace, selector, title }: Props) {
   const setLogWrap = useUIStore((s) => s.setLogWrap)
   const selectorKey = useMemo(
     () =>
@@ -71,15 +69,6 @@ export function MultiPodLogsTab({ contextName, namespace, selector, title, times
   const [useRegex, setUseRegex] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const [tailLines, setTailLines] = useState(DEFAULT_TAIL_LINES)
-  const [showTimestamps, setShowTimestamps] = useState(false)
-  // Turning timestamps on the first time restarts the stream to get them. After
-  // that the stream keeps carrying them, so hiding and showing is only a repaint.
-  const [streamTimestamps, setStreamTimestamps] = useState(false)
-  const timestamps = timestampsOption && streamTimestamps
-  const [timeZone, setTimeZone] = useState<LogTimeZone>('UTC')
-  // The zone lines are shown in, null while timestamps are hidden. Read by the
-  // stream listeners, so changing it does not restart the stream.
-  const shownZoneRef = useRef<LogTimeZone | null>(null)
 
   const appliedPredicate = useMemo(() => {
     if (!filterValue) {
@@ -98,7 +87,7 @@ export function MultiPodLogsTab({ contextName, namespace, selector, title, times
   const filterError = appliedPredicate.error
 
   const view = useLogTerminal({ scrollback: 20_000, retain: RETAIN_CAP, predicate: appliedPredicate.predicate })
-  const { append, appendMarker, reset, mapLines } = view
+  const { append, appendMarker, reset } = view
 
   useEffect(() => {
     if (!contextName || !selectorKey) {
@@ -143,19 +132,14 @@ export function MultiPodLogsTab({ contextName, namespace, selector, title, times
         const rawPrefix = `${target.pod}/${container} | `
         const prefixWidth = columnWidth(rawPrefix)
         api
-          .startPodLogs(contextName, namespace, target.pod, container, true, false, tailLines, timestamps)
+          .startPodLogs(contextName, namespace, target.pod, container, true, false, tailLines)
           .then((id) => {
             if (cancelled) {
               api.stopPodLogs(id).catch(() => {})
               return
             }
             const unsubLine = EventsOn(`pod:logs:line:${id}`, (lines: string[]) => {
-              append(
-                lines.map((line): LogLine => {
-                  const entry: LogLine = { text: rawPrefix + line, body: line, prefix, prefixWidth }
-                  return timestamps ? lineInZone({ ...entry, source: line }, shownZoneRef.current) : entry
-                }),
-              )
+              append(lines.map((line): LogLine => ({ text: rawPrefix + line, body: line, prefix, prefixWidth })))
             })
             const unsubClose = EventsOn(`pod:logs:close:${id}`, (msg: string) => {
               if (!msg) return
@@ -188,24 +172,7 @@ export function MultiPodLogsTab({ contextName, namespace, selector, title, times
         EventsOff(`pod:logs:line:${s.id}`, `pod:logs:close:${s.id}`)
       }
     }
-  }, [contextName, namespace, targets, title, tailLines, timestamps, append, appendMarker, reset])
-
-  const showLinesIn = (zone: LogTimeZone | null) => {
-    shownZoneRef.current = zone
-    mapLines((line) => lineInZone(line, zone))
-  }
-
-  const toggleTimestamps = () => {
-    const show = !showTimestamps
-    setShowTimestamps(show)
-    if (show) setStreamTimestamps(true)
-    showLinesIn(show ? timeZone : null)
-  }
-
-  const changeTimeZone = (zone: LogTimeZone) => {
-    setTimeZone(zone)
-    showLinesIn(zone)
-  }
+  }, [contextName, namespace, targets, title, tailLines, append, appendMarker, reset])
 
   const saveLogs = () => {
     const lines = view.filteredText()
@@ -234,10 +201,6 @@ export function MultiPodLogsTab({ contextName, namespace, selector, title, times
         onRegexChange={setUseRegex}
         filterError={filterError}
         streaming={streaming}
-        timestamps={showTimestamps}
-        timeZone={timeZone}
-        onTimeZoneChange={timestampsOption ? changeTimeZone : undefined}
-        onToggleTimestamps={timestampsOption ? toggleTimestamps : undefined}
         source={
           <>
             <span className="min-w-0 flex-1 text-muted-foreground">

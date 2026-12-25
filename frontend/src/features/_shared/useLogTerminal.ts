@@ -266,16 +266,6 @@ export function useLogTerminal({ scrollback, retain, predicate }: Options) {
     [requestPaint],
   )
 
-  // Rewrites the retained lines in place, for a change in how they read rather
-  // than in what was streamed; pause and the scroll position are kept.
-  const mapLines = useCallback(
-    (fn: (line: LogLine) => LogLine) => {
-      entriesRef.current = entriesRef.current.map((entry) => (isMarker(entry) ? entry : fn(entry)))
-      requestPaint(true)
-    },
-    [requestPaint],
-  )
-
   const setPaused = useCallback(
     (next: boolean) => {
       pausedRef.current = next
@@ -335,7 +325,6 @@ export function useLogTerminal({ scrollback, retain, predicate }: Options) {
     append,
     appendMarker,
     reset,
-    mapLines,
     setPaused,
     filteredText,
     refit,

@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from 'react'
-import { Circle, Clock, Download, Ellipsis, Eraser, Filter, History, Pause, Play, Regex, TextWrap } from 'lucide-react'
+import { Circle, Download, Ellipsis, Eraser, Filter, History, Pause, Play, Regex, TextWrap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import {
@@ -10,7 +10,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import type { LogTimeZone } from './logTimestamps'
 import type { LogTerminal } from './useLogTerminal'
 
 type Props = {
@@ -25,11 +24,6 @@ type Props = {
   filterError: string | null
   streaming: boolean
   previous?: boolean
-  // Only views that offer timestamps pass this; the toggle is hidden otherwise.
-  onToggleTimestamps?: () => void
-  timestamps?: boolean
-  timeZone?: LogTimeZone
-  onTimeZoneChange?: (zone: LogTimeZone) => void
 }
 
 export function LogToolbar({
@@ -44,14 +38,9 @@ export function LogToolbar({
   filterError,
   streaming,
   previous = false,
-  onToggleTimestamps,
-  timestamps = false,
-  timeZone = 'UTC',
-  onTimeZoneChange,
 }: Props) {
   const filterId = useId()
   const errorId = `${filterId}-error`
-  const otherZone: LogTimeZone = timeZone === 'UTC' ? 'IST' : 'UTC'
   const pauseLabel = view.paused ? 'Resume logs' : 'Pause logs'
   const pauseDescription = view.paused && view.pending > 0
     ? `Resume logs (${view.pending.toLocaleString('en-US')} buffered lines)`
@@ -139,35 +128,6 @@ export function LogToolbar({
             <TextWrap />
             <span className="hidden @min-[38rem]/log-toolbar:inline">Wrap</span>
           </Button>
-          {/* Left of Timestamps, so that button stays under the pointer when this appears. */}
-          {timestamps && onTimeZoneChange && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="w-12 px-0"
-              aria-label={`${timeZone} timestamps, switch to ${otherZone}`}
-              title={`Timestamps are in ${timeZone}. Click to switch to ${otherZone}.`}
-              onClick={() => onTimeZoneChange(otherZone)}
-            >
-              {timeZone}
-            </Button>
-          )}
-          {onToggleTimestamps && (
-            <Button
-              type="button"
-              size="sm"
-              variant={timestamps ? 'secondary' : 'ghost'}
-              className="px-2 transition-colors"
-              aria-pressed={timestamps}
-              aria-label="Show Timestamps"
-              title="Show the time of each log line"
-              onClick={onToggleTimestamps}
-            >
-              <Clock />
-              Show Timestamps
-            </Button>
-          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button type="button" size="icon-sm" variant="ghost" aria-label="More log actions" title="More log actions">
