@@ -204,15 +204,12 @@ describe('PodLogsTab tail', () => {
   })
 
   it('switches timestamps between UTC and IST without restarting the stream', async () => {
-    const zone = () => container.querySelector<HTMLSelectElement>('select[aria-label="Select the time zone of timestamps"]')
-    const pickZone = (value: string) => act(async () => {
-      zone()!.value = value
-      zone()!.dispatchEvent(new Event('change', { bubbles: true }))
-    })
+    const zone = () => container.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Show timestamps in IST"]')
+    const toggleZone = () => act(async () => zone()!.click())
     await act(async () => root.render(<PodLogsTab detail={detail} contextName="cluster-a" active timestampsOption />))
     expect(zone()).toBeNull()
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Timestamps"]')!.click())
-    expect(zone()?.value).toBe('UTC')
+    expect(zone()?.getAttribute('aria-checked')).toBe('false')
     const starts = mocks.startPodLogs.mock.calls.length
     const listener = mocks.eventsOn.mock.calls.filter(([name]) => name.startsWith('pod:logs:line:')).at(-1)![1]
     const texts = () => mocks.view.append.mock.calls.at(-1)![0].map((line: { text: string }) => line.text)
@@ -222,13 +219,15 @@ describe('PodLogsTab tail', () => {
     expect(texts()).toEqual([`${utc}`])
     const shown = mocks.view.append.mock.calls.at(-1)![0][0]
 
-    await pickZone('IST')
+    await toggleZone()
+    expect(zone()?.getAttribute('aria-checked')).toBe('true')
     listener([utc])
     expect(texts()).toEqual(['2026-05-16T23:20:33.123+05:30 hello'])
     // Lines already on screen are converted too.
     expect(mocks.view.mapLines.mock.calls.at(-1)![0](shown).text).toBe('2026-05-16T23:20:33.123+05:30 hello')
 
-    await pickZone('UTC')
+    await toggleZone()
+    expect(zone()?.getAttribute('aria-checked')).toBe('false')
     listener([utc])
     expect(texts()).toEqual([`${utc}`])
     expect(mocks.startPodLogs).toHaveBeenCalledTimes(starts)

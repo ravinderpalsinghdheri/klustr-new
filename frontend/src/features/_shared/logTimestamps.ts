@@ -2,11 +2,6 @@ import type { LogLine } from './logView'
 
 export type LogTimeZone = 'UTC' | 'IST'
 
-export const LOG_TIME_ZONES: ReadonlyArray<{ value: LogTimeZone; label: string }> = [
-  { value: 'UTC', label: 'UTC' },
-  { value: 'IST', label: 'IST' },
-]
-
 // India has no daylight saving time, so a fixed offset is exact.
 const IST_OFFSET_MS = 330 * 60_000
 

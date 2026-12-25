@@ -10,8 +10,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { InlinePicker } from './InlinePicker'
-import { LOG_TIME_ZONES, type LogTimeZone } from './logTimestamps'
+import { cn } from '@/lib/utils'
+import type { LogTimeZone } from './logTimestamps'
 import type { LogTerminal } from './useLogTerminal'
 
 type Props = {
@@ -155,14 +155,30 @@ export function LogToolbar({
             </Button>
           )}
           {timestamps && onTimeZoneChange && (
-            <InlinePicker
-              value={timeZone}
-              options={LOG_TIME_ZONES}
-              onChange={(zone) => onTimeZoneChange(zone as LogTimeZone)}
-              ariaLabel="Select the time zone of timestamps"
-              minWidth={64}
-              align="end"
-            />
+            <button
+              type="button"
+              role="switch"
+              aria-checked={timeZone === 'IST'}
+              aria-label="Show timestamps in IST"
+              title={timeZone === 'IST' ? 'Timestamps are in IST (UTC+05:30)' : 'Timestamps are in UTC'}
+              onClick={() => onTimeZoneChange(timeZone === 'IST' ? 'UTC' : 'IST')}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors hover:bg-accent"
+            >
+              <span
+                className={cn(
+                  'relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition-colors',
+                  timeZone === 'IST' ? 'bg-primary' : 'bg-muted-foreground/30',
+                )}
+              >
+                <span
+                  className={cn(
+                    'inline-block size-3.5 rounded-full bg-white shadow-sm transition-transform duration-200',
+                    timeZone === 'IST' ? 'translate-x-[16px]' : 'translate-x-[2px]',
+                  )}
+                />
+              </span>
+              IST
+            </button>
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
