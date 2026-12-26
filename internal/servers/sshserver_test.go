@@ -14,8 +14,10 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
+	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -32,6 +34,23 @@ type testServer struct {
 	password string
 	key      ssh.PublicKey
 	conns    []net.Conn
+	// budget, when set, is how many bytes SFTP clients may still send before
+	// every connection drops.
+	budget atomic.Int64
+}
+
+type meteredChannel struct {
+	ssh.Channel
+	ts *testServer
+}
+
+func (c meteredChannel) Read(p []byte) (int, error) {
+	n, err := c.Channel.Read(p)
+	if left := c.ts.budget.Load(); left > 0 && c.ts.budget.Add(-int64(n)) <= 0 {
+		c.ts.budget.Store(0)
+		c.ts.dropAll()
+	}
+	return n, err
 }
 
 const stub = "#!/bin/sh\necho \"$(basename \"$0\") $*\" >> \"$HOME/calls\"\n"
@@ -151,6 +170,13 @@ func (ts *testServer) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 			cmd = exec.Command("sh", "-c", string(req.Payload[4:]))
 		case "shell":
 			cmd = exec.Command("sh")
+		case "subsystem":
+			_ = req.Reply(true, nil)
+			srv, err := sftp.NewServer(meteredChannel{ch, ts}, sftp.WithServerWorkingDirectory(ts.home))
+			if err == nil {
+				go func() { _ = srv.Serve(); _ = ch.Close() }()
+			}
+			continue
 		default:
 			_ = req.Reply(req.Type == "pty-req" || req.Type == "window-change", nil)
 			continue

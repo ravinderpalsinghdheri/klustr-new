@@ -389,6 +389,8 @@ export type WebhookSummary = Strict<kube.WebhookSummary>
 export type WorkloadHealth = Strict<kube.WorkloadHealth>
 export type WorkloadRevision = Strict<kube.WorkloadRevision>
 export type ServersDisk = Strict<servers.Disk>
+export type ServersFileEntry = Strict<servers.FileEntry>
+export type ServersFileListing = Strict<servers.FileListing>
 export type ServersHostKey = Strict<servers.HostKey>
 export type ServersLocalKey = Strict<servers.LocalKey>
 export type ServersPackage = Strict<servers.Package>
@@ -397,6 +399,9 @@ export type ServersServer = Strict<servers.Server>
 export type ServersService = Strict<servers.Service>
 export type ServersStatus = Strict<servers.Status>
 export type ServersTask = Strict<servers.Task>
+export type ServersTextFile = Strict<servers.TextFile>
+export type ServersTransfer = Strict<servers.Transfer>
+export type ServersTransferRequest = Strict<servers.TransferRequest>
 export type ServersUpdates = Strict<servers.Updates>
 export type UpdateResult = Strict<update.Result>
 
@@ -408,6 +413,7 @@ export const generatedApi = {
   applyResourceYAML: call(bindings.ApplyResourceYAML),
   approveCertificateSigningRequest: call(bindings.ApproveCertificateSigningRequest),
   cancelServerTask: call(bindings.CancelServerTask),
+  cancelServerTransfer: call(bindings.CancelServerTransfer),
   cancelTektonPipelineRun: call(bindings.CancelTektonPipelineRun),
   cancelTektonTaskRun: call(bindings.CancelTektonTaskRun),
   captureCredentials: call(bindings.CaptureCredentials),
@@ -416,13 +422,17 @@ export const generatedApi = {
   certManagerOrdersFor: call(bindings.CertManagerOrdersFor),
   checkForUpdate: call(bindings.CheckForUpdate),
   checkServer: call(bindings.CheckServer),
+  checkServerTransfer: call(bindings.CheckServerTransfer),
   checkServerUpdates: call(bindings.CheckServerUpdates),
   clearCredentialMapping: call(bindings.ClearCredentialMapping),
   clipboardGetText: call(bindings.ClipboardGetText),
   clipboardSetText: call(bindings.ClipboardSetText),
   cordonNode: call(bindings.CordonNode),
+  createServerFile: call(bindings.CreateServerFile),
+  createServerFolder: call(bindings.CreateServerFolder),
   deleteArgoApplication: call(bindings.DeleteArgoApplication),
   deleteResource: call(bindings.DeleteResource),
+  deleteServerFiles: call(bindings.DeleteServerFiles),
   denyCertificateSigningRequest: call(bindings.DenyCertificateSigningRequest),
   disconnectServer: call(bindings.DisconnectServer),
   drainNode: call(bindings.DrainNode),
@@ -696,8 +706,10 @@ export const generatedApi = {
   listRunbooks: call(bindings.ListRunbooks),
   listRuntimeClasses: call(bindings.ListRuntimeClasses),
   listSecrets: call(bindings.ListSecrets),
+  listServerFiles: call(bindings.ListServerFiles),
   listServerServices: call(bindings.ListServerServices),
   listServerTasks: call(bindings.ListServerTasks),
+  listServerTransfers: call(bindings.ListServerTransfers),
   listServers: call(bindings.ListServers),
   listServiceAccounts: call(bindings.ListServiceAccounts),
   listServiceCIDRs: call(bindings.ListServiceCIDRs),
@@ -731,13 +743,17 @@ export const generatedApi = {
   patchHPAReplicas: call(bindings.PatchHPAReplicas),
   patchSecretValue: call(bindings.PatchSecretValue),
   pauseKEDAScaledObject: call(bindings.PauseKEDAScaledObject),
+  pickDownloadFolder: call(bindings.PickDownloadFolder),
   pickKubeconfigFile: call(bindings.PickKubeconfigFile),
   pickPrivateKeyFile: call(bindings.PickPrivateKeyFile),
+  pickUploads: call(bindings.PickUploads),
   pingContext: call(bindings.PingContext),
   podLogTargets: call(bindings.PodLogTargets),
   podsForOwner: call(bindings.PodsForOwner),
   policyReportForResource: call(bindings.PolicyReportForResource),
   policyViolationsFor: call(bindings.PolicyViolationsFor),
+  readServerImage: call(bindings.ReadServerImage),
+  readServerTextFile: call(bindings.ReadServerTextFile),
   rebootServer: call(bindings.RebootServer),
   recommendInsecureKubeletTLS: call(bindings.RecommendInsecureKubeletTLS),
   reconcileFluxResource: call(bindings.ReconcileFluxResource),
@@ -747,8 +763,10 @@ export const generatedApi = {
   removeLocalSSHKey: call(bindings.RemoveLocalSSHKey),
   removeRunbook: call(bindings.RemoveRunbook),
   removeServer: call(bindings.RemoveServer),
+  removeServerTransfer: call(bindings.RemoveServerTransfer),
   renameContext: call(bindings.RenameContext),
   renameLocalSSHKey: call(bindings.RenameLocalSSHKey),
+  renameServerFile: call(bindings.RenameServerFile),
   renewCertificate: call(bindings.RenewCertificate),
   replaceKubeconfig: call(bindings.ReplaceKubeconfig),
   rerunTektonPipelineRun: call(bindings.RerunTektonPipelineRun),
@@ -758,6 +776,7 @@ export const generatedApi = {
   resizeServerTerminal: call(bindings.ResizeServerTerminal),
   restartWorkload: call(bindings.RestartWorkload),
   resumeKEDAScaledObject: call(bindings.ResumeKEDAScaledObject),
+  retryServerTransfer: call(bindings.RetryServerTransfer),
   revealSecretValue: call(bindings.RevealSecretValue),
   rollbackArgoApplication: call(bindings.RollbackArgoApplication),
   rollbackDaemonSet: call(bindings.RollbackDaemonSet),
@@ -768,6 +787,7 @@ export const generatedApi = {
   runServerServiceAction: call(bindings.RunServerServiceAction),
   saveResourceYAML: call(bindings.SaveResourceYAML),
   saveRunbook: call(bindings.SaveRunbook),
+  saveServerTextFile: call(bindings.SaveServerTextFile),
   saveTextFile: call(bindings.SaveTextFile),
   scaleResource: call(bindings.ScaleResource),
   searchHelmCharts: call(bindings.SearchHelmCharts),
@@ -779,6 +799,7 @@ export const generatedApi = {
   setFluxResourceSuspended: call(bindings.SetFluxResourceSuspended),
   setKEDAScaledJobPaused: call(bindings.SetKEDAScaledJobPaused),
   setReadOnly: call(bindings.SetReadOnly),
+  setServerFileMode: call(bindings.SetServerFileMode),
   setServerSecret: call(bindings.SetServerSecret),
   setServersReadOnly: call(bindings.SetServersReadOnly),
   shutDownServer: call(bindings.ShutDownServer),
@@ -787,6 +808,7 @@ export const generatedApi = {
   startPodDebug: call(bindings.StartPodDebug),
   startPodLogs: call(bindings.StartPodLogs),
   startPortForward: call(bindings.StartPortForward),
+  startServerTransfer: call(bindings.StartServerTransfer),
   startServicePortForward: call(bindings.StartServicePortForward),
   startTektonPipeline: call(bindings.StartTektonPipeline),
   startWatch: call(bindings.StartWatch),

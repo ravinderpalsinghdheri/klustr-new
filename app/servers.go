@@ -1,10 +1,15 @@
 package app
 
 import (
+	"encoding/base64"
+	"path/filepath"
+	"slices"
+
 	"klustr/internal/kube"
 	"klustr/internal/servers"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 func (a *App) ListServers() ([]servers.Server, error) {
@@ -171,4 +176,124 @@ func (a *App) ResizeServerTerminal(sessionID string, cols, rows int) {
 
 func (a *App) StopServerTerminal(sessionID string) {
 	a.servers.StopTerminal(sessionID)
+}
+
+// ListServerFiles reads a folder on a connected server; "" is the user's home.
+func (a *App) ListServerFiles(id, dir string) (servers.FileListing, error) {
+	return a.servers.ListFiles(a.ctx, id, dir)
+}
+
+func (a *App) CreateServerFolder(id, dir, name string) error {
+	return a.servers.CreateFolder(a.ctx, id, dir, name)
+}
+
+func (a *App) CreateServerFile(id, dir, name string) error {
+	return a.servers.CreateFile(a.ctx, id, dir, name)
+}
+
+func (a *App) RenameServerFile(id, dir, name, newName string) error {
+	return a.servers.RenameFile(a.ctx, id, dir, name, newName)
+}
+
+func (a *App) SetServerFileMode(id, dir string, names []string, perm uint32) error {
+	return a.servers.SetFileMode(a.ctx, id, dir, names, perm)
+}
+
+func (a *App) ReadServerTextFile(id, file string) (servers.TextFile, error) {
+	return a.servers.ReadTextFile(a.ctx, id, file)
+}
+
+// ReadServerImage returns the file as base64.
+func (a *App) ReadServerImage(id, file string) (string, error) {
+	raw, err := a.servers.ReadImageFile(a.ctx, id, file)
+	return base64.StdEncoding.EncodeToString(raw), err
+}
+
+func (a *App) SaveServerTextFile(id, file, text string, opened servers.TextFile, force bool) (servers.TextFile, error) {
+	return a.servers.SaveTextFile(a.ctx, id, file, text, opened, force)
+}
+
+// DeleteServerFiles returns at once; like every transfer it reports through
+// servers:transfer events.
+func (a *App) DeleteServerFiles(id, dir string, names []string) (servers.Transfer, error) {
+	return a.servers.DeleteFiles(a.ctx, id, dir, names)
+}
+
+func (a *App) CheckServerTransfer(request servers.TransferRequest) ([]string, error) {
+	return a.servers.TransferConflicts(a.ctx, request)
+}
+
+func (a *App) StartServerTransfer(request servers.TransferRequest) (servers.Transfer, error) {
+	return a.servers.StartTransfer(a.ctx, request)
+}
+
+func (a *App) ListServerTransfers() []servers.Transfer {
+	return a.servers.Transfers()
+}
+
+func (a *App) CancelServerTransfer(id string) error {
+	return a.servers.CancelTransfer(id)
+}
+
+func (a *App) RetryServerTransfer(id string) (servers.Transfer, error) {
+	return a.servers.RetryTransfer(a.ctx, id)
+}
+
+func (a *App) RemoveServerTransfer(id string) error {
+	return a.servers.RemoveTransfer(id)
+}
+
+// LocalSelection is what the user picked or dropped, by the folder it is in.
+type LocalSelection struct {
+	Dir   string   `json:"dir"`
+	Names []string `json:"names"`
+}
+
+func groupByFolder(paths []string) []LocalSelection {
+	out := []LocalSelection{}
+	for _, p := range paths {
+		dir, name := filepath.Dir(p), filepath.Base(p)
+		i := slices.IndexFunc(out, func(s LocalSelection) bool { return s.Dir == dir })
+		if i < 0 {
+			i, out = len(out), append(out, LocalSelection{Dir: dir})
+		}
+		out[i].Names = append(out[i].Names, name)
+	}
+	return out
+}
+
+// PickUploads asks for files, or for folders, to upload. It returns an empty
+// list when the user cancels.
+func (a *App) PickUploads(folders bool) ([]LocalSelection, error) {
+	title := "Select files to upload"
+	if folders {
+		title = "Select folders to upload"
+	}
+	paths, err := a.wails.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+		CanChooseFiles:       !folders,
+		CanChooseDirectories: folders,
+		Title:                title,
+	}).PromptForMultipleSelection()
+	return groupByFolder(paths), err
+}
+
+// PickDownloadFolder returns "" when the user cancels.
+func (a *App) PickDownloadFolder() (string, error) {
+	return a.wails.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+		CanChooseDirectories: true,
+		CanCreateDirectories: true,
+		Title:                "Select where to save the download",
+	}).PromptForSingleSelection()
+}
+
+// WatchFileDrops reports files dropped from the desktop onto an element marked
+// with data-file-drop-target, by that element's id. It is no method, so that it
+// does not become a binding.
+func WatchFileDrops(a *App, window *application.WebviewWindow) {
+	window.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
+		target := e.Context().DropTargetDetails()
+		if files := e.Context().DroppedFiles(); target != nil && len(files) > 0 {
+			a.emit("servers:files-dropped", target.ElementID, groupByFolder(files))
+		}
+	})
 }

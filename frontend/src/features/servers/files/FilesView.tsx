@@ -1,0 +1,190 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
+import { api, type ServersTransferRequest } from '@/lib/api'
+import { EventsOn } from '@/lib/runtime'
+import { otherSide, SIDES, useServerFiles, type FileEntry, type Side } from '@/store/serverFiles'
+import { serverById, useServersStore } from '@/store/servers'
+import { useUIStore } from '@/store/ui'
+import { ConflictDialog, DeleteDialog, NameDialog, PermissionsDialog } from './FileDialogs'
+import { joinPath } from './fileInfo'
+import { FilePane } from './FilePane'
+import { ImageDialog, TextFileDialog } from './FileViewer'
+import type { Command } from './paneActions'
+import { TransferList } from './TransferList'
+
+type Shown = { command: Command; side: Side; entries: FileEntry[] }
+type Conflict = { request: ServersTransferRequest; names: string[] }
+type LocalSelection = { dir: string; names: string[] }
+
+const track = (transfer: Parameters<ReturnType<typeof useServerFiles.getState>['applyTransfer']>[0]) => {
+  const { transfers, applyTransfer } = useServerFiles.getState()
+  // Its events may have been faster than the answer.
+  if (!transfers.some((t) => t.id === transfer.id)) applyTransfer(transfer)
+}
+
+export function FilesView() {
+  const [shown, setShown] = useState<Shown | null>(null)
+  const [conflicts, setConflicts] = useState<Conflict[]>([])
+  const servers = useServersStore((s) => s.servers)
+
+  const start = useCallback(async (request: ServersTransferRequest) => {
+    try {
+      const names = request.onConflict ? [] : await api.checkServerTransfer(request)
+      if (names.length > 0) setConflicts((all) => [...all, { request, names }])
+      else track(await api.startServerTransfer(request))
+    } catch (e) {
+      toast.error('The transfer did not start', { description: String(e) })
+    }
+  }, [])
+
+  const upload = useCallback(
+    (side: Side, picked: LocalSelection[]) => {
+      const { serverId, path, loaded } = useServerFiles.getState().panes[side]
+      if (!serverId || !loaded) return
+      for (const { dir, names } of picked) {
+        void start({ fromId: '', fromDir: dir, names, toId: serverId, toDir: path, onConflict: '' })
+      }
+    },
+    [start],
+  )
+
+  const copy = (from: Side) => {
+    const { [from]: source, [otherSide(from)]: target } = useServerFiles.getState().panes
+    if (!source.serverId || !target.serverId || !target.loaded || source.selected.length === 0) return
+    void start({
+      fromId: source.serverId, fromDir: source.path, names: source.selected,
+      toId: target.serverId, toDir: target.path, onConflict: '',
+    })
+  }
+
+  useEffect(
+    () =>
+      EventsOn('servers:files-dropped', (element: string, picked: LocalSelection[]) => {
+        const side = SIDES.find((s) => element === `server-files-${s}`)
+        if (side && !useUIStore.getState().globalReadOnly) upload(side, picked)
+      }),
+    [upload],
+  )
+
+  const onCommand = async (side: Side, command: Command, entries: FileEntry[]) => {
+    const { panes, go, refresh } = useServerFiles.getState()
+    const pane = panes[side]
+    try {
+      if (command === 'open') await go(side, joinPath(pane.path, entries[0].name))
+      else if (command === 'refresh') await refresh(side)
+      else if (command === 'copy') copy(side)
+      else if (command === 'uploadFiles' || command === 'uploadFolders') upload(side, await api.pickUploads(command === 'uploadFolders'))
+      else if (command === 'download') {
+        const toDir = await api.pickDownloadFolder()
+        if (toDir && pane.serverId) {
+          await start({ fromId: pane.serverId, fromDir: pane.path, names: entries.map((e) => e.name), toId: '', toDir, onConflict: '' })
+        }
+      } else setShown({ command, side, entries })
+    } catch (e) {
+      toast.error(String(e))
+    }
+  }
+
+  const conflict = conflicts[0]
+  return (
+    <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <Panels>
+        {(side) => <FilePane side={side} onCommand={(...args) => void onCommand(...args)} onDropFrom={copy} />}
+      </Panels>
+      <TransferList />
+      {shown && <CommandDialog key={`${shown.command}-${shown.side}`} {...shown} onClose={() => setShown(null)} />}
+      {conflict && (
+        <ConflictDialog
+          {...conflict}
+          where={serverById(servers, conflict.request.toId)?.name ?? 'this computer'}
+          onAnswer={(onConflict) => {
+            setConflicts((all) => all.slice(1))
+            void start({ ...conflict.request, onConflict })
+          }}
+          onClose={() => setConflicts((all) => all.slice(1))}
+        />
+      )}
+    </div>
+  )
+}
+
+function CommandDialog({ command, side, entries, onClose }: Shown & { onClose: () => void }) {
+  // The folder the dialog was opened for, wherever the panel goes meanwhile.
+  const [{ serverId, path, entries: all }] = useState(() => useServerFiles.getState().panes[side])
+  const server = useServersStore((s) => serverById(s.servers, serverId ?? ''))
+  const readOnly = useUIStore((s) => s.globalReadOnly)
+  const refresh = () => void useServerFiles.getState().refresh(side)
+  if (!server) return null
+  const taken = all.map((e) => e.name)
+  const common = { dir: path, onClose }
+  switch (command) {
+    case 'newFolder':
+      return <NameDialog {...common} title="New folder" action="Create" taken={taken} onSubmit={(name) => api.createServerFolder(server.id, path, name).then(refresh)} />
+    case 'newFile':
+      return <NameDialog {...common} title="New file" action="Create" taken={taken} onSubmit={(name) => api.createServerFile(server.id, path, name).then(refresh)} />
+    case 'rename':
+      return (
+        <NameDialog
+          {...common}
+          title={`Rename ${entries[0].name}`}
+          action="Rename"
+          initial={entries[0].name}
+          taken={taken}
+          onSubmit={(name) => api.renameServerFile(server.id, path, entries[0].name, name).then(refresh)}
+        />
+      )
+    case 'delete':
+      return (
+        <DeleteDialog
+          {...common}
+          server={server}
+          entries={entries}
+          onSubmit={() => api.deleteServerFiles(server.id, path, entries.map((e) => e.name)).then(track)}
+        />
+      )
+    case 'permissions':
+      return (
+        <PermissionsDialog
+          entries={entries}
+          onSubmit={(perm) => api.setServerFileMode(server.id, path, entries.map((e) => e.name), perm).finally(refresh)}
+          onClose={onClose}
+        />
+      )
+    case 'image':
+      return <ImageDialog {...common} server={server} name={entries[0].name} />
+    default:
+      return <TextFileDialog {...common} server={server} name={entries[0].name} readOnly={readOnly || command === 'view'} onSaved={refresh} />
+  }
+}
+
+function Panels({ children }: { children: (side: Side) => React.ReactNode }) {
+  const ratio = useServerFiles((s) => s.ratio)
+  const setRatio = useServerFiles((s) => s.setRatio)
+  const boxRef = useRef<HTMLDivElement>(null)
+  const move = (x: number) => {
+    const box = boxRef.current?.getBoundingClientRect()
+    if (box && box.width > 0) setRatio((x - box.left) / box.width)
+  }
+  return (
+    <div ref={boxRef} className="flex min-h-0 flex-1">
+      <div className="min-w-0" style={{ width: `${ratio * 100}%` }}>{children('left')}</div>
+      <div
+        role="separator"
+        tabIndex={0}
+        aria-label="Resize panels"
+        aria-orientation="vertical"
+        aria-valuenow={Math.round(ratio * 100)}
+        title="Drag to resize. Double-click for equal widths."
+        onDoubleClick={() => setRatio(0.5)}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowLeft') setRatio(ratio - 0.02)
+          if (e.key === 'ArrowRight') setRatio(ratio + 0.02)
+        }}
+        onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+        onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && move(e.clientX)}
+        className="relative w-px shrink-0 cursor-ew-resize touch-none bg-border outline-none select-none after:absolute after:inset-y-0 after:-left-1 after:z-20 after:w-2 after:transition-colors hover:after:bg-primary/40 focus-visible:after:bg-primary/40"
+      />
+      <div className="min-w-0 flex-1">{children('right')}</div>
+    </div>
+  )
+}

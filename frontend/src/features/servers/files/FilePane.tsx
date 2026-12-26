@@ -1,0 +1,467 @@
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronRight, CornerLeftUp, RefreshCw, Server as ServerIcon, X } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import {
+  ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuSub,
+  ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger,
+} from '@/components/ui/context-menu'
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { formatTimestamp } from '@/lib/time'
+import { cn } from '@/lib/utils'
+import { otherSide, useServerFiles, type FileEntry, type Side, type SortKey } from '@/store/serverFiles'
+import { serverById, useServersStore, type Server } from '@/store/servers'
+import { useUIStore } from '@/store/ui'
+import { ConnectionButton } from '../ConnectionButton'
+import { connectionHealth, formatBytes, isReachable } from '../health'
+import { OptionSelect } from '../OptionSelect'
+import { FilterInput, HealthLabel } from '../parts'
+import { crumbs, fileLook, filterEntries, isFolder, parentPath, plural, sortEntries } from './fileInfo'
+import { openCommand, paneMenu, type Command, type MenuEntry } from './paneActions'
+
+const ROW = 30
+// Shorter lists are drawn whole; the rest only around what is in view.
+const WHOLE = 200
+const AROUND = 20
+const COLUMNS = 'grid grid-cols-[minmax(8rem,1fr)_9rem_4.25rem_5.5rem_5.25rem] gap-x-3 px-3'
+const DRAG_TYPE = 'application/x-nemesis-files'
+// A drag's data cannot be read until it is dropped, so its origin is kept here.
+let dragFrom: Side | null = null
+
+type Props = { side: Side; onCommand: (side: Side, command: Command, entries: FileEntry[]) => void; onDropFrom: (from: Side) => void }
+
+export function FilePane({ side, onCommand, onDropFrom }: Props) {
+  const pane = useServerFiles((s) => s.panes[side])
+  const { setServer, refresh } = useServerFiles.getState()
+  const servers = useServersStore((s) => s.servers)
+  const group = useServersStore((s) => s.group)
+  const server = serverById(servers, pane.serverId ?? '')
+  const status = useServersStore((s) => (pane.serverId ? s.status[pane.serverId] : undefined))
+  const online = isReachable(status)
+
+  // Read when the panel appears, when another server is chosen and when the
+  // connection comes back.
+  const serverId = server?.id
+  useEffect(() => {
+    if (serverId && online) void refresh(side)
+  }, [serverId, online, side, refresh])
+
+  const options = servers.filter((s) => group === null || s.group === group || s.id === pane.serverId)
+  return (
+    <section aria-label={`${side === 'left' ? 'Left' : 'Right'} panel`} className="@container flex h-full min-w-0 flex-col">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-2">
+        <ServerIcon className="size-4 shrink-0 text-primary" aria-hidden />
+        <OptionSelect
+          label={side === 'left' ? 'Left server' : 'Right server'}
+          size="sm"
+          className="max-w-44 font-semibold"
+          placeholder="Choose a server"
+          options={options.map((s) => ({ id: s.id, label: s.name }))}
+          value={server?.id ?? ''}
+          onChange={(id) => setServer(side, id)}
+        />
+        {server && <span className="text-xs"><HealthLabel status={status} /></span>}
+        <div className="ml-auto flex min-w-0 items-center gap-2">
+          {server && online && <PaneTools side={side} onCommand={onCommand} />}
+          {server && <ConnectionButton server={server} />}
+        </div>
+      </div>
+      {!server ? (
+        <Notice>Choose a server to browse its files.</Notice>
+      ) : !online ? (
+        <NotConnected server={server} />
+      ) : (
+        <FileList key={server.id} side={side} onCommand={onCommand} onDropFrom={onDropFrom} />
+      )}
+    </section>
+  )
+}
+
+function Notice({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">{children}</div>
+  )
+}
+
+function NotConnected({ server }: { server: Server }) {
+  const status = useServersStore((s) => s.status[server.id])
+  const { setView, select } = useServersStore.getState()
+  if (!status) return <Notice>Checking the connection…</Notice>
+  return (
+    <Notice>
+      <p>Files are available once {server.name} is connected.</p>
+      <p className="text-xs">{connectionHealth(status).detail}</p>
+      {(status.needs || status.state.startsWith('hostkey')) && (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            select(server.id)
+            setView('all')
+          }}
+        >
+          Open server details to sign in
+        </Button>
+      )}
+    </Notice>
+  )
+}
+
+function useTarget(side: Side): string | null {
+  const other = useServerFiles((s) => s.panes[otherSide(side)])
+  const servers = useServersStore((s) => s.servers)
+  const online = useServersStore((s) => isReachable(s.status[other.serverId ?? '']))
+  return other.loaded && online ? (serverById(servers, other.serverId ?? '')?.name ?? null) : null
+}
+
+function PaneTools({ side, onCommand }: Pick<Props, 'side' | 'onCommand'>) {
+  const pane = useServerFiles((s) => s.panes[side])
+  const { patch } = useServerFiles.getState()
+  const readOnly = useUIStore((s) => s.globalReadOnly)
+  const target = useTarget(side)
+  const selected = pane.entries.filter((e) => pane.selected.includes(e.name))
+  const wanted: Command[] = ['copy', 'newFolder', 'newFile', 'uploadFiles', 'uploadFolders', 'download']
+  const items = paneMenu(selected, target, readOnly).filter((i) => i !== '-' && 'command' in i && wanted.includes(i.command))
+  return (
+    <>
+      <FilterInput value={pane.query} onChange={(query) => patch(side, { query, selected: [], anchor: null })} placeholder="Filter files" />
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size="sm" className="text-xs">
+            Actions
+            <ChevronDown />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-auto min-w-44">
+          {items.map((i) =>
+            i === '-' || !('command' in i) ? null : (
+              <DropdownMenuItem key={i.command} disabled={i.disabled} onSelect={() => onCommand(side, i.command, selected)}>
+                <i.icon />
+                {i.label}
+              </DropdownMenuItem>
+            ),
+          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => onCommand(side, 'refresh', [])}>
+            <RefreshCw />
+            Refresh
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
+  )
+}
+
+function PathBar({ side }: { side: Side }) {
+  const pane = useServerFiles((s) => s.panes[side])
+  const { go, back, forward, refresh } = useServerFiles.getState()
+  const endRef = useRef<HTMLDivElement>(null)
+  // The folder itself matters more than where its path begins.
+  useEffect(() => {
+    if (endRef.current) endRef.current.scrollLeft = endRef.current.scrollWidth
+  }, [pane.path])
+  const nav = [
+    { label: 'Back', icon: ArrowLeft, disabled: pane.back.length === 0, run: () => back(side) },
+    { label: 'Forward', icon: ArrowRight, disabled: pane.forward.length === 0, run: () => forward(side) },
+    { label: 'Parent folder', icon: ArrowUp, disabled: pane.path === '/' || !pane.path, run: () => go(side, parentPath(pane.path)) },
+    { label: 'Refresh', icon: RefreshCw, disabled: pane.loading, run: () => refresh(side) },
+  ]
+  return (
+    <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2">
+      {nav.map(({ label, icon: Icon, disabled, run }) => (
+        <Button key={label} variant="ghost" size="icon-xs" aria-label={label} title={label} disabled={disabled} onClick={() => void run()}>
+          <Icon className={label === 'Refresh' && pane.loading ? 'animate-spin' : undefined} />
+        </Button>
+      ))}
+      <div ref={endRef} className="ml-1 min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
+        <nav aria-label="Path" className="flex w-max items-center text-xs">
+          {pane.path &&
+            crumbs(pane.path).map((c, i, all) => (
+              <span key={c.path} className="flex items-center">
+                {i > 1 && <ChevronRight className="size-3 text-muted-foreground" aria-hidden />}
+                <button
+                  type="button"
+                  aria-current={i === all.length - 1 ? 'page' : undefined}
+                  onClick={() => void go(side, c.path)}
+                  className={cn(
+                    'rounded px-1 py-0.5 whitespace-pre hover:bg-muted hover:text-foreground',
+                    i === all.length - 1 ? 'font-medium' : 'text-muted-foreground',
+                  )}
+                >
+                  {c.name}
+                </button>
+              </span>
+            ))}
+        </nav>
+      </div>
+    </div>
+  )
+}
+
+const HEADS: { label: string; key?: SortKey; end?: boolean }[] = [
+  { label: 'Name', key: 'name' },
+  { label: 'Date modified', key: 'modified' },
+  { label: 'Size', key: 'size', end: true },
+  { label: 'Type' },
+  { label: 'Permissions' },
+]
+
+function FileList({ side, onCommand, onDropFrom }: Props) {
+  const pane = useServerFiles((s) => s.panes[side])
+  const { patch, go } = useServerFiles.getState()
+  const readOnly = useUIStore((s) => s.globalReadOnly)
+  const target = useTarget(side)
+  const listRef = useRef<HTMLDivElement>(null)
+  const [scrolled, setScrolled] = useState(0)
+  const [dropping, setDropping] = useState(false)
+  const rows = useMemo(() => sortEntries(filterEntries(pane.entries, pane.query), pane.sort), [pane.entries, pane.query, pane.sort])
+  const chosen = useMemo(() => new Set(pane.selected), [pane.selected])
+  const selected = rows.filter((e) => chosen.has(e.name))
+  const run = (command: Command, entries: FileEntry[]) => onCommand(side, command, entries)
+  const open = (e: FileEntry) => e.type !== 'other' && run(openCommand(e), [e])
+  const up = () => pane.path !== '/' && void go(side, parentPath(pane.path))
+
+  useEffect(() => {
+    listRef.current?.scrollTo?.({ top: 0 })
+  }, [pane.path])
+
+  const whole = rows.length <= WHOLE
+  const first = whole ? 0 : Math.max(0, Math.floor(scrolled / ROW) - AROUND)
+  const last = whole ? rows.length : Math.min(rows.length, first + 2 * AROUND + Math.ceil(window.innerHeight / ROW))
+
+  const range = (to: string) => {
+    const a = rows.findIndex((e) => e.name === pane.anchor)
+    const b = rows.findIndex((e) => e.name === to)
+    return a < 0 ? [to] : rows.slice(Math.min(a, b), Math.max(a, b) + 1).map((e) => e.name)
+  }
+  const pick = (name: string, e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }) => {
+    if (e.shiftKey) patch(side, { selected: range(name), anchor: pane.anchor ?? name })
+    else if (e.ctrlKey || e.metaKey) {
+      patch(side, { selected: chosen.has(name) ? pane.selected.filter((n) => n !== name) : [...pane.selected, name], anchor: name })
+    } else patch(side, { selected: [name], anchor: name })
+  }
+  const nameAt = (e: { target: EventTarget }) => (e.target as HTMLElement).closest<HTMLElement>('[data-name]')?.dataset.name
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    const plain = !e.ctrlKey && !e.metaKey && !e.altKey
+    const commands: Record<string, Command> = { F2: 'rename', Delete: 'delete', F5: 'refresh' }
+    const command = commands[e.key]
+    if (command && plain) {
+      const item = paneMenu(selected, target, readOnly).find((i) => i !== '-' && 'command' in i && i.command === command)
+      if (item && item !== '-' && !item.disabled) run(command, selected)
+    } else if (e.key === 'Enter' && plain) {
+      if (selected.length === 1) open(selected[0])
+    } else if ((e.key === 'Backspace' && plain) || (e.key === 'ArrowUp' && e.altKey)) up()
+    else if (e.key.toLowerCase() === 'a' && (e.ctrlKey || e.metaKey)) patch(side, { selected: rows.map((r) => r.name) })
+    else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && plain && rows.length > 0) {
+      const current = selected.length > 0 ? rows.indexOf(e.key === 'ArrowUp' ? selected[0] : selected[selected.length - 1]) : -1
+      const next = Math.max(0, Math.min(rows.length - 1, current + (e.key === 'ArrowDown' ? 1 : -1)))
+      const { name } = rows[next]
+      patch(side, e.shiftKey ? { selected: [...new Set([...pane.selected, name])] } : { selected: [name], anchor: name })
+      const list = listRef.current
+      if (list) {
+        // The header stays on top of the list, and ".." comes before the first row.
+        const top = (next + (pane.path === '/' ? 0 : 1)) * ROW
+        if (top < list.scrollTop) list.scrollTop = top
+        else if (top + 2 * ROW > list.scrollTop + list.clientHeight) list.scrollTop = top + 2 * ROW - list.clientHeight
+      }
+    } else return
+    e.preventDefault()
+  }
+  const accepts = (e: React.DragEvent) => dragFrom === otherSide(side) && !readOnly && e.dataTransfer.types.includes(DRAG_TYPE)
+  const bytes = selected.reduce((sum, e) => sum + (e.type === 'file' ? e.size : 0), 0)
+
+  return (
+    <>
+      <PathBar side={side} />
+      {pane.error && (
+        <div role="alert" className="flex shrink-0 items-start gap-2 border-b border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
+          <span className="min-w-0 flex-1 break-words">{pane.error}</span>
+          <button type="button" aria-label="Dismiss" onClick={() => patch(side, { error: null })}><X className="size-3.5" /></button>
+        </div>
+      )}
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <div
+            ref={listRef}
+            id={`server-files-${side}`}
+            data-file-drop-target={readOnly ? undefined : ''}
+            role="grid"
+            aria-label={`Files in ${pane.path}`}
+            aria-multiselectable
+            aria-rowcount={rows.length}
+            tabIndex={0}
+            onKeyDown={onKeyDown}
+            onScroll={(e) => !whole && setScrolled(e.currentTarget.scrollTop)}
+            onClick={(e: MouseEvent) => !(e.target as HTMLElement).closest('[role=row]') && patch(side, { selected: [], anchor: null })}
+            onContextMenu={(e: MouseEvent) => {
+              const name = nameAt(e)
+              if (!name) patch(side, { selected: [], anchor: null })
+              else if (!chosen.has(name)) patch(side, { selected: [name], anchor: name })
+            }}
+            onDragOver={(e) => {
+              if (!accepts(e)) return
+              e.preventDefault()
+              e.dataTransfer.dropEffect = 'copy'
+              setDropping(true)
+            }}
+            onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDropping(false)}
+            onDrop={(e) => {
+              setDropping(false)
+              if (!accepts(e)) return
+              e.preventDefault()
+              onDropFrom(otherSide(side))
+            }}
+            className={cn(
+              'min-h-0 flex-1 overflow-auto text-xs outline-none select-none [&.file-drop-target-active]:bg-primary/10 [&.file-drop-target-active]:ring-2 [&.file-drop-target-active]:ring-primary [&.file-drop-target-active]:ring-inset',
+              dropping && 'bg-primary/10 ring-2 ring-primary ring-inset',
+            )}
+          >
+            <div className="min-w-[37rem]">
+              <div role="row" className={cn(COLUMNS, 'sticky top-0 z-10 h-[30px] items-center border-b border-border bg-background text-muted-foreground')}>
+                {HEADS.map(({ label, key, end }) => {
+                  const Arrow = pane.sort.desc ? ArrowDown : ArrowUp
+                  const active = key && pane.sort.key === key
+                  return (
+                    <div
+                      key={label}
+                      role="columnheader"
+                      aria-sort={active ? (pane.sort.desc ? 'descending' : 'ascending') : undefined}
+                      className={cn('flex min-w-0 items-center font-medium', end && 'justify-end')}
+                    >
+                      {key ? (
+                        <button
+                          type="button"
+                          className={cn('flex items-center gap-1 hover:text-foreground', active && 'text-foreground')}
+                          onClick={() => patch(side, { sort: { key, desc: active ? !pane.sort.desc : key !== 'name' } })}
+                        >
+                          {label}
+                          {active && <Arrow className="size-3" aria-hidden />}
+                        </button>
+                      ) : (
+                        label
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+              {pane.path !== '/' && pane.path && (
+                <div role="row" className={cn(COLUMNS, 'h-[30px] cursor-default items-center hover:bg-muted/50')} onDoubleClick={up}>
+                  <div role="gridcell" className="flex items-center gap-2 text-muted-foreground" title="Parent folder">
+                    <CornerLeftUp className="size-4" aria-hidden />
+                    ..
+                  </div>
+                </div>
+              )}
+              <div style={{ height: first * ROW }} />
+              {rows.slice(first, last).map((e) => (
+                <FileRow
+                  key={e.name}
+                  entry={e}
+                  selected={chosen.has(e.name)}
+                  onClick={(ev) => pick(e.name, ev)}
+                  onDoubleClick={() => open(e)}
+                  onDragStart={(ev) => {
+                    if (!chosen.has(e.name)) patch(side, { selected: [e.name], anchor: e.name })
+                    dragFrom = side
+                    ev.dataTransfer.effectAllowed = 'copy'
+                    // WebKitGTK delivers no drop for a drag without data.
+                    ev.dataTransfer.setData(DRAG_TYPE, side)
+                  }}
+                  onDragEnd={() => {
+                    dragFrom = null
+                  }}
+                />
+              ))}
+              <div style={{ height: (rows.length - last) * ROW }} />
+              {rows.length === 0 && (
+                <p className="px-3 py-8 text-center text-muted-foreground">
+                  {pane.loading || !pane.loaded ? (pane.error ? '' : 'Loading…') : pane.query ? 'No files match.' : pane.error ? '' : 'This folder is empty.'}
+                </p>
+              )}
+            </div>
+          </div>
+        </ContextMenuTrigger>
+        <PaneMenu entries={paneMenu(selected, target, readOnly)} target={target} onCommand={(c) => run(c === 'open' && selected[0] ? openCommand(selected[0]) : c, selected)} />
+      </ContextMenu>
+      <div className="flex h-6 shrink-0 items-center gap-2 border-t border-border px-3 text-[11px] text-muted-foreground tabular-nums">
+        {pane.query ? `${rows.length} of ${plural(pane.entries.length)}` : plural(pane.entries.length)}
+        {selected.length > 0 && <span>· {selected.length} selected{bytes > 0 && `, ${formatBytes(bytes)}`}</span>}
+      </div>
+    </>
+  )
+}
+
+function PaneMenu({ entries, target, onCommand }: { entries: MenuEntry[]; target: string | null; onCommand: (command: Command) => void }) {
+  return (
+    <ContextMenuContent className="min-w-56" collisionPadding={8}>
+      {entries.map((e, i) => {
+        if (e === '-') return <ContextMenuSeparator key={i} />
+        if ('items' in e) {
+          return (
+            <ContextMenuSub key={e.label}>
+              <ContextMenuSubTrigger disabled={e.disabled} className="data-disabled:pointer-events-none data-disabled:opacity-50">
+                <e.icon />
+                {e.label}
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent>
+                {e.items.map((s) => (
+                  <ContextMenuItem key={s.command} onSelect={() => onCommand(s.command)}>
+                    <s.icon />
+                    {s.label}
+                  </ContextMenuItem>
+                ))}
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+          )
+        }
+        return (
+          <ContextMenuItem
+            key={e.command}
+            disabled={e.disabled}
+            variant={e.destructive ? 'destructive' : 'default'}
+            title={e.command === 'copy' ? (target ? `To ${target}` : 'Open a connected server in the other panel first') : undefined}
+            onSelect={() => onCommand(e.command)}
+          >
+            <e.icon />
+            {e.label}
+            {e.hint && <ContextMenuShortcut>{e.hint}</ContextMenuShortcut>}
+          </ContextMenuItem>
+        )
+      })}
+    </ContextMenuContent>
+  )
+}
+
+function FileRow({
+  entry: e, selected, ...events
+}: {
+  entry: FileEntry
+  selected: boolean
+  onClick: (e: MouseEvent) => void
+  onDoubleClick: () => void
+  onDragStart: (e: React.DragEvent) => void
+  onDragEnd: () => void
+}) {
+  const { type, icon: Icon, tone } = fileLook(e)
+  return (
+    <div
+      role="row"
+      data-name={e.name}
+      aria-selected={selected}
+      draggable
+      className={cn(COLUMNS, 'h-[30px] cursor-default items-center', selected ? 'bg-primary/20' : 'hover:bg-muted/50')}
+      {...events}
+    >
+      <div role="gridcell" className="flex min-w-0 items-center gap-2" title={e.target ? `${e.name} → ${e.target}` : e.name}>
+        <Icon className={cn('size-4 shrink-0', tone)} aria-hidden />
+        <span className="truncate whitespace-pre">{e.name}</span>
+      </div>
+      <div role="gridcell" className="truncate text-muted-foreground">{formatTimestamp(e.modified)}</div>
+      <div role="gridcell" className="text-right text-muted-foreground tabular-nums">{isFolder(e) ? '–' : formatBytes(e.size)}</div>
+      <div role="gridcell" className="truncate text-muted-foreground" title={type}>{type}</div>
+      <div role="gridcell" className="font-mono text-[11px] text-muted-foreground" title={e.perm.toString(8).padStart(4, '0')}>{e.mode}</div>
+    </div>
+  )
+}

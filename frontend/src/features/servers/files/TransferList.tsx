@@ -1,0 +1,139 @@
+import { useState } from 'react'
+import { ChevronDown, ChevronUp, RotateCcw, X } from 'lucide-react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { api } from '@/lib/api'
+import { cn } from '@/lib/utils'
+import { isActive, useServerFiles, type Transfer } from '@/store/serverFiles'
+import { useServersStore } from '@/store/servers'
+import { formatBytes, isReachable } from '../health'
+import { formatLeft, plural } from './fileInfo'
+import { transferTitle } from './transferText'
+
+async function retry(t: Transfer) {
+  try {
+    // What broke the transfer is usually the connection.
+    for (const id of new Set([t.request.fromId, t.request.toId])) {
+      const servers = useServersStore.getState()
+      if (!id || isReachable(servers.status[id])) continue
+      if (!isReachable(await servers.connect(id))) {
+        throw new Error(`${servers.servers.find((s) => s.id === id)?.name ?? 'The server'} is not connected`)
+      }
+    }
+    await api.retryServerTransfer(t.id)
+  } catch (e) {
+    toast.error('The transfer was not started again', { description: e instanceof Error ? e.message : String(e) })
+  }
+}
+
+async function remove(t: Transfer) {
+  await api.removeServerTransfer(t.id).catch(() => {})
+  useServerFiles.getState().dropTransfer(t.id)
+}
+
+export function TransferList() {
+  const transfers = useServerFiles((s) => s.transfers)
+  const [open, setOpen] = useState(true)
+  if (transfers.length === 0) return null
+  const running = transfers.filter(isActive).length
+  return (
+    <section aria-label="Transfers" className="shrink-0 border-t border-border">
+      <div className="flex h-8 items-center gap-2 px-3 text-xs">
+        <button type="button" className="flex items-center gap-1 font-medium" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
+          Transfers
+        </button>
+        <span className="text-muted-foreground">{running > 0 ? `${running} running` : 'None running'}</span>
+        {running < transfers.length && (
+          <Button variant="ghost" size="xs" className="ml-auto" onClick={() => transfers.filter((t) => !isActive(t)).forEach((t) => void remove(t))}>
+            Clear finished
+          </Button>
+        )}
+      </div>
+      {open && (
+        <ul className="max-h-44 overflow-y-auto border-t border-border">
+          {transfers.map((t) => <TransferRow key={t.id} transfer={t} />)}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+const STATE: Record<string, string> = { waiting: 'Waiting', succeeded: 'Done', failed: 'Failed', cancelled: 'Cancelled' }
+
+function TransferRow({ transfer: t }: { transfer: Transfer }) {
+  const deleting = t.kind === 'delete'
+  const running = t.state === 'running'
+  const known = t.totalBytes > 0 ? t.doneBytes / t.totalBytes : t.totalItems > 0 ? t.doneItems / t.totalItems : 0
+  // Rounding must not claim it is finished before it is.
+  const percent = t.state === 'succeeded' ? 100 : Math.min(99, Math.floor(known * 100))
+  const facts = deleting
+    ? [plural(t.doneItems) + ' deleted']
+    : t.counting
+      ? [`Counting, ${plural(t.totalItems)} so far`]
+      : [
+          `${formatBytes(t.doneBytes)} of ${formatBytes(t.totalBytes)}`,
+          t.totalItems > 1 && `${t.doneItems} of ${plural(t.totalItems)}`,
+          t.skippedItems > 0 && `${t.skippedItems} skipped`,
+          running && t.bytesPerSecond > 0 && `${formatBytes(t.bytesPerSecond)}/s`,
+          running && formatLeft(t.secondsLeft),
+        ].filter(Boolean)
+  return (
+    <li className="flex items-center gap-3 border-b border-border/60 px-3 py-1.5 text-xs last:border-b-0">
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline gap-2">
+          <span className="truncate font-medium">{transferTitle(t)}</span>
+          <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">{facts.join(' · ')}</span>
+          <span
+            className={cn(
+              'w-16 shrink-0 text-right tabular-nums',
+              t.state === 'failed' && 'text-destructive',
+              t.state === 'succeeded' && 'text-emerald-600 dark:text-emerald-400',
+            )}
+          >
+            {running ? (deleting || t.counting ? 'Working' : `${percent}%`) : STATE[t.state]}
+          </span>
+        </div>
+        {!deleting && (
+          <div
+            role="progressbar"
+            aria-label={transferTitle(t)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+            className="mt-1 h-1 overflow-hidden rounded-full bg-muted"
+          >
+            <div className={cn('h-full rounded-full bg-primary', t.state === 'failed' && 'bg-destructive')} style={{ width: `${percent}%` }} />
+          </div>
+        )}
+        {(t.error || t.current || t.problems.length > 0) && (
+          <div
+            className={cn('mt-0.5 truncate text-[11px]', t.error ? 'text-destructive' : 'font-mono text-muted-foreground')}
+            title={t.problems.join('\n') || undefined}
+          >
+            {t.error || t.current || t.problems[0]}
+          </div>
+        )}
+      </div>
+      {(t.state === 'failed' || t.state === 'cancelled') && (
+        <Button variant="outline" size="xs" onClick={() => void retry(t)}>
+          <RotateCcw />
+          Retry
+        </Button>
+      )}
+      {isActive(t) ? (
+        <Button
+          variant="outline"
+          size="xs"
+          onClick={() => void api.cancelServerTransfer(t.id).catch((e) => toast.error(String(e)))}
+        >
+          Cancel
+        </Button>
+      ) : (
+        <Button variant="ghost" size="icon-xs" aria-label={`Remove ${transferTitle(t)} from the list`} onClick={() => void remove(t)}>
+          <X />
+        </Button>
+      )}
+    </li>
+  )
+}

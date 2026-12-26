@@ -3,6 +3,8 @@
 
 export type {
     Disk,
+    FileEntry,
+    FileListing,
     HostKey,
     LocalKey,
     Package,
@@ -11,5 +13,8 @@ export type {
     Service,
     Status,
     Task,
+    TextFile,
+    Transfer,
+    TransferRequest,
     Updates
 } from "./models.js";

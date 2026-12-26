@@ -1,4 +1,4 @@
-import { Activity, Download, FileCode2, KeyRound, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal } from 'lucide-react'
+import { Activity, Download, FileCode2, FolderTree, KeyRound, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { SidebarResizeHandle } from '@/features/_shared/SidebarResizeHandle'
 import { cn } from '@/lib/utils'
@@ -8,6 +8,7 @@ import { inGroup, updateCount } from './health'
 
 const ITEMS: { view: ServersView; label: string; icon: typeof Server; countLabel?: string }[] = [
   { view: 'all', label: 'All servers', icon: Server, countLabel: 'servers' },
+  { view: 'files', label: 'File manager', icon: FolderTree },
   { view: 'sessions', label: 'SSH sessions', icon: SquareTerminal, countLabel: 'open sessions' },
   { view: 'services', label: 'Services', icon: Activity, countLabel: 'failed services' },
   { view: 'updates', label: 'Updates', icon: Download, countLabel: 'updates waiting' },

@@ -37,15 +37,19 @@ func main() {
 		Mac: application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
 	})
 
-	wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
+	window := wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  "Nemesis",
 		URL:    startURL(),
 		Width:  1280,
 		Height: 800,
+		// For uploads: files dropped on a server's file list.
+		EnableFileDrop: true,
 		// Esc closes dialogs and the inspector, so it must not also leave
 		// full screen.
 		Mac: application.MacWindow{DisableEscapeExitsFullscreen: true},
 	})
+
+	app.WatchFileDrops(a, window)
 
 	if runtime.GOOS == "darwin" {
 		wailsApp.Menu.SetApplicationMenu(macMenu())

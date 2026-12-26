@@ -10,9 +10,12 @@ import { api } from '@/lib/api'
 import { EventsOn } from '@/lib/runtime'
 import { cn } from '@/lib/utils'
 import { selectOpenSessions, useServersStore, type ServerTask } from '@/store/servers'
+import { useServerFiles, type Transfer } from '@/store/serverFiles'
 import { useUIStore } from '@/store/ui'
 import { AllServersView } from './AllServersView'
 import { connectionHealth, isReachable, type HealthKind } from './health'
+import { announceTransfer } from './files/transferText'
+import { FilesView } from './files/FilesView'
 import { KeysView } from './KeysView'
 import { OptionSelect } from './OptionSelect'
 import { RunbooksView } from './RunbooksView'
@@ -35,9 +38,17 @@ export function ServersApp() {
       if (task.state === 'failed') toast.error(`${task.title} failed on ${task.serverName}`, { description: task.error })
       if (task.state === 'succeeded') toast.success(`${task.title} finished on ${task.serverName}`)
     })
+    const stopTransfers = EventsOn('servers:transfer', (transfer: Transfer) => {
+      useServerFiles.getState().applyTransfer(transfer)
+      announceTransfer(transfer)
+    })
     loadRunbooks().catch(() => {})
+    api.listServerTransfers().then(useServerFiles.getState().setTransfers).catch(() => {})
     api.listServerTasks().then(setTasks).catch(() => {})
-    return unsubscribe
+    return () => {
+      unsubscribe()
+      stopTransfers()
+    }
   }, [])
 
   useEffect(() => {
@@ -78,6 +89,7 @@ export function ServersApp() {
             )}
             <main className="flex min-h-0 flex-1 overflow-hidden">
               {view === 'all' && <AllServersView />}
+              {view === 'files' && <FilesView />}
               {view === 'sessions' && <SessionsView />}
               {view === 'services' && <ServicesView visible={visible} />}
               {view === 'updates' && <UpdatesView />}

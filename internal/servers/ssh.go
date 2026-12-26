@@ -13,8 +13,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 )
@@ -66,6 +68,32 @@ type conn struct {
 	// held is set by Disconnect: nothing touches the server until the user
 	// connects again. It implies loggedOut.
 	held bool
+	// received counts the bytes the live connection has brought in.
+	received *atomic.Int64
+
+	// files is the SFTP channel browsing shares, open on filesOn.
+	filesMu sync.Mutex
+	files   *sftp.Client
+	filesOn *ssh.Client
+}
+
+// countingConn tells a connection that is only busy from a dead one: on a link
+// filled by a file transfer a keepalive answer is late, but data keeps coming.
+type countingConn struct {
+	net.Conn
+	received *atomic.Int64
+}
+
+func (c countingConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	c.received.Add(int64(n))
+	return n, err
+}
+
+func (c *conn) traffic() *atomic.Int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.received
 }
 
 // background marks a call the user did not ask for, which must not sign in to
@@ -159,7 +187,7 @@ func (m *Manager) Disconnect(id string) error {
 
 // watch notices a connection that died without a word, such as a server that
 // lost power. One missed answer may only be a slow network.
-func (m *Manager) watch(id string, c *conn, client *ssh.Client) {
+func (m *Manager) watch(id string, c *conn, client *ssh.Client, received *atomic.Int64) {
 	gone := make(chan struct{})
 	go func() {
 		_ = client.Wait()
@@ -173,7 +201,7 @@ func (m *Manager) watch(id string, c *conn, client *ssh.Client) {
 			m.lost(id, c, client)
 			return
 		case <-tick.C:
-			if alive(client, min(aliveTimeout, m.keepAlive)) {
+			if alive(client, received, min(aliveTimeout, m.keepAlive)) {
 				missed = 0
 			} else {
 				missed++
@@ -301,7 +329,7 @@ func (m *Manager) connect(ctx context.Context, s Server) (*ssh.Client, string, e
 		return nil, "", err
 	}
 	c.client, c.platform, c.loggedOut, c.held = client, platform, false, false
-	go m.watch(s.ID, c, client)
+	go m.watch(s.ID, c, client, c.received)
 	m.noteConnected(s.ID)
 	m.connectionChanged(s.ID)
 	return client, platform, nil
@@ -344,7 +372,8 @@ func (m *Manager) dial(ctx context.Context, s Server, c *conn) (*ssh.Client, err
 		return nil, fmt.Errorf("no connection to %s: %w", addr, err)
 	}
 	_ = raw.SetDeadline(time.Now().Add(handshakeTimeout))
-	sc, chans, reqs, err := ssh.NewClientConn(raw, addr, cfg)
+	received := &atomic.Int64{}
+	sc, chans, reqs, err := ssh.NewClientConn(countingConn{raw, received}, addr, cfg)
 	if err != nil {
 		_ = raw.Close()
 		if keyErr != nil {
@@ -360,6 +389,7 @@ func (m *Manager) dial(ctx context.Context, s Server, c *conn) (*ssh.Client, err
 		return nil, err
 	}
 	_ = raw.SetDeadline(time.Time{})
+	c.received = received
 	return ssh.NewClient(sc, chans, reqs), nil
 }
 
@@ -501,7 +531,8 @@ func runOn(ctx context.Context, client *ssh.Client, command, stdin string, stdou
 	return 0, err
 }
 
-func alive(client *ssh.Client, timeout time.Duration) bool {
+func alive(client *ssh.Client, received *atomic.Int64, timeout time.Duration) bool {
+	before := received.Load()
 	ch := make(chan error, 1)
 	go func() {
 		_, _, err := client.SendRequest("keepalive@openssh.com", true, nil)
@@ -511,7 +542,7 @@ func alive(client *ssh.Client, timeout time.Duration) bool {
 	case err := <-ch:
 		return err == nil
 	case <-time.After(timeout):
-		return false
+		return received.Load() != before
 	}
 }
 
@@ -521,6 +552,7 @@ func (m *Manager) stream(ctx context.Context, s Server, build func(platform stri
 	if err != nil {
 		return 0, err
 	}
+	received := m.conn(s.ID).traffic()
 	command, stdin, err := build(platform)
 	if err != nil {
 		return 0, err
@@ -528,7 +560,7 @@ func (m *Manager) stream(ctx context.Context, s Server, build func(platform stri
 	exit, err := runOn(ctx, client, command, stdin, stdout, stderr)
 	// A slow command and a dead connection both end in a timeout. Only the
 	// second may take the connection, and the shells on it, down.
-	if err != nil && !alive(client, aliveTimeout) {
+	if err != nil && received != nil && !alive(client, received, aliveTimeout) {
 		m.lost(s.ID, m.conn(s.ID), client)
 	}
 	if errors.Is(err, context.DeadlineExceeded) {

@@ -14,6 +14,35 @@ export interface Disk {
 }
 
 /**
+ * FileEntry is one item of a folder on a server.
+ */
+export interface FileEntry {
+    "name": string;
+    "type": string;
+
+    /**
+     * ToDir is set on a link that leads to a folder, and Target is where a
+     * link points.
+     */
+    "toDir": boolean;
+    "target": string;
+    "size": number;
+    "modified": string;
+
+    /**
+     * Mode is what ls prints, such as drwxr-xr-x, and Perm the same as a
+     * number, setuid, setgid and sticky included.
+     */
+    "mode": string;
+    "perm": number;
+}
+
+export interface FileListing {
+    "path": string;
+    "entries": FileEntry[] | null;
+}
+
+/**
  * HostKey is the key a server presented and nobody has vouched for yet.
  */
 export interface HostKey {
@@ -154,6 +183,63 @@ export interface Task {
     "canCancel": boolean;
     "startedAt": string;
     "endedAt": string;
+}
+
+export interface TextFile {
+    "text": string;
+
+    /**
+     * Binary files come without text.
+     */
+    "binary": boolean;
+    "size": number;
+    "modified": string;
+}
+
+/**
+ * Transfer is a copy or a deletion, as the frontend shows it.
+ */
+export interface Transfer {
+    "id": string;
+    "kind": string;
+    "request": TransferRequest;
+    "fromName": string;
+    "toName": string;
+    "state": string;
+
+    /**
+     * Counting is set until the size of the whole transfer is known.
+     */
+    "counting": boolean;
+    "error": string;
+    "problems": string[] | null;
+    "current": string;
+    "doneBytes": number;
+    "totalBytes": number;
+    "doneItems": number;
+    "totalItems": number;
+    "skippedItems": number;
+    "bytesPerSecond": number;
+
+    /**
+     * SecondsLeft is -1 while unknown.
+     */
+    "secondsLeft": number;
+    "startedAt": string;
+    "endedAt": string;
+}
+
+/**
+ * TransferRequest copies Names from one folder to another. A server ID of ""
+ * is this computer.
+ */
+export interface TransferRequest {
+    "fromId": string;
+    "fromDir": string;
+    "names": string[] | null;
+    "toId": string;
+    "toDir": string;
+    "onConflict": string;
 }
 
 export interface Updates {

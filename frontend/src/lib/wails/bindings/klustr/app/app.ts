@@ -15,6 +15,10 @@ import * as servers$0 from "../internal/servers/models.js";
 // @ts-ignore: Unused imports
 import * as update$0 from "../internal/update/models.js";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as $models from "./models.js";
+
 export function AddCluster(source: kube$0.KubeconfigSource, contextName: string, newName: string): $CancellablePromise<kube$0.AddedCluster | null> {
     return $Call.ByID(1620496570, source, contextName, newName);
 }
@@ -45,6 +49,10 @@ export function ApproveCertificateSigningRequest(contextName: string, name: stri
 
 export function CancelServerTask(id: string): $CancellablePromise<void> {
     return $Call.ByID(3565722545, id);
+}
+
+export function CancelServerTransfer(id: string): $CancellablePromise<void> {
+    return $Call.ByID(3082333383, id);
 }
 
 export function CancelTektonPipelineRun(contextName: string, $namespace: string, name: string): $CancellablePromise<void> {
@@ -83,6 +91,10 @@ export function CheckServer(id: string, retry: boolean): $CancellablePromise<ser
     return $Call.ByID(2113914624, id, retry);
 }
 
+export function CheckServerTransfer(request: servers$0.TransferRequest): $CancellablePromise<string[] | null> {
+    return $Call.ByID(1156884003, request);
+}
+
 export function CheckServerUpdates(id: string, refresh: boolean): $CancellablePromise<servers$0.Updates> {
     return $Call.ByID(765997942, id, refresh);
 }
@@ -109,12 +121,28 @@ export function CordonNode(contextName: string, nodeName: string, cordon: boolea
     return $Call.ByID(2651019428, contextName, nodeName, cordon);
 }
 
+export function CreateServerFile(id: string, dir: string, name: string): $CancellablePromise<void> {
+    return $Call.ByID(1322153552, id, dir, name);
+}
+
+export function CreateServerFolder(id: string, dir: string, name: string): $CancellablePromise<void> {
+    return $Call.ByID(1200778790, id, dir, name);
+}
+
 export function DeleteArgoApplication(contextName: string, $namespace: string, name: string, cascade: string): $CancellablePromise<void> {
     return $Call.ByID(1931126347, contextName, $namespace, name, cascade);
 }
 
 export function DeleteResource(contextName: string, kind: string, $namespace: string, name: string): $CancellablePromise<void> {
     return $Call.ByID(2223509710, contextName, kind, $namespace, name);
+}
+
+/**
+ * DeleteServerFiles returns at once; like every transfer it reports through
+ * servers:transfer events.
+ */
+export function DeleteServerFiles(id: string, dir: string, names: string[] | null): $CancellablePromise<servers$0.Transfer> {
+    return $Call.ByID(325589292, id, dir, names);
 }
 
 export function DenyCertificateSigningRequest(contextName: string, name: string, message: string): $CancellablePromise<void> {
@@ -1219,12 +1247,23 @@ export function ListSecrets(name: string, $namespace: string): $CancellablePromi
     return $Call.ByID(1660819166, name, $namespace);
 }
 
+/**
+ * ListServerFiles reads a folder on a connected server; "" is the user's home.
+ */
+export function ListServerFiles(id: string, dir: string): $CancellablePromise<servers$0.FileListing> {
+    return $Call.ByID(2561615293, id, dir);
+}
+
 export function ListServerServices(id: string): $CancellablePromise<servers$0.Service[] | null> {
     return $Call.ByID(1056159894, id);
 }
 
 export function ListServerTasks(): $CancellablePromise<servers$0.Task[] | null> {
     return $Call.ByID(1734672236);
+}
+
+export function ListServerTransfers(): $CancellablePromise<servers$0.Transfer[] | null> {
+    return $Call.ByID(2142637190);
 }
 
 export function ListServers(): $CancellablePromise<servers$0.Server[] | null> {
@@ -1364,6 +1403,13 @@ export function PauseKEDAScaledObject(contextName: string, $namespace: string, n
 }
 
 /**
+ * PickDownloadFolder returns "" when the user cancels.
+ */
+export function PickDownloadFolder(): $CancellablePromise<string> {
+    return $Call.ByID(2090730904);
+}
+
+/**
  * PickKubeconfigFile returns the chosen path, or "" when the user cancels.
  */
 export function PickKubeconfigFile(): $CancellablePromise<string> {
@@ -1375,6 +1421,14 @@ export function PickKubeconfigFile(): $CancellablePromise<string> {
  */
 export function PickPrivateKeyFile(): $CancellablePromise<string> {
     return $Call.ByID(432477248);
+}
+
+/**
+ * PickUploads asks for files, or for folders, to upload. It returns an empty
+ * list when the user cancels.
+ */
+export function PickUploads(folders: boolean): $CancellablePromise<$models.LocalSelection[] | null> {
+    return $Call.ByID(3117287138, folders);
 }
 
 export function PingContext(name: string): $CancellablePromise<kube$0.ServerVersion | null> {
@@ -1395,6 +1449,17 @@ export function PolicyReportForResource(contextName: string, kind: string, $name
 
 export function PolicyViolationsFor(contextName: string, policyKey: string): $CancellablePromise<kube$0.PolicyViolation[] | null> {
     return $Call.ByID(3264865606, contextName, policyKey);
+}
+
+/**
+ * ReadServerImage returns the file as base64.
+ */
+export function ReadServerImage(id: string, file: string): $CancellablePromise<string> {
+    return $Call.ByID(3191647819, id, file);
+}
+
+export function ReadServerTextFile(id: string, file: string): $CancellablePromise<servers$0.TextFile> {
+    return $Call.ByID(1314403603, id, file);
 }
 
 export function RebootServer(id: string): $CancellablePromise<void> {
@@ -1433,12 +1498,20 @@ export function RemoveServer(id: string): $CancellablePromise<void> {
     return $Call.ByID(2095055382, id);
 }
 
+export function RemoveServerTransfer(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1997133885, id);
+}
+
 export function RenameContext(contextName: string, newName: string): $CancellablePromise<void> {
     return $Call.ByID(1982795846, contextName, newName);
 }
 
 export function RenameLocalSSHKey(fingerprint: string, name: string): $CancellablePromise<void> {
     return $Call.ByID(2529050875, fingerprint, name);
+}
+
+export function RenameServerFile(id: string, dir: string, name: string, newName: string): $CancellablePromise<void> {
+    return $Call.ByID(293322914, id, dir, name, newName);
 }
 
 export function RenewCertificate(contextName: string, $namespace: string, name: string): $CancellablePromise<void> {
@@ -1475,6 +1548,10 @@ export function RestartWorkload(contextName: string, kind: string, $namespace: s
 
 export function ResumeKEDAScaledObject(contextName: string, $namespace: string, name: string): $CancellablePromise<void> {
     return $Call.ByID(3151628076, contextName, $namespace, name);
+}
+
+export function RetryServerTransfer(id: string): $CancellablePromise<servers$0.Transfer> {
+    return $Call.ByID(3366168145, id);
 }
 
 export function RevealSecretValue(contextName: string, $namespace: string, name: string, key: string): $CancellablePromise<kube$0.SecretValueResult> {
@@ -1515,6 +1592,10 @@ export function SaveResourceYAML(contextName: string, original: string, edited: 
 
 export function SaveRunbook(runbook: servers$0.Runbook): $CancellablePromise<servers$0.Runbook> {
     return $Call.ByID(2208316868, runbook);
+}
+
+export function SaveServerTextFile(id: string, file: string, text: string, opened: servers$0.TextFile, force: boolean): $CancellablePromise<servers$0.TextFile> {
+    return $Call.ByID(655531174, id, file, text, opened, force);
 }
 
 export function SaveTextFile(defaultName: string, content: string): $CancellablePromise<string> {
@@ -1566,6 +1647,10 @@ export function SetReadOnly(name: string, readOnly: boolean): $CancellablePromis
     return $Call.ByID(3725750725, name, readOnly);
 }
 
+export function SetServerFileMode(id: string, dir: string, names: string[] | null, perm: number): $CancellablePromise<void> {
+    return $Call.ByID(3834276305, id, dir, names, perm);
+}
+
 export function SetServerSecret(id: string, secret: string): $CancellablePromise<void> {
     return $Call.ByID(4168718848, id, secret);
 }
@@ -1596,6 +1681,10 @@ export function StartPodLogs(contextName: string, $namespace: string, podName: s
 
 export function StartPortForward(contextName: string, $namespace: string, podName: string, localPort: number, remotePort: number): $CancellablePromise<kube$0.PortForwardInfo> {
     return $Call.ByID(1627312753, contextName, $namespace, podName, localPort, remotePort);
+}
+
+export function StartServerTransfer(request: servers$0.TransferRequest): $CancellablePromise<servers$0.Transfer> {
+    return $Call.ByID(2434981747, request);
 }
 
 export function StartServicePortForward(contextName: string, $namespace: string, name: string, localPort: number, servicePort: number, mode: string, protocol: string): $CancellablePromise<kube$0.PortForwardInfo> {

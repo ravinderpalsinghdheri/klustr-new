@@ -30,6 +30,10 @@ type Manager struct {
 	onTask   func(Task)
 	onConn   func(serverID string)
 
+	transfers     []*transfer
+	onTransfer    func(Transfer)
+	transferSlots chan struct{}
+
 	keepAlive time.Duration
 
 	terminals *terminalManager
@@ -44,6 +48,8 @@ func newManagerAt(dir string) *Manager {
 		secrets:   map[string]string{},
 		terminals: newTerminalManager(),
 		keepAlive: keepAlive,
+
+		transferSlots: make(chan struct{}, maxRunningTransfers),
 	}
 	if dir == "" {
 		m.loadErr = errors.New("no configuration directory for this user")
@@ -289,6 +295,7 @@ func (m *Manager) conn(id string) *conn {
 // Shutdown closes every shell and connection.
 func (m *Manager) Shutdown() {
 	m.terminals.stopAll()
+	m.stopTransfers()
 	m.mu.Lock()
 	conns := m.conns
 	m.conns = map[string]*conn{}

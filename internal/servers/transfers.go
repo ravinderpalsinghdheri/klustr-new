@@ -1,0 +1,1004 @@
+package servers
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/pkg/sftp"
+)
+
+const (
+	TransferCopy   = "copy"
+	TransferDelete = "delete"
+
+	TransferWaiting   = "waiting"
+	TransferRunning   = "running"
+	TransferSucceeded = "succeeded"
+	TransferFailed    = "failed"
+	TransferCancelled = "cancelled"
+
+	// What to do with files that already exist. Unset, one is an error.
+	ConflictReplace = "replace"
+	ConflictSkip    = "skip"
+
+	// A server allows some ten channels per connection, shells and checks
+	// included, and each transfer takes one or two.
+	maxRunningTransfers = 3
+	filesAtOnce         = 4
+	blockSize           = 1 << 20
+	maxTransfers        = 50
+	maxProblems         = 20
+	transferEmitEvery   = 500 * time.Millisecond
+	speedSamples        = 10
+)
+
+// TransferRequest copies Names from one folder to another. A server ID of ""
+// is this computer.
+type TransferRequest struct {
+	FromID     string   `json:"fromId"`
+	FromDir    string   `json:"fromDir"`
+	Names      []string `json:"names"`
+	ToID       string   `json:"toId"`
+	ToDir      string   `json:"toDir"`
+	OnConflict string   `json:"onConflict"`
+}
+
+// Transfer is a copy or a deletion, as the frontend shows it.
+type Transfer struct {
+	ID       string          `json:"id"`
+	Kind     string          `json:"kind"`
+	Request  TransferRequest `json:"request"`
+	FromName string          `json:"fromName"`
+	ToName   string          `json:"toName"`
+	State    string          `json:"state"`
+	// Counting is set until the size of the whole transfer is known.
+	Counting       bool     `json:"counting"`
+	Error          string   `json:"error"`
+	Problems       []string `json:"problems"`
+	Current        string   `json:"current"`
+	DoneBytes      int64    `json:"doneBytes"`
+	TotalBytes     int64    `json:"totalBytes"`
+	DoneItems      int      `json:"doneItems"`
+	TotalItems     int      `json:"totalItems"`
+	SkippedItems   int      `json:"skippedItems"`
+	BytesPerSecond int64    `json:"bytesPerSecond"`
+	// SecondsLeft is -1 while unknown.
+	SecondsLeft int64  `json:"secondsLeft"`
+	StartedAt   string `json:"startedAt"`
+	EndedAt     string `json:"endedAt"`
+}
+
+// item is one file, folder or link of a copy. It outlives a failed run, so a
+// retry goes on where that one stopped.
+type item struct {
+	rel  string
+	info fs.FileInfo
+	link string
+	done bool
+	// made is set on a folder this transfer created, and so may set up.
+	made bool
+	// part is the unfinished file, of which offset bytes are written.
+	part   string
+	offset int64
+}
+
+type sample struct {
+	at    time.Time
+	bytes int64
+}
+
+type transfer struct {
+	emit   func(Transfer)
+	cancel context.CancelFunc
+	ended  chan struct{}
+
+	mu      sync.Mutex
+	info    Transfer
+	items   []*item
+	planned bool
+	samples []sample
+	failed  int
+	first   error
+}
+
+func (t *transfer) snapshotLocked() Transfer {
+	info := t.info
+	info.Problems = append([]string{}, info.Problems...)
+	info.Request.Names = append([]string{}, info.Request.Names...)
+	return info
+}
+
+func (t *transfer) snapshot() Transfer {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.snapshotLocked()
+}
+
+func (t *transfer) update(fn func(*Transfer)) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	fn(&t.info)
+}
+
+func (t *transfer) active() bool {
+	state := t.snapshot().State
+	return state == TransferRunning || state == TransferWaiting
+}
+
+// tick works out the speed over the last few seconds and reports.
+func (t *transfer) tick() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.info.State != TransferRunning {
+		return
+	}
+	current := sample{time.Now(), t.info.DoneBytes}
+	t.samples = append(t.samples, current)
+	if len(t.samples) > speedSamples {
+		t.samples = t.samples[1:]
+	}
+	t.info.BytesPerSecond, t.info.SecondsLeft = 0, -1
+	oldest := t.samples[0]
+	if took := current.at.Sub(oldest.at).Seconds(); took > 0 && current.bytes > oldest.bytes {
+		t.info.BytesPerSecond = int64(float64(current.bytes-oldest.bytes) / took)
+	}
+	if t.info.BytesPerSecond > 0 && !t.info.Counting {
+		t.info.SecondsLeft = max(0, t.info.TotalBytes-t.info.DoneBytes) / t.info.BytesPerSecond
+	}
+	t.emit(t.snapshotLocked())
+}
+
+// problem notes that one item failed. The others go on.
+func (t *transfer) problem(rel string, err error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	err = fileProblem(err)
+	if t.failed++; t.first == nil {
+		t.first = fmt.Errorf("%s: %w", rel, err)
+	}
+	if len(t.info.Problems) < maxProblems {
+		t.info.Problems = append(t.info.Problems, fmt.Sprintf("%s: %s", rel, err))
+	}
+}
+
+func (t *transfer) finish(ctx context.Context, err error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.info.EndedAt, t.info.Current, t.info.BytesPerSecond, t.info.SecondsLeft = now(), "", 0, -1
+	t.info.Counting = false
+	switch {
+	case ctx.Err() != nil:
+		t.info.State = TransferCancelled
+	case err != nil:
+		t.info.State, t.info.Error = TransferFailed, fileProblem(err).Error()
+	case t.failed == 1:
+		t.info.State, t.info.Error = TransferFailed, t.first.Error()
+	case t.failed > 1:
+		t.info.State, t.info.Error = TransferFailed, fmt.Sprintf("%d items failed. %s", t.failed, t.first)
+	default:
+		t.info.State = TransferSucceeded
+	}
+	t.emit(t.snapshotLocked())
+}
+
+// SetTransferCallback registers cb for progress and results. It must not block.
+func (m *Manager) SetTransferCallback(cb func(Transfer)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onTransfer = cb
+}
+
+func (m *Manager) allTransfers() []*transfer {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.transfers)
+}
+
+// Transfers lists this session's transfers, newest first.
+func (m *Manager) Transfers() []Transfer {
+	all := m.allTransfers()
+	out := make([]Transfer, 0, len(all))
+	for _, t := range slices.Backward(all) {
+		out = append(out, t.snapshot())
+	}
+	return out
+}
+
+func (m *Manager) transferring(serverID string) bool {
+	return slices.ContainsFunc(m.allTransfers(), func(t *transfer) bool {
+		r := t.snapshot().Request
+		return (r.FromID == serverID || r.ToID == serverID) && t.active()
+	})
+}
+
+func (m *Manager) placeName(id string) (string, error) {
+	if id == "" {
+		return "This computer", nil
+	}
+	s, err := m.server(id)
+	return s.Name, err
+}
+
+// checkRequest settles both folders and refuses a copy onto or into itself.
+func (m *Manager) checkRequest(ctx context.Context, r TransferRequest) (TransferRequest, error) {
+	if len(r.Names) == 0 {
+		return r, errors.New("nothing is selected")
+	}
+	if r.FromID == "" && r.ToID == "" {
+		return r, errors.New("one side must be a server")
+	}
+	if r.ToID != "" {
+		if err := m.assertWritable(); err != nil {
+			return r, err
+		}
+	}
+	for _, name := range r.Names {
+		if err := checkName(name); err != nil {
+			return r, err
+		}
+	}
+	for _, side := range []struct {
+		id  string
+		dir *string
+	}{{r.FromID, &r.FromDir}, {r.ToID, &r.ToDir}} {
+		if side.id == "" {
+			if !filepath.IsAbs(*side.dir) {
+				return r, errors.New("this is not a full path")
+			}
+			continue
+		}
+		real, err := withFiles(ctx, m, side.id, func(c *sftp.Client) (string, error) { return resolve(c, *side.dir) })
+		if err != nil {
+			return r, fmt.Errorf("%s: %w", *side.dir, err)
+		}
+		*side.dir = real
+	}
+	if r.FromID == r.ToID {
+		if r.FromDir == r.ToDir {
+			return r, errors.New("both panels show the same folder")
+		}
+		for _, name := range r.Names {
+			if from := path.Join(r.FromDir, name); r.ToDir == from || strings.HasPrefix(r.ToDir, from+"/") {
+				return r, fmt.Errorf("%s cannot be copied into itself", name)
+			}
+		}
+	}
+	return r, nil
+}
+
+// TransferConflicts lists the names that already exist where they would go.
+func (m *Manager) TransferConflicts(ctx context.Context, r TransferRequest) ([]string, error) {
+	r, err := m.checkRequest(ctx, r)
+	if err != nil {
+		return []string{}, err
+	}
+	to, err := m.openTarget(ctx, r.ToID, r.ToDir)
+	if err != nil {
+		return []string{}, err
+	}
+	defer to.Close()
+	taken := make([]bool, len(r.Names))
+	errs := make([]error, len(r.Names))
+	each(len(r.Names), 16, func(i int) {
+		_, err := to.Lstat(r.Names[i])
+		if taken[i] = err == nil; !taken[i] && !errors.Is(err, fs.ErrNotExist) {
+			errs[i] = fileProblem(err)
+		}
+	})
+	names := []string{}
+	for i, name := range r.Names {
+		if taken[i] {
+			names = append(names, name)
+		}
+	}
+	return names, errors.Join(errs...)
+}
+
+// each runs fn for 0 to n-1, a few at a time.
+func each(n, atOnce int, fn func(i int)) {
+	var wg sync.WaitGroup
+	next := make(chan int)
+	for range min(n, atOnce) {
+		wg.Go(func() {
+			for i := range next {
+				fn(i)
+			}
+		})
+	}
+	for i := range n {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+}
+
+// StartTransfer copies in the background; progress goes to the callback.
+func (m *Manager) StartTransfer(ctx context.Context, r TransferRequest) (Transfer, error) {
+	r, err := m.checkRequest(ctx, r)
+	if err != nil {
+		return Transfer{}, err
+	}
+	return m.addTransfer(ctx, TransferCopy, r)
+}
+
+// DeleteFiles deletes in the background. Links are deleted, never followed.
+func (m *Manager) DeleteFiles(ctx context.Context, id, dir string, names []string) (Transfer, error) {
+	if err := m.assertWritable(); err != nil {
+		return Transfer{}, err
+	}
+	if len(names) == 0 {
+		return Transfer{}, errors.New("nothing is selected")
+	}
+	for _, name := range names {
+		if _, err := childOf(dir, name); err != nil {
+			return Transfer{}, err
+		}
+	}
+	_, err := withFiles(ctx, m, id, func(c *sftp.Client) (struct{}, error) {
+		for _, name := range names {
+			if err := checkRemovable(c, dir, name); err != nil {
+				return struct{}{}, err
+			}
+		}
+		return struct{}{}, nil
+	})
+	if err != nil {
+		return Transfer{}, err
+	}
+	return m.addTransfer(ctx, TransferDelete, TransferRequest{FromID: id, FromDir: dir, Names: names})
+}
+
+func (m *Manager) addTransfer(ctx context.Context, kind string, r TransferRequest) (Transfer, error) {
+	from, err := m.placeName(r.FromID)
+	if err != nil {
+		return Transfer{}, err
+	}
+	to := ""
+	if kind == TransferCopy {
+		if to, err = m.placeName(r.ToID); err != nil {
+			return Transfer{}, err
+		}
+	}
+	t := &transfer{info: Transfer{
+		ID: newID(), Kind: kind, Request: r, FromName: from, ToName: to,
+		State: TransferWaiting, SecondsLeft: -1, StartedAt: now(),
+	}}
+	m.mu.Lock()
+	if t.emit = m.onTransfer; t.emit == nil {
+		t.emit = func(Transfer) {}
+	}
+	m.transfers = append(m.transfers, t)
+	for i := 0; len(m.transfers) > maxTransfers && i < len(m.transfers); {
+		// One that failed halfway may still be retried.
+		if s := m.transfers[i].snapshot().State; s != TransferSucceeded && s != TransferCancelled {
+			i++
+			continue
+		}
+		m.transfers = slices.Delete(m.transfers, i, i+1)
+	}
+	m.mu.Unlock()
+	return m.launch(ctx, t), nil
+}
+
+// launch starts t, which must be waiting.
+func (m *Manager) launch(ctx context.Context, t *transfer) Transfer {
+	ctx, cancel := context.WithCancel(ctx)
+	ended := make(chan struct{})
+	t.mu.Lock()
+	t.cancel, t.ended = cancel, ended
+	info := t.snapshotLocked()
+	t.mu.Unlock()
+	go func() {
+		defer close(ended)
+		defer cancel()
+		select {
+		case m.transferSlots <- struct{}{}:
+			defer func() { <-m.transferSlots }()
+		case <-ctx.Done():
+			t.finish(ctx, nil)
+			return
+		}
+		t.update(func(i *Transfer) { i.State = TransferRunning })
+		stop := make(chan struct{})
+		go func() {
+			tick := time.NewTicker(transferEmitEvery)
+			defer tick.Stop()
+			t.tick()
+			for {
+				select {
+				case <-tick.C:
+					t.tick()
+				case <-stop:
+					return
+				}
+			}
+		}()
+		var err error
+		if info.Kind == TransferDelete {
+			err = m.runDelete(ctx, t, info.Request)
+		} else {
+			err = m.runCopy(ctx, t, info.Request)
+		}
+		close(stop)
+		if ctx.Err() != nil {
+			m.dropParts(t)
+		}
+		t.finish(ctx, err)
+	}()
+	return info
+}
+
+func (m *Manager) findTransfer(id string) (*transfer, error) {
+	for _, t := range m.allTransfers() {
+		if t.snapshot().ID == id {
+			return t, nil
+		}
+	}
+	return nil, errors.New("this transfer is no longer in the list")
+}
+
+func (m *Manager) CancelTransfer(id string) error {
+	t, err := m.findTransfer(id)
+	if err != nil {
+		return err
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.cancel()
+	return nil
+}
+
+// RetryTransfer goes on with what a failed or cancelled transfer left undone.
+func (m *Manager) RetryTransfer(ctx context.Context, id string) (Transfer, error) {
+	t, err := m.findTransfer(id)
+	if err != nil {
+		return Transfer{}, err
+	}
+	r := t.snapshot().Request
+	if r.ToID != "" || t.snapshot().Kind == TransferDelete {
+		if err := m.assertWritable(); err != nil {
+			return Transfer{}, err
+		}
+	}
+	for _, server := range []string{r.FromID, r.ToID} {
+		if server == "" {
+			continue
+		}
+		if _, _, err := m.liveClient(server); err != nil {
+			return Transfer{}, err
+		}
+	}
+	t.mu.Lock()
+	if t.info.State != TransferFailed && t.info.State != TransferCancelled {
+		t.mu.Unlock()
+		return Transfer{}, errors.New("this transfer is not finished")
+	}
+	t.info.State, t.info.Error, t.info.EndedAt, t.info.Problems = TransferWaiting, "", "", nil
+	t.samples, t.failed, t.first = nil, 0, nil
+	t.mu.Unlock()
+	return m.launch(ctx, t), nil
+}
+
+// RemoveTransfer takes a finished transfer off the list, with the unfinished
+// files it kept for a retry.
+func (m *Manager) RemoveTransfer(id string) error {
+	t, err := m.findTransfer(id)
+	if err != nil {
+		return err
+	}
+	if t.active() {
+		return errors.New("this transfer is still running; cancel it first")
+	}
+	m.mu.Lock()
+	m.transfers = slices.DeleteFunc(m.transfers, func(o *transfer) bool { return o == t })
+	m.mu.Unlock()
+	go m.dropParts(t)
+	return nil
+}
+
+// stopTransfers cancels everything and gives it a moment to clean up.
+func (m *Manager) stopTransfers() {
+	deadline := time.After(3 * time.Second)
+	all := slices.DeleteFunc(m.allTransfers(), func(t *transfer) bool { return !t.active() })
+	for _, t := range all {
+		t.mu.Lock()
+		t.cancel()
+		t.mu.Unlock()
+	}
+	for _, t := range all {
+		t.mu.Lock()
+		ended := t.ended
+		t.mu.Unlock()
+		select {
+		case <-ended:
+		case <-deadline:
+			return
+		}
+	}
+}
+
+// dropParts deletes the unfinished files t left at its target, if it can still
+// be reached.
+func (m *Manager) dropParts(t *transfer) {
+	var left []*item
+	for _, it := range t.items {
+		if it.part != "" {
+			left = append(left, it)
+		}
+	}
+	if len(left) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), filesTimeout)
+	defer cancel()
+	r := t.snapshot().Request
+	to, err := m.openTarget(ctx, r.ToID, r.ToDir)
+	if err != nil {
+		return
+	}
+	defer to.Close()
+	for _, it := range left {
+		t.discard(to, it)
+	}
+}
+
+func (t *transfer) discard(to target, it *item) {
+	if err := to.Remove(it.part); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	t.update(func(i *Transfer) { i.DoneBytes -= it.offset })
+	it.part, it.offset = "", 0
+}
+
+func (m *Manager) runCopy(ctx context.Context, t *transfer, r TransferRequest) error {
+	from, err := m.openSource(ctx, r.FromID, r.FromDir)
+	if err != nil {
+		return err
+	}
+	defer from.Close()
+	to, err := m.openTarget(ctx, r.ToID, r.ToDir)
+	if err != nil {
+		return err
+	}
+	defer to.Close()
+	ctx, abort := context.WithCancelCause(ctx)
+	defer abort(nil)
+	// The library's calls take no context; closing its channel ends them.
+	defer context.AfterFunc(ctx, func() { _ = from.Close(); _ = to.Close() })()
+
+	if !t.planned {
+		// A plan with gaps is made again, keeping what was already copied.
+		before := map[string]*item{}
+		for _, it := range t.items {
+			before[it.rel] = it
+		}
+		t.items = nil
+		t.update(func(i *Transfer) { i.Counting, i.TotalBytes, i.TotalItems, i.SkippedItems = true, 0, 0, 0 })
+		if err := t.plan(ctx, from, r.Names, before); err != nil {
+			return errors.Join(context.Cause(ctx), err)
+		}
+		t.planned = t.failed == 0
+		t.update(func(i *Transfer) { i.Counting = false })
+	}
+
+	// attempt runs one item. A lost connection ends the transfer; anything
+	// else is that item's problem alone.
+	attempt := func(it *item, fn func() error) {
+		if it.done || ctx.Err() != nil {
+			return
+		}
+		t.update(func(i *Transfer) { i.Current = it.rel })
+		err := fn()
+		switch {
+		case err == nil:
+			it.done = true
+			t.update(func(i *Transfer) { i.DoneItems++ })
+		case ctx.Err() != nil:
+		case isLost(err):
+			abort(errConnectionLost)
+		default:
+			t.problem(it.rel, err)
+		}
+	}
+	var files []*item
+	for _, it := range t.items {
+		if it.made {
+			// An earlier run left it with its final mode, which may forbid writing.
+			_ = to.Chmod(it.rel, 0o700)
+		}
+		switch {
+		case it.info.IsDir():
+			attempt(it, func() error { return t.makeDir(to, it) })
+		default:
+			files = append(files, it)
+		}
+	}
+	each(len(files), filesAtOnce, func(i int) {
+		it := files[i]
+		attempt(it, func() error {
+			if it.link != "" {
+				return t.copyLink(to, it, r.OnConflict)
+			}
+			return t.copyFile(ctx, from, to, it, r.OnConflict)
+		})
+	})
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
+	// Writing into a folder changes its time, and its mode may forbid writing,
+	// so both come last, the innermost first.
+	for _, it := range slices.Backward(t.items) {
+		if it.made {
+			_ = to.Chtimes(it.rel, it.info.ModTime())
+			_ = to.Chmod(it.rel, it.info.Mode().Perm())
+		}
+	}
+	return nil
+}
+
+// plan lists everything there is to copy. The names the user picked are
+// followed when they are links; a link further down is copied as a link.
+func (t *transfer) plan(ctx context.Context, from source, names []string, before map[string]*item) error {
+	add := func(it *item) {
+		if known := before[it.rel]; known != nil {
+			if it.info.IsDir() {
+				known.info = it.info
+			}
+			it = known
+		}
+		t.items = append(t.items, it)
+		t.update(func(i *Transfer) {
+			i.TotalItems++
+			if it.link == "" && !it.info.IsDir() {
+				i.TotalBytes += it.info.Size()
+			}
+		})
+	}
+	var walk func(rel string, info fs.FileInfo) error
+	walk = func(rel string, info fs.FileInfo) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		switch {
+		case info.Mode().IsRegular():
+			add(&item{rel: rel, info: info})
+			return nil
+		case info.Mode()&fs.ModeSymlink != 0:
+			link, err := from.Readlink(rel)
+			if err != nil {
+				return t.tolerate(rel, err)
+			}
+			add(&item{rel: rel, info: info, link: link})
+			return nil
+		case !info.IsDir():
+			t.update(func(i *Transfer) {
+				i.SkippedItems++
+				if len(i.Problems) < maxProblems {
+					i.Problems = append(i.Problems, rel+": skipped, it is a pipe, socket or device")
+				}
+			})
+			return nil
+		}
+		add(&item{rel: rel, info: info})
+		children, err := from.ReadDir(rel)
+		if err != nil {
+			return t.tolerate(rel, err)
+		}
+		for _, child := range children {
+			if err := checkName(child.Name()); err != nil {
+				t.problem(rel, err)
+				continue
+			}
+			if err := walk(path.Join(rel, child.Name()), child); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, name := range names {
+		info, err := from.Stat(name)
+		if err == nil {
+			err = walk(name, info)
+		} else {
+			err = t.tolerate(name, err)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (t *transfer) tolerate(rel string, err error) error {
+	if isLost(err) {
+		return err
+	}
+	t.problem(rel, err)
+	return nil
+}
+
+func (t *transfer) makeDir(to target, it *item) error {
+	info, err := to.Stat(it.rel)
+	switch {
+	case err == nil && info.IsDir():
+		return nil
+	case err == nil:
+		return errors.New("a file with this name is in the way")
+	case !errors.Is(err, fs.ErrNotExist):
+		return err
+	}
+	if err := to.Mkdir(it.rel); err != nil {
+		return err
+	}
+	it.made = true
+	// Nobody else reads a private folder while it is being filled.
+	return to.Chmod(it.rel, 0o700)
+}
+
+// settle decides whether something may be written at rel. The user has been
+// asked about the names they picked; what turns up since is not overwritten.
+func (t *transfer) settle(to target, rel, onConflict string) (write, replace bool, err error) {
+	info, err := to.Lstat(rel)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return true, false, nil
+	case err != nil:
+		return false, false, err
+	case onConflict == ConflictSkip:
+		t.update(func(i *Transfer) { i.SkippedItems++ })
+		return false, false, nil
+	case info.IsDir():
+		return false, false, errors.New("a folder with this name is in the way")
+	case onConflict != ConflictReplace:
+		return false, false, errors.New("it already exists")
+	}
+	return true, true, nil
+}
+
+func (t *transfer) copyLink(to target, it *item, onConflict string) error {
+	write, replace, err := t.settle(to, it.rel, onConflict)
+	if err != nil || !write {
+		return err
+	}
+	if replace {
+		if err := to.Remove(it.rel); err != nil {
+			return err
+		}
+	}
+	return to.Symlink(it.link, it.rel)
+}
+
+// copyFile writes next to the final name and moves the file there once it is
+// whole, so an interrupted copy never leaves half a file under that name or
+// damages the one it was to replace.
+func (t *transfer) copyFile(ctx context.Context, from source, to target, it *item, onConflict string) (err error) {
+	write, replace, err := t.settle(to, it.rel, onConflict)
+	if err != nil {
+		return err
+	}
+	if !write {
+		t.update(func(i *Transfer) { i.DoneBytes += it.info.Size() })
+		return nil
+	}
+	info, err := from.Stat(it.rel)
+	if err != nil {
+		return err
+	}
+	src, err := from.Open(it.rel)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	if it.part != "" {
+		part, err := to.Lstat(it.part)
+		same := info.Size() == it.info.Size() && info.ModTime().Equal(it.info.ModTime())
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if err != nil || !same || part.Size() < it.offset {
+			if t.discard(to, it); it.part != "" {
+				return errors.New("the unfinished copy could not be deleted")
+			}
+		}
+	}
+	t.update(func(i *Transfer) { i.TotalBytes += info.Size() - it.info.Size() })
+	it.info = info
+
+	resume := it.part != ""
+	if !resume {
+		it.part = path.Join(path.Dir(it.rel), ".nemesis-"+newID()+".part")
+	}
+	dst, err := to.OpenPart(it.part, resume)
+	if err != nil {
+		if !resume && !isLost(err) {
+			it.part = ""
+		}
+		return err
+	}
+	defer func() {
+		// Kept only when the connection broke: that is what a retry resumes.
+		// It is deleted elsewhere after a cancel.
+		if err != nil && !isLost(err) && ctx.Err() == nil {
+			t.discard(to, it)
+		}
+	}()
+	if !resume {
+		// The file may be private; its mode comes with the finished copy.
+		if err := to.Chmod(it.part, 0o600); err != nil {
+			_ = dst.Close()
+			return err
+		}
+	}
+	err = t.pump(ctx, src, dst, it)
+	if closeErr := dst.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	written, err := to.Lstat(it.part)
+	if err != nil {
+		return err
+	}
+	// A part longer than the copy is what blocks after the last good one left.
+	if written.Size() != it.offset {
+		return fmt.Errorf("the copy is %d bytes instead of %d", written.Size(), it.offset)
+	}
+	// Where the target allows: some file systems know neither.
+	_ = to.Chtimes(it.part, info.ModTime())
+	_ = to.Chmod(it.part, info.Mode().Perm())
+	if replace {
+		err = to.Replace(it.part, it.rel)
+	} else {
+		err = to.Place(it.part, it.rel)
+	}
+	if err != nil {
+		return err
+	}
+	it.part = ""
+	return nil
+}
+
+type block struct {
+	data []byte
+	err  error
+}
+
+// pump copies from it.offset on, reading one block ahead of the writes. The
+// offset only moves once a whole block is written, so it is safe to resume at.
+func (t *transfer) pump(ctx context.Context, src io.ReaderAt, dst io.WriterAt, it *item) error {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	blocks := make(chan block, 1)
+	// The reader may outlive this call, and it is written to again by a retry.
+	start, size := it.offset, it.info.Size()
+	go func() {
+		defer close(blocks)
+		for at := start; ; {
+			// One more than what is left, so the same read finds the end.
+			data := make([]byte, max(4<<10, min(blockSize, size-at+1)))
+			n, err := src.ReadAt(data, at)
+			at += int64(n)
+			select {
+			case blocks <- block{data[:n], err}:
+			case <-ctx.Done():
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case b := <-blocks:
+			if len(b.data) > 0 {
+				if _, err := dst.WriteAt(b.data, it.offset); err != nil {
+					return err
+				}
+				it.offset += int64(len(b.data))
+				t.update(func(i *Transfer) { i.DoneBytes += int64(len(b.data)) })
+			}
+			if errors.Is(b.err, io.EOF) {
+				return nil
+			}
+			if b.err != nil {
+				return b.err
+			}
+		}
+	}
+}
+
+func (m *Manager) runDelete(ctx context.Context, t *transfer, r TransferRequest) error {
+	place, err := m.openPlace(ctx, r.FromID, r.FromDir)
+	if err != nil {
+		return err
+	}
+	defer place.Close()
+	ctx, abort := context.WithCancelCause(ctx)
+	defer abort(nil)
+	defer context.AfterFunc(ctx, func() { _ = place.Close() })()
+
+	// remove reports whether rel is gone.
+	var remove func(rel string, info fs.FileInfo) bool
+	remove = func(rel string, info fs.FileInfo) bool {
+		if ctx.Err() != nil {
+			return false
+		}
+		t.update(func(i *Transfer) { i.Current = rel })
+		var err error
+		if info.IsDir() {
+			var children []fs.FileInfo
+			if children, err = place.ReadDir(rel); err == nil {
+				if !removeAll(children, func(child fs.FileInfo) bool {
+					if err := checkName(child.Name()); err != nil {
+						t.problem(rel, err)
+						return false
+					}
+					return remove(path.Join(rel, child.Name()), child)
+				}) {
+					// The reason is already noted on what is still in it.
+					return false
+				}
+				err = place.c.RemoveDirectory(place.at(rel))
+			}
+		} else {
+			err = place.Remove(rel)
+		}
+		switch {
+		case err == nil, errors.Is(err, fs.ErrNotExist):
+			t.update(func(i *Transfer) { i.DoneItems++ })
+			return true
+		case ctx.Err() != nil:
+		case isLost(err):
+			abort(errConnectionLost)
+		default:
+			t.problem(rel, err)
+		}
+		return false
+	}
+	for _, name := range r.Names {
+		info, err := place.Lstat(name)
+		switch {
+		case err == nil:
+			remove(name, info)
+		case errors.Is(err, fs.ErrNotExist):
+		case isLost(err):
+			abort(errConnectionLost)
+		default:
+			t.problem(name, err)
+		}
+	}
+	return context.Cause(ctx)
+}
+
+// removeAll deletes the files among children several at a time and then goes
+// into the folders, and reports whether everything is gone.
+func removeAll(children []fs.FileInfo, remove func(fs.FileInfo) bool) bool {
+	var files, dirs []fs.FileInfo
+	for _, child := range children {
+		if child.IsDir() {
+			dirs = append(dirs, child)
+		} else {
+			files = append(files, child)
+		}
+	}
+	gone := make([]bool, len(files))
+	each(len(files), 16, func(i int) { gone[i] = remove(files[i]) })
+	all := !slices.Contains(gone, false)
+	for _, dir := range dirs {
+		all = remove(dir) && all
+	}
+	return all
+}
