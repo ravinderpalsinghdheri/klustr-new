@@ -141,10 +141,14 @@ export function FilterChips<T extends string>({
         <Button
           key={o.id}
           size="xs"
-          variant={value === o.id ? 'secondary' : 'ghost'}
+          variant="ghost"
           aria-pressed={value === o.id}
           onClick={() => onChange(o.id)}
-          className={o.className}
+          className={
+            value === o.id
+              ? 'bg-primary/15 text-primary ring-1 ring-primary/40 hover:bg-primary/20 hover:text-primary'
+              : o.className
+          }
         >
           {o.label} <span className="tabular-nums">{o.count}</span>
         </Button>

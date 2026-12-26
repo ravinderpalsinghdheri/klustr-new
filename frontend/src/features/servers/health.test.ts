@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { model } from '@/test/model'
 import type { Server, ServerStatus, UpdatesState } from '@/store/servers'
-import { formatBytes, formatUptime, matchesFilter, matchesQuery, percentLabel, serverForNode, serverHealth } from './health'
+import { formatBytes, formatUptime, matchesFilter, matchesQuery, serverForNode, serverHealth } from './health'
 
 const online = (over: Partial<ServerStatus> = {}) =>
   model<ServerStatus>({ state: 'online', problem: '', cpuPercent: 10, memPercent: 20, disks: [], failed: [], ...over })
@@ -54,5 +54,4 @@ it('finds the server behind a node by its address or name', () => {
 it('formats readings', () => {
   expect([0, 90, 3_600, 41 * 86_400].map(formatUptime)).toEqual(['—', '1 minute', '1 hour', '41 days'])
   expect([512, 1536, 20 * 1024 ** 3].map(formatBytes)).toEqual(['512 B', '1.5 KiB', '20 GiB'])
-  expect([undefined, -1, 0].map(percentLabel)).toEqual(['–', '–', '0%'])
 })

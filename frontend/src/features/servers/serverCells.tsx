@@ -1,18 +1,48 @@
 import { UsageBar } from '@/features/_shared/UsageBar'
 import type { Server, ServerStatus, UpdatesState } from '@/store/servers'
-import { cn } from '@/lib/utils'
-import { HEALTH_TEXT, percentLabel, updateCount } from './health'
+import { HEALTH_TEXT, updateCount } from './health'
+import type { Total } from './overview'
+import { HealthLabel } from './parts'
 
 export type Row = { server: Server; status: ServerStatus | undefined; updates: UpdatesState | undefined }
 
-export function Percent({ value, warnAt }: { value: number | undefined; warnAt: number }) {
-  if (value === undefined || value < 0) return <span className="text-muted-foreground">{percentLabel(value)}</span>
+// The address is here unless it has a column of its own.
+export function ServerCell({ server, status, showAddress }: Row & { showAddress: boolean }) {
   return (
-    <div className="flex w-12 flex-col gap-1">
-      <span className={cn('text-xs leading-none tabular-nums', value >= warnAt && `font-semibold ${HEALTH_TEXT.warning}`)}>
-        {percentLabel(value)}
-      </span>
-      <UsageBar percent={value} />
+    <div className="min-w-0">
+      <div className="truncate font-medium">{server.name}</div>
+      <div className="flex items-center gap-2 text-[11px] whitespace-nowrap">
+        <HealthLabel status={status} />
+        {showAddress && <span className="truncate font-mono text-muted-foreground">{server.host}</span>}
+      </div>
+    </div>
+  )
+}
+
+// One resource of a server: how full it is, and of how much.
+export function UsageCell({
+  total,
+  format,
+  unit = '',
+  warning,
+}: {
+  total: Total | null
+  format: (n: number) => string
+  unit?: string
+  // Why it counts as a warning, when it does.
+  warning?: string
+}) {
+  if (!total) return <span className="text-muted-foreground">—</span>
+  return (
+    <div className="w-full max-w-52 min-w-32" title={warning}>
+      <div className="mb-1 flex items-baseline justify-between gap-2 text-xs leading-none tabular-nums">
+        <span className={warning ? `font-semibold ${HEALTH_TEXT.warning}` : undefined}>{total.percent}%</span>
+        <span className="text-[11px] whitespace-nowrap text-muted-foreground">
+          {format(total.used)} / {format(total.total)}
+          {unit}
+        </span>
+      </div>
+      <UsageBar percent={total.percent} />
     </div>
   )
 }

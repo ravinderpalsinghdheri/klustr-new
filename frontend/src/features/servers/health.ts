@@ -40,15 +40,18 @@ export function serverHealth(status: ServerStatus | undefined): Health {
   if (status.problem) return { kind: 'warning', label: 'Warning', detail: status.problem }
   const reasons: string[] = []
   const disk = fullestDisk(status)
-  if (disk && disk.percent >= DISK_WARN) {
-    reasons.push(`Disk ${disk.mount === '/' ? '' : `${disk.mount} `}is ${disk.percent}% full`)
-  }
-  if (status.memPercent >= MEMORY_WARN) reasons.push(`Memory is ${status.memPercent}% used`)
-  if (status.cpuPercent >= CPU_WARN) reasons.push(`CPU is at ${status.cpuPercent}%`)
+  if (disk && disk.percent >= DISK_WARN) reasons.push(diskWarning(disk))
+  if (status.memPercent >= MEMORY_WARN) reasons.push(memoryWarning(status))
+  if (status.cpuPercent >= CPU_WARN) reasons.push(cpuWarning(status))
   return reasons.length > 0
     ? { kind: 'warning', label: 'Warning', detail: reasons.join(' · ') }
     : { kind: 'online', label: 'Online', detail: '' }
 }
+
+export const diskWarning = (disk: ServerStatus['disks'][number]) =>
+  `Disk ${disk.mount === '/' ? '' : `${disk.mount} `}is ${disk.percent}% full`
+export const memoryWarning = (status: ServerStatus) => `Memory is ${status.memPercent}% used`
+export const cpuWarning = (status: ServerStatus) => `CPU is at ${status.cpuPercent}%`
 
 // The connection alone: a full disk does not make a signed-in server any less online.
 export function connectionHealth(status: ServerStatus | undefined): Health {
@@ -122,9 +125,6 @@ export function formatBytes(bytes: number): string {
   }
   return `${i > 0 && value < 10 ? value.toFixed(1) : Math.round(value)} ${units[i]}`
 }
-
-export const percentLabel = (value: number | undefined) =>
-  value === undefined || value < 0 ? '–' : `${value}%`
 
 // What a list shows, worded like the resource lists: "2 of 5 servers in Production".
 export function listCount(shown: number, total: number, unit: string, group?: string | null): string {

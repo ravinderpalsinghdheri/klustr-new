@@ -8,10 +8,10 @@ import { useElementWidth } from '@/features/_shared/useElementWidth'
 import { isEditableTarget, isOverlayOpen } from '@/lib/dom'
 import { useServersStore } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
-import { HEALTH_TEXT, inGroup, listCount, matchesFilter, matchesQuery, type StatusFilter } from './health'
-import { FilterInput, ViewHeader } from './parts'
+import { HEALTH_TEXT, inGroup, matchesFilter, matchesQuery, type StatusFilter } from './health'
+import { FilterInput } from './parts'
 import { ServerDetailPanel } from './ServerDetailPanel'
-import { RefreshControls } from './RefreshControls'
+import { ServerOverview } from './ServerOverview'
 import { ServerDialog } from './ServerDialog'
 import type { Row } from './serverCells'
 import { useServerColumns } from './serverColumns'
@@ -19,7 +19,7 @@ import { FilterChips, ServersTable } from './ServersTable'
 
 // Beside the open details, a narrower list keeps to these columns, as the resource lists do.
 const NARROW = 720
-const COMPACT = ['name', 'status']
+const COMPACT = ['name', 'group']
 
 export function AllServersView() {
   const servers = useServersStore((s) => s.servers)
@@ -69,65 +69,63 @@ export function AllServersView() {
         select(null)
       }}
     >
-      <div className={covered ? 'hidden' : '@container flex min-w-0 flex-1 flex-col'}>
-        <ViewHeader
-          title="Servers"
-          narrow={narrow}
-          count={loaded ? listCount(visible.length, rows.length, 'server', group) : 'Loading servers…'}
-          below={
-            <>
-              <FilterChips<StatusFilter>
-                label="Filter by status"
-                value={filter}
-                onChange={setFilter}
-                options={[
-                  { id: 'all', label: 'All', count: count('all') },
-                  { id: 'online', label: 'Online', count: count('online') },
-                  { id: 'warning', label: 'Warning', count: count('warning'), className: HEALTH_TEXT.warning },
-                  { id: 'offline', label: 'Offline', count: count('offline'), className: HEALTH_TEXT.offline },
-                  { id: 'updates', label: 'Needs updates', count: count('updates') },
-                ]}
-              />
-              <RefreshControls serverIds={rows.map((r) => r.server.id)} />
-            </>
-          }
-        >
-          <FilterInput value={query} onChange={setQuery} placeholder="Filter by name, IP or tag" />
-          {narrow && (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="px-2 text-xs"
-              title={compact ? 'Show all columns' : 'Use compact columns'}
-              onClick={() => setFullColumns(!fullColumns)}
-            >
-              {compact ? 'Full columns' : 'Compact'}
+      <div className={covered ? 'hidden' : '@container flex min-w-0 flex-1 flex-col overflow-y-auto'}>
+        {rows.length > 0 && <ServerOverview rows={rows} />}
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2 text-xs text-muted-foreground">
+          <h1 className="sr-only">Servers</h1>
+          <FilterChips<StatusFilter>
+            label="Filter by status"
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { id: 'all', label: 'Total Servers', count: count('all') },
+              { id: 'online', label: 'Online', count: count('online') },
+              { id: 'warning', label: 'Warning', count: count('warning'), className: HEALTH_TEXT.warning },
+              { id: 'offline', label: 'Offline', count: count('offline'), className: HEALTH_TEXT.offline },
+              { id: 'updates', label: 'Needs Updates', count: count('updates') },
+            ]}
+          />
+          <div className="ml-auto flex min-w-0 items-center gap-2">
+            <FilterInput value={query} onChange={setQuery} placeholder="Filter by name, IP or tag" />
+            {narrow && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="px-2 text-xs"
+                title={compact ? 'Show all columns' : 'Use compact columns'}
+                onClick={() => setFullColumns(!fullColumns)}
+              >
+                {compact ? 'Full columns' : 'Compact'}
+              </Button>
+            )}
+            {/* WebKitGTK delivers no dragover or drop for a drag that carries no data, and the menu sets none. */}
+            <span className={compact ? 'hidden' : 'contents'} onDragStart={(e) => e.dataTransfer.setData('application/x-klustr-column', '1')}>
+              <ColumnControls table={table} onReset={reset} />
+            </span>
+            <Button size="sm" onClick={() => setDialog('add')}>
+              <Plus />
+              Add server
             </Button>
-          )}
-          {/* WebKitGTK delivers no dragover or drop for a drag that carries no data, and the menu sets none. */}
-          <span className={compact ? 'hidden' : 'contents'} onDragStart={(e) => e.dataTransfer.setData('application/x-klustr-column', '1')}>
-            <ColumnControls table={table} onReset={reset} />
-          </span>
-          <Button size="sm" onClick={() => setDialog('add')}>
-            <Plus />
-            Add server
-          </Button>
-        </ViewHeader>
-        <ServersTable
-          label="Servers"
-          columns={compact ? columns.filter((c) => COMPACT.includes(c.id)) : columns}
-          rows={visible}
-          rowKey={(r) => r.server.id}
-          selectedKey={selectedId}
-          onRowClick={(r) => select(r.server.id)}
-          empty={
-            !loaded
-              ? 'Loading…'
-              : servers.length === 0
-                ? 'No servers yet. Add one to start.'
-                : 'No servers match.'
-          }
-        />
+          </div>
+        </div>
+        {/* On a low window the whole column scrolls rather than leaving the table a sliver. */}
+        <div className="flex min-h-64 flex-1 flex-col">
+          <ServersTable
+            label="Servers"
+            columns={compact ? columns.filter((c) => COMPACT.includes(c.id)) : columns}
+            rows={visible}
+            rowKey={(r) => r.server.id}
+            selectedKey={selectedId}
+            onRowClick={(r) => select(r.server.id)}
+            empty={
+              !loaded
+                ? 'Loading…'
+                : servers.length === 0
+                  ? 'No servers yet. Add one to start.'
+                  : 'No servers match.'
+            }
+          />
+        </div>
       </div>
       {selected && !covered && (
         <DetailResizeHandle

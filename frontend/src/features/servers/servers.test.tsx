@@ -119,7 +119,7 @@ it('lists servers and opens one with its warning', async () => {
   expect(button('Warning 1')).toBeTruthy()
   await click(button('Offline 1'))
   expect([...document.querySelectorAll('tbody tr')].map((r) => r.textContent)).toEqual([expect.stringContaining('backup')])
-  await click(button('All 2'))
+  await click(button('Total Servers 2'))
   await click(document.querySelector<HTMLElement>('tbody tr')!)
   expect(document.querySelector('aside')?.textContent).toContain('Disk is 88% full')
   expect(button('Reboot').disabled).toBe(false)
@@ -488,14 +488,14 @@ it('hides, shows, reorders and resets the server columns', async () => {
   })
   await render(<AllServersView />)
   const heads = () => [...container.querySelectorAll('th')].map((th) => th.textContent)
-  const standard = ['Name', 'Status', 'Role', 'CPU', 'Memory', 'Disk', 'Updates', 'OS', 'Uptime']
+  const standard = ['Server', 'CPU', 'RAM', 'Disk', 'Group']
   expect(heads()).toEqual(standard)
 
   await click(button('Columns'))
   const item = (label: string) => [...document.querySelectorAll('li[draggable]')].find((li) => li.textContent === label)!
   const box = (label: string) => item(label).querySelector('input')!
   expect([...document.querySelectorAll('li[draggable]')].map((li) => li.textContent)).toEqual([
-    'Name', 'IP Address', 'Status', 'Role', 'CPU', 'Memory', 'Disk', 'Updates', 'OS', 'Uptime', 'Last Connected', 'Group', 'Tags',
+    'Server', 'CPU', 'RAM', 'Disk', 'Group', 'IP Address', 'Role', 'Updates', 'OS', 'Uptime', 'Last Connected', 'Tags',
   ])
   const setData = vi.fn()
   const drag = async (from: string, to: string) => {
@@ -505,26 +505,27 @@ it('hides, shows, reorders and resets the server columns', async () => {
     }
   }
   // Moving a column first must not bring the hidden ones out.
-  await drag('CPU', 'Name')
+  await drag('CPU', 'Server')
   expect(setData).toHaveBeenCalledOnce()
-  expect(heads()).toEqual(['CPU', 'Name', 'Status', 'Role', 'Memory', 'Disk', 'Updates', 'OS', 'Uptime'])
-  for (const label of ['Tags', 'Group', 'Last Connected', 'Memory']) await click(box(label))
-  expect(heads()).toEqual(['CPU', 'Name', 'Status', 'Role', 'Disk', 'Updates', 'OS', 'Uptime', 'Last Connected', 'Group', 'Tags'])
+  expect(heads()).toEqual(['CPU', 'Server', 'RAM', 'Disk', 'Group'])
+  for (const label of ['Tags', 'Role', 'Last Connected', 'RAM']) await click(box(label))
+  expect(heads()).toEqual(['CPU', 'Server', 'Disk', 'Group', 'Role', 'Last Connected', 'Tags'])
   const row = (name: string) => [...container.querySelectorAll('tbody tr')].find((tr) => tr.querySelector('.font-medium')?.textContent === name)!
-  expect(row('b').textContent).toContain('Livex, y')
+  expect(row('b').textContent).toMatch(/Live.*x, y/)
   expect(row('a').textContent).toContain('Never')
+  expect(row('b').textContent).toContain('Warning')
   // It is what the next start reads.
-  expect(JSON.parse(localStorage.getItem('klustr.tablePrefs')!).state.byKind['server-manager/servers'].order[0]).toBe('cpu')
+  expect(JSON.parse(localStorage.getItem('klustr.tablePrefs')!).state.byKind['server-manager/resources'].order[0]).toBe('cpu')
 
   // Sorting, selecting and filtering go on working.
-  await click([...container.querySelectorAll<HTMLElement>('th button')].find((b) => b.textContent === 'Name')!)
+  await click([...container.querySelectorAll<HTMLElement>('th button')].find((b) => b.textContent === 'Server')!)
   expect([...container.querySelectorAll('tbody tr td:nth-child(2) .font-medium')].map((n) => n.textContent)).toEqual(['a', 'b'])
   await click(row('a') as HTMLElement)
   expect(useServersStore.getState().selectedId).toBe('a')
 
-  for (const label of ['CPU', 'Status', 'Role', 'Disk', 'Updates', 'OS', 'Uptime', 'Last Connected', 'Group', 'Tags']) await click(box(label))
-  expect(heads()).toEqual(['Name'])
-  expect(box('Name').disabled).toBe(true)
+  for (const label of ['CPU', 'Role', 'Disk', 'Last Connected', 'Group', 'Tags']) await click(box(label))
+  expect(heads()).toEqual(['Server'])
+  expect(box('Server').disabled).toBe(true)
 
   await click(button('Reset'))
   expect(heads()).toEqual(standard)
@@ -550,7 +551,7 @@ it('folds the navigation group and lays the details out like the cluster side', 
   await click(button('Servers'))
   expect(container.querySelectorAll('nav button')).toHaveLength(1)
   await click(button('Servers'))
-  expect(container.textContent).toContain('2 servers across all groups')
+  expect(container.textContent).not.toContain('across all groups')
   const panel = () => container.querySelector('aside#server-detail-panel')!
   expect([...panel().querySelectorAll('h3')].map((h) => h.textContent)).toEqual(['Usage', 'System', 'Services', 'Connection'])
   expect(container.querySelector('[aria-label="Resize server details"]')!.getAttribute('aria-controls')).toBe('server-detail-panel')
@@ -560,9 +561,9 @@ it('folds the navigation group and lays the details out like the cluster side', 
   await act(async () => void panel().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
   expect(panel()).toBeNull()
   await type(container.querySelector<HTMLInputElement>('[aria-label="Filter by name, IP or tag"]')!, 'eu')
-  expect(container.textContent).toContain('1 of 2 servers across all groups')
+  expect(container.querySelectorAll('tbody tr')).toHaveLength(1)
   await click(button('Clear filter'))
-  expect(container.textContent).toContain('2 servers across all groups')
+  expect(container.querySelectorAll('tbody tr')).toHaveLength(2)
 })
 
 it('shows below the address both ends of the connection on the client side', async () => {
@@ -576,4 +577,67 @@ it('shows below the address both ends of the connection on the client side', asy
   expect(connection()).toContain('Connected From198.51.100.4Local System LAN IP10.0.0.5')
   await act(async () => useServersStore.setState({ status: { web: reading({ state: 'disconnected', connectedFrom: '', lanIP: '' }) } }))
   expect(connection()).toContain('Connected FromUnknownLocal System LAN IPUnknown')
+})
+
+it('alerts about a server that goes away, checks it again, and drops the alert once it is back', async () => {
+  useServersStore.setState({ servers: [server('web'), server('db')], loaded: true, status: { web: reading({ disks: [] }), db: reading() } })
+  await render(<AllServersView />)
+  expect(container.querySelector('h2')!.textContent).toBe('Infrastructure Resource Utilization')
+  const alerts = () => [...container.querySelectorAll('[aria-label="Active alerts"] li')].map((li) => li.textContent)
+  expect(alerts()).toEqual(['dbDisk is 88% fullFree up space'])
+
+  const away = reading({ state: 'offline', problem: 'timeout', disks: [], checkedAt: new Date().toISOString() })
+  mocked.checkServer.mockResolvedValue(away)
+  await act(async () => useServersStore.getState().check('web'))
+  expect(alerts()[0]).toMatch(/^webNot reachable since .+Check connection$/)
+  expect(container.textContent).toContain('Live totals from 1 of 2 servers. 1 server not connected, left out.')
+  const since = useServersStore.getState().offlineSince.web
+  mocked.checkServer.mockResolvedValue({ ...away, checkedAt: '2099-01-01T00:00:00Z' })
+  await act(async () => useServersStore.getState().check('web'))
+  expect(useServersStore.getState().offlineSince.web).toBe(since)
+
+  mocked.checkServer.mockResolvedValue(reading({ disks: [] }))
+  mocked.checkServerUpdates.mockResolvedValue({ packages: [] })
+  await click(button('Check connection: web'))
+  expect(mocked.checkServer).toHaveBeenLastCalledWith('web', true)
+  expect(alerts()).toHaveLength(1)
+
+  await click(button('Free up space: db'))
+  expect(container.querySelector('aside')!.getAttribute('aria-label')).toBe('db')
+})
+
+it('shows the resources of each server and filters them by status', async () => {
+  const GIB = 1024 ** 3
+  const disks = [
+    { mount: '/', percent: 20, totalBytes: 100 * GIB, usedBytes: 20 * GIB, availBytes: 80 * GIB },
+    { mount: '/data', percent: 90, totalBytes: 100 * GIB, usedBytes: 90 * GIB, availBytes: 10 * GIB },
+  ]
+  const usage = { cpus: 4, cpuPercent: 50, memPercent: 25, memTotalBytes: 16 * GIB, memUsedBytes: 4 * GIB }
+  useServersStore.setState({
+    servers: [server('ok', { group: 'Live' }), server('full'), server('gone'), server('left')],
+    loaded: true,
+    status: {
+      ok: reading({ ...usage, disks: disks.slice(0, 1) }),
+      full: reading({ ...usage, disks }),
+      gone: reading({ state: 'offline', disks: [], cpuPercent: -1, memPercent: -1 }),
+      left: reading({ state: 'disconnected', disks: [], cpuPercent: -1, memPercent: -1 }),
+    },
+    updates: { ok: { data: { packages: [{}] }, error: null, checking: false } } as never,
+  })
+  await render(<AllServersView />)
+  const rows = () => [...container.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent))
+  expect(rows()).toEqual([
+    ['okOnline10.0.0.2', '50%2 / 4 cores', '25%4.0 GiB / 16 GiB', '20%20 GiB / 100 GiB', 'Live'],
+    ['fullWarning10.0.0.4', '50%2 / 4 cores', '25%4.0 GiB / 16 GiB', '55%110 GiB / 200 GiB', '–'],
+    ['goneOffline10.0.0.4', '—', '—', '—', '–'],
+    ['leftOffline10.0.0.4', '—', '—', '—', '–'],
+  ])
+  expect(container.querySelector('[title="Disk /data is 90% full"]')).not.toBeNull()
+  for (const [tab, names] of [
+    ['Online 1', ['ok']], ['Warning 1', ['full']], ['Offline 2', ['gone', 'left']], ['Needs Updates 1', ['ok']], ['Total Servers 4', ['ok', 'full', 'gone', 'left']],
+  ] as const) {
+    await click(button(tab))
+    expect([...container.querySelectorAll('tbody .font-medium')].map((n) => n.textContent)).toEqual(names)
+    expect(button(tab).getAttribute('aria-pressed')).toBe('true')
+  }
 })

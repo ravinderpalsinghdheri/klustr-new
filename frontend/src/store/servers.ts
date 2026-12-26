@@ -36,6 +36,9 @@ type State = {
   switching: Record<string, 'connect' | 'disconnect'>
   // When each server's metrics were last read, kept while it is away.
   lastRead: Record<string, string>
+  // When a server that is offline was first found so, '' when it has not been
+  // reached since the app started.
+  offlineSince: Record<string, string>
   updates: Record<string, UpdatesState>
   tasks: ServerTask[]
   runbooks: Runbook[]
@@ -86,6 +89,7 @@ export const useServersStore = create<State>((set, get) => ({
   loadError: null,
   status: {},
   lastRead: {},
+  offlineSince: {},
   switching: {},
   updates: {},
   tasks: [],
@@ -109,6 +113,7 @@ export const useServersStore = create<State>((set, get) => ({
         loadError: null,
         status: keep(s.status),
         lastRead: keep(s.lastRead),
+        offlineSince: keep(s.offlineSince),
         updates: keep(s.updates),
         sessions: s.sessions.filter((session) => ids.has(session.serverId)),
         selectedId: s.selectedId && ids.has(s.selectedId) ? s.selectedId : null,
@@ -138,6 +143,10 @@ export const useServersStore = create<State>((set, get) => ({
         set((s) => ({
           status: { ...s.status, [id]: status },
           lastRead: read ? { ...s.lastRead, [id]: status.checkedAt } : s.lastRead,
+          offlineSince:
+            status.state === 'offline'
+              ? { ...s.offlineSince, [id]: s.offlineSince[id] ?? (s.status[id] ? status.checkedAt : '') }
+              : without(s.offlineSince, id),
         }))
         if (status.state !== 'online') return
         const updates = get().updates[id]
@@ -213,7 +222,12 @@ export const useServersStore = create<State>((set, get) => ({
   },
 
   forgetReadings: (id) =>
-    set((s) => ({ status: without(s.status, id), lastRead: without(s.lastRead, id), updates: without(s.updates, id) })),
+    set((s) => ({
+      status: without(s.status, id),
+      lastRead: without(s.lastRead, id),
+      offlineSince: without(s.offlineSince, id),
+      updates: without(s.updates, id),
+    })),
 
   applyTask: (task) => {
     set((s) => ({

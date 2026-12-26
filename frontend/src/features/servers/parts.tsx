@@ -34,14 +34,11 @@ export function HealthLabel({ status, detailed }: { status: ServerStatus | undef
 export function ViewHeader({
   title,
   count,
-  narrow,
   children,
   below,
 }: {
   title: string
   count: string
-  // Beside open details the count takes a line of its own, as in the resource lists.
-  narrow?: boolean
   children?: ReactNode
   below?: ReactNode
 }) {
@@ -49,7 +46,7 @@ export function ViewHeader({
     <>
       <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2 text-xs text-muted-foreground">
         <h1 className="sr-only">{title}</h1>
-        <span className={narrow ? 'w-full truncate' : 'mr-auto flex min-h-7 items-center'}>{count}</span>
+        <span className="mr-auto flex min-h-7 items-center">{count}</span>
         {children}
       </div>
       {below && (
