@@ -161,6 +161,18 @@ export interface Status {
      * LastConnectedAt is the last sign-in, "" when there was none.
      */
     "lastConnectedAt": string;
+
+    /**
+     * ConnectedFrom is the address the server sees this connection come from,
+     * past any NAT, VPN or jump host. "" when the server does not tell.
+     */
+    "connectedFrom": string;
+
+    /**
+     * LANIP is this computer's own IPv4 address on its Ethernet or Wi-Fi
+     * network, "" when it has none.
+     */
+    "lanIP": string;
 }
 
 /**

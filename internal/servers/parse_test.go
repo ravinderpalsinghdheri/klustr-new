@@ -50,6 +50,23 @@ svc node-exporter.service loaded inactive dead Exporter
 	}
 }
 
+func TestClientAddress(t *testing.T) {
+	for in, want := range map[string]string{
+		"client 203.0.113.7 51234 10.0.0.5 22\n":               "203.0.113.7",
+		"client 203.0.113.7 51234 22\r\n":                      "203.0.113.7",
+		"client ::ffff:203.0.113.7 51234 ::ffff:10.0.0.5 22\n": "203.0.113.7",
+		"client 2001:db8::7 51234 2001:db8::1 22\n":            "2001:db8::7",
+		"client fe80::7%eth0 51234 fe80::1%eth0 22\n":          "fe80::7%eth0",
+		"client \n":                          "",
+		"client UNKNOWN 65535 10.0.0.5 22\n": "",
+		"host web\n":                         "",
+	} {
+		if got := parseProbe(in).ConnectedFrom; got != want {
+			t.Errorf("%q: connected from %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestParseServices(t *testing.T) {
 	got := parseServices(`unit ssh.service loaded active running OpenBSD Secure Shell server
 unit apparmor.service loaded active exited Load AppArmor profiles

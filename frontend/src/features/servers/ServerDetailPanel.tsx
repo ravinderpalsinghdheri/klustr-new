@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
+import { Copyable } from '@/features/_shared/Copyable'
 import { Chips, Field, Section } from '@/features/_shared/DetailPrimitives'
 import { UsageBar } from '@/features/_shared/UsageBar'
 import { ErrorBox } from '@/features/contexts/ErrorBox'
@@ -199,6 +200,16 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
             <span className="allow-select">
               {server.user}@{server.host}
               {server.port === 22 ? '' : `:${server.port}`}
+            </span>
+          </Field>
+          <Field label="Connected From" mono={!!status?.connectedFrom}>
+            <span title="The client address the server sees this SSH connection come from">
+              {status?.connectedFrom ? <Copyable value={status.connectedFrom} /> : 'Unknown'}
+            </span>
+          </Field>
+          <Field label="Local System LAN IP" mono={!!status?.lanIP}>
+            <span title="This computer's own address on its Ethernet or Wi-Fi network">
+              {status?.lanIP ? <Copyable value={status.lanIP} /> : 'Unknown'}
             </span>
           </Field>
           {server.group && <Field label="Group">{server.group}</Field>}

@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -148,7 +149,7 @@ func (ts *testServer) serve(nc net.Conn) {
 	}
 	cfg.AddHostKey(ts.signer)
 	ts.mu.Unlock()
-	_, chans, reqs, err := ssh.NewServerConn(nc, cfg)
+	conn, chans, reqs, err := ssh.NewServerConn(nc, cfg)
 	if err != nil {
 		return
 	}
@@ -158,11 +159,17 @@ func (ts *testServer) serve(nc net.Conn) {
 		if err != nil {
 			return
 		}
-		go ts.session(ch, creqs)
+		go ts.session(ch, creqs, sshConnection(conn))
 	}
 }
 
-func (ts *testServer) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
+// sshConnection is what sshd puts in SSH_CONNECTION.
+func sshConnection(conn ssh.ConnMetadata) string {
+	from, to := conn.RemoteAddr().(*net.TCPAddr), conn.LocalAddr().(*net.TCPAddr)
+	return fmt.Sprintf("%s %d %s %d", from.IP, from.Port, to.IP, to.Port)
+}
+
+func (ts *testServer) session(ch ssh.Channel, reqs <-chan *ssh.Request, connection string) {
 	for req := range reqs {
 		var cmd *exec.Cmd
 		switch req.Type {
@@ -182,7 +189,7 @@ func (ts *testServer) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 			continue
 		}
 		_ = req.Reply(true, nil)
-		cmd.Env = []string{"PATH=" + ts.bin + ":" + os.Getenv("PATH"), "HOME=" + ts.home}
+		cmd.Env = []string{"PATH=" + ts.bin + ":" + os.Getenv("PATH"), "HOME=" + ts.home, "SSH_CONNECTION=" + connection}
 		stdin, _ := cmd.StdinPipe()
 		cmd.Stdout, cmd.Stderr = ch, ch.Stderr()
 		go func() { _, _ = io.Copy(stdin, ch); _ = stdin.Close() }()

@@ -3,6 +3,7 @@ package servers
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -55,6 +56,12 @@ type Status struct {
 	CheckedAt     string    `json:"checkedAt"`
 	// LastConnectedAt is the last sign-in, "" when there was none.
 	LastConnectedAt string `json:"lastConnectedAt"`
+	// ConnectedFrom is the address the server sees this connection come from,
+	// past any NAT, VPN or jump host. "" when the server does not tell.
+	ConnectedFrom string `json:"connectedFrom"`
+	// LANIP is this computer's own IPv4 address on its Ethernet or Wi-Fi
+	// network, "" when it has none.
+	LANIP string `json:"lanIP"`
 }
 
 const (
@@ -90,6 +97,7 @@ awk '/^(MemTotal|MemAvailable|MemFree|Buffers|Cached):/{print "mem", $1, $2}' /p
 echo "uptime $(cut -d. -f1 /proc/uptime)"
 echo "kernel $(uname -sr)"
 echo "host $(uname -n)"
+echo "client ${SSH_CONNECTION:-$SSH_CLIENT}"
 (. /etc/os-release 2>/dev/null; echo "os ${PRETTY_NAME:-Linux}")
 d=$(df -PTkl 2>/dev/null); [ -n "$d" ] || d=$(df -PTk 2>/dev/null)
 echo "$d" | tail -n +2 | sed 's/^/disk /'
@@ -116,6 +124,7 @@ $c=(Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Av
 "uptime $([int64]((Get-Date) - $o.LastBootUpTime).TotalSeconds)"
 "kernel Windows $($o.Version)"
 "host $env:COMPUTERNAME"
+"client $env:SSH_CONNECTION"
 "os $($o.Caption)"
 Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | Where-Object Size | ForEach-Object { "diskb $($_.DeviceID) $($_.Size) $($_.FreeSpace)" }
 Get-CimInstance Win32_Service -Filter "StartMode='Auto' AND State='Stopped' AND ExitCode<>0 AND ExitCode<>1077" | ForEach-Object { "failed $($_.Name)" }
@@ -137,6 +146,9 @@ func blankStatus(state string) Status {
 func (m *Manager) Check(ctx context.Context, id string, retry bool) (Status, error) {
 	status, err := m.check(ctx, id, retry)
 	status.LastConnectedAt = m.lastConnected(id)
+	if s, err := m.server(id); err == nil {
+		status.LANIP = m.lanIP(s)
+	}
 	return status, err
 }
 
@@ -260,6 +272,8 @@ func parseProbe(out string) Status {
 			st.Kernel = rest
 		case "host":
 			st.Hostname = rest
+		case "client":
+			st.ConnectedFrom = clientAddress(rest)
 		case "os":
 			st.OS = rest
 		case "disk":
@@ -310,6 +324,18 @@ func parseProbe(out string) Status {
 	}
 	slices.SortStableFunc(st.Disks, func(a, b Disk) int { return b.Percent - a.Percent })
 	return st
+}
+
+// clientAddress reads the source address from SSH_CONNECTION, "client-ip
+// client-port server-ip server-port", or from SSH_CLIENT, which starts the same.
+func clientAddress(connection string) string {
+	first, _, _ := strings.Cut(connection, " ")
+	addr, err := netip.ParseAddr(first)
+	if err != nil {
+		return ""
+	}
+	// A server listening on IPv6 reports IPv4 clients as ::ffff:a.b.c.d.
+	return addr.Unmap().String()
 }
 
 // parseUnit reads one line of systemctl list-units --plain.

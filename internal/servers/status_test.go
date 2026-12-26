@@ -378,3 +378,18 @@ func TestLastConnected(t *testing.T) {
 		t.Errorf("a removed server keeps %q", got)
 	}
 }
+
+func TestConnectedFrom(t *testing.T) {
+	ts := newTestServer(t)
+	m, id := connected(t, ts)
+	// The other end of the connection, as the server sees it.
+	if got := wantState(t, m, id, StateOnline).ConnectedFrom; got != "127.0.0.1" {
+		t.Errorf("connected from %q", got)
+	}
+	if err := m.Disconnect(id); err != nil {
+		t.Fatal(err)
+	}
+	if got := wantState(t, m, id, StateDisconnected).ConnectedFrom; got != "" {
+		t.Errorf("still from %q after disconnecting", got)
+	}
+}

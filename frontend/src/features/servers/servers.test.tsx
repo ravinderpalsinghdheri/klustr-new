@@ -564,3 +564,16 @@ it('folds the navigation group and lays the details out like the cluster side', 
   await click(button('Clear filter'))
   expect(container.textContent).toContain('2 servers across all groups')
 })
+
+it('shows below the address both ends of the connection on the client side', async () => {
+  useServersStore.setState({
+    servers: [server('web')], loaded: true, selectedId: 'web', status: { web: reading({ connectedFrom: '203.0.113.7', lanIP: '192.168.1.100' }) },
+  })
+  await render(<AllServersView />)
+  const connection = () => [...container.querySelectorAll('aside section')].at(-1)!.textContent
+  expect(connection()).toContain('me@10.0.0.3Connected From203.0.113.7Local System LAN IP192.168.1.100')
+  await act(async () => useServersStore.setState({ status: { web: reading({ connectedFrom: '198.51.100.4', lanIP: '10.0.0.5' }) } }))
+  expect(connection()).toContain('Connected From198.51.100.4Local System LAN IP10.0.0.5')
+  await act(async () => useServersStore.setState({ status: { web: reading({ state: 'disconnected', connectedFrom: '', lanIP: '' }) } }))
+  expect(connection()).toContain('Connected FromUnknownLocal System LAN IPUnknown')
+})
