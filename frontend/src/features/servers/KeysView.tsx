@@ -5,9 +5,9 @@ import { Button } from '@/components/ui/button'
 import { api, type ServersLocalKey } from '@/lib/api'
 import { ClipboardSetText } from '@/lib/runtime'
 import { useUIStore } from '@/store/ui'
-import { selectGroup, useServersStore, type Server } from '@/store/servers'
+import { useServersStore, type Server } from '@/store/servers'
 import { AddKeyDialog } from './AddKeyDialog'
-import { inGroup, isReachable, listCount } from './health'
+import { isReachable, listCount } from './health'
 import { InstallKeyDialog } from './InstallKeyDialog'
 import { KeyDetailsDialog, KeyStatus, RenameKeyDialog } from './KeyDialogs'
 import { ConfirmDialog, SectionHeading, ViewHeader } from './parts'
@@ -18,7 +18,6 @@ import { AUTH_LABELS } from './signIn'
 export function KeysView() {
   const servers = useServersStore((s) => s.servers)
   const status = useServersStore((s) => s.status)
-  const group = useServersStore(selectGroup)
   const readOnly = useUIStore((s) => s.globalReadOnly)
   const [keys, setKeys] = useState<ServersLocalKey[] | null>(null)
   const [installing, setInstalling] = useState<ServersLocalKey | null>(null)
@@ -53,7 +52,6 @@ export function KeysView() {
       .then(() => useServersStore.getState().check(server.id, true))
       .catch((e) => toast.error('The host key was not removed', { description: String(e) }))
 
-  const reached = servers.filter((s) => inGroup(s, group))
   const access: Column<Server>[] = [
     { id: 'name', header: 'Server', sort: (s) => s.name, cell: (s) => <span className="font-medium">{s.name}</span> },
     { id: 'user', header: 'User', sort: (s) => s.user, cell: (s) => <span className="font-mono text-xs">{s.user}</span> },
@@ -97,7 +95,7 @@ export function KeysView() {
     <div className="flex min-w-0 flex-1 flex-col">
       <ViewHeader
         title="Keys and access"
-        count={`${listCount(keys?.length ?? 0, keys?.length ?? 0, 'key')}, ${listCount(reached.length, reached.length, 'server', group?.name ?? null)}`}
+        count={`${listCount(keys?.length ?? 0, keys?.length ?? 0, 'key')}, ${listCount(servers.length, servers.length, 'server', true)}`}
       >
         <Button size="sm" onClick={() => setAdding(true)}>
           <Plus />
@@ -162,7 +160,7 @@ export function KeysView() {
       <ServersTable
         label="Access to servers"
         columns={access}
-        rows={reached}
+        rows={servers}
         rowKey={(s) => s.id}
         empty="No servers yet."
       />

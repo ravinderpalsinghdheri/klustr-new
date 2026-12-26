@@ -135,9 +135,7 @@ function GroupMembers({ row, actions, onBack }: { row: GroupRow; actions: ReactN
   const status = useServersStore((s) => s.status)
 
   const show = (server: Server) => {
-    const { setView, setGroup, select } = useServersStore.getState()
-    // Another group's filter would hide it there.
-    setGroup(null)
+    const { setView, select } = useServersStore.getState()
     select(server.id)
     setView('all')
   }

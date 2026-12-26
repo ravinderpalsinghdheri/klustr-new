@@ -60,8 +60,6 @@ type State = {
   tasks: ServerTask[]
   runbooks: Runbook[]
   view: ServersView
-  // The ID of the group the views are narrowed to; null means every server.
-  group: string | null
   selectedId: string | null
   sessions: SSHSession[]
   activeSessionId: string | null
@@ -86,7 +84,6 @@ type State = {
   applyTask: (task: ServerTask) => void
   setTasks: (tasks: ServerTask[]) => void
   setView: (view: ServersView) => void
-  setGroup: (group: string | null) => void
   select: (id: string | null) => void
   openSession: (serverId: string) => void
   closeSession: (id: string) => void
@@ -118,7 +115,6 @@ export const useServersStore = create<State>((set, get) => ({
   tasks: [],
   runbooks: [],
   view: 'all',
-  group: null,
   selectedId: null,
   sessions: [],
   activeSessionId: null,
@@ -142,17 +138,13 @@ export const useServersStore = create<State>((set, get) => ({
         updates: keep(s.updates),
         sessions: s.sessions.filter((session) => ids.has(session.serverId)),
         selectedId: s.selectedId && ids.has(s.selectedId) ? s.selectedId : null,
-        group: s.group !== null && groups.some((g) => g.id === s.group) ? s.group : null,
       }))
     } catch (e) {
       set({ loaded: true, loadError: String(e) })
     }
   },
 
-  loadGroups: async () => {
-    const groups = await api.listServerGroups()
-    set((s) => ({ groups, group: groups.some((g) => g.id === s.group) ? s.group : null }))
-  },
+  loadGroups: async () => set({ groups: await api.listServerGroups() }),
 
   loadRunbooks: async () => set({ runbooks: await api.listRunbooks() }),
 
@@ -283,7 +275,6 @@ export const useServersStore = create<State>((set, get) => ({
     set((s) => ({ tasks: tasks.map((t) => s.tasks.find((known) => known.id === t.id && known.state !== 'running') ?? t) })),
 
   setView: (view) => set({ view }),
-  setGroup: (group) => set({ group }),
   select: (selectedId) => set({ selectedId }),
 
   openSession: (serverId) => {
@@ -313,8 +304,6 @@ export const useServersStore = create<State>((set, get) => ({
     ),
   setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
 }))
-
-export const selectGroup = (s: State) => s.groups.find((g) => g.id === s.group) ?? null
 
 export const selectOpenSessions = (s: State) => s.sessions.filter((session) => !session.closed).length
 

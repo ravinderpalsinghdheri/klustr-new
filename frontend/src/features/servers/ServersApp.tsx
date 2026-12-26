@@ -19,7 +19,6 @@ import { announceTransfer } from './files/transferText'
 import { FilesView } from './files/FilesView'
 import { GroupsView } from './GroupsView'
 import { KeysView } from './KeysView'
-import { OptionSelect } from './OptionSelect'
 import { RunbooksView } from './RunbooksView'
 import { ServersSidebar } from './ServersSidebar'
 import { ServicesView } from './ServicesView'
@@ -71,7 +70,6 @@ export function ServersApp() {
           <div className="flex items-center gap-2">
             <span className="text-sm font-semibold tracking-tight">Infrastructure</span>
             <WorkspaceSwitch />
-            <GroupFilter />
           </div>
           <div className="flex items-center gap-1">
             <SessionsButton />
@@ -104,23 +102,6 @@ export function ServersApp() {
         <Toaster position="bottom-right" />
       </div>
     </TooltipProvider>
-  )
-}
-
-function GroupFilter() {
-  const groups = useServersStore((s) => s.groups)
-  const group = useServersStore((s) => s.group)
-  const setGroup = useServersStore((s) => s.setGroup)
-  return (
-    <OptionSelect
-      label="Server group"
-      size="sm"
-      className="max-w-56"
-      // "g:" keeps a group from ever matching the entry for all of them.
-      options={[{ id: 'all', label: 'All server groups' }, ...groups.map((g) => ({ id: `g:${g.id}`, label: g.name }))]}
-      value={group === null ? 'all' : `g:${group}`}
-      onChange={(v) => setGroup(v === 'all' ? null : v.slice(2))}
-    />
   )
 }
 

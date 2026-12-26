@@ -6,10 +6,10 @@ import { detailLayout } from '@/features/_shared/detailLayout'
 import { DetailResizeHandle } from '@/features/_shared/DetailResizeHandle'
 import { useElementWidth } from '@/features/_shared/useElementWidth'
 import { isEditableTarget, isOverlayOpen } from '@/lib/dom'
-import { selectGroup, useServersStore } from '@/store/servers'
+import { useServersStore } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
 import { groupNames } from './groups'
-import { HEALTH_TEXT, inGroup, matchesFilter, matchesQuery, type StatusFilter } from './health'
+import { HEALTH_TEXT, matchesFilter, matchesQuery, type StatusFilter } from './health'
 import { FilterInput } from './parts'
 import { ServerDetailPanel } from './ServerDetailPanel'
 import { ServerOverview } from './ServerOverview'
@@ -26,7 +26,6 @@ export function AllServersView() {
   const servers = useServersStore((s) => s.servers)
   const status = useServersStore((s) => s.status)
   const updates = useServersStore((s) => s.updates)
-  const group = useServersStore(selectGroup)
   const groups = useServersStore((s) => s.groups)
   const selectedId = useServersStore((s) => s.selectedId)
   const loaded = useServersStore((s) => s.loaded)
@@ -38,10 +37,8 @@ export function AllServersView() {
 
   const rows = useMemo<Row[]>(
     () =>
-      servers
-        .filter((s) => inGroup(s, group))
-        .map((server) => ({ server, status: status[server.id], updates: updates[server.id], group: groupNames(groups, server.id) })),
-    [servers, groups, status, updates, group],
+      servers.map((server) => ({ server, status: status[server.id], updates: updates[server.id], group: groupNames(groups, server.id) })),
+    [servers, groups, status, updates],
   )
   const count = (f: StatusFilter) => rows.filter((r) => matchesFilter(f, r.status)).length
   const visible = rows.filter((r) => matchesFilter(filter, r.status) && matchesQuery(r.server, query, r.group))

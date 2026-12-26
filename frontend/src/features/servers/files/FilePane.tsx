@@ -11,7 +11,7 @@ import {
 import { formatTimestamp } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { otherSide, useServerFiles, type FileEntry, type Side, type SortKey } from '@/store/serverFiles'
-import { selectGroup, serverById, useServersStore, type Server } from '@/store/servers'
+import { serverById, useServersStore, type Server } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
 import { ConnectionButton } from '../ConnectionButton'
 import { connectionHealth, formatBytes, isReachable } from '../health'
@@ -35,7 +35,6 @@ export function FilePane({ side, onCommand, onDropFrom }: Props) {
   const pane = useServerFiles((s) => s.panes[side])
   const { setServer, refresh } = useServerFiles.getState()
   const servers = useServersStore((s) => s.servers)
-  const group = useServersStore(selectGroup)
   const server = serverById(servers, pane.serverId ?? '')
   const status = useServersStore((s) => (pane.serverId ? s.status[pane.serverId] : undefined))
   const online = isReachable(status)
@@ -47,7 +46,6 @@ export function FilePane({ side, onCommand, onDropFrom }: Props) {
     if (serverId && online) void refresh(side)
   }, [serverId, online, side, refresh])
 
-  const options = servers.filter((s) => group === null || group.serverIds.includes(s.id) || s.id === pane.serverId)
   return (
     <section aria-label={`${side === 'left' ? 'Left' : 'Right'} panel`} className="@container flex h-full min-w-0 flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2">
@@ -57,7 +55,7 @@ export function FilePane({ side, onCommand, onDropFrom }: Props) {
           size="sm"
           className="max-w-44 font-semibold"
           placeholder="Choose a server"
-          options={options.map((s) => ({ id: s.id, label: s.name }))}
+          options={servers.map((s) => ({ id: s.id, label: s.name }))}
           value={server?.id ?? ''}
           onChange={(id) => setServer(side, id)}
         />

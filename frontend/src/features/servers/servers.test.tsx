@@ -14,7 +14,7 @@ import { GroupsView } from './GroupsView'
 import { KeysView } from './KeysView'
 import { PowerDialog } from './PowerDialog'
 import { ServerDialog } from './ServerDialog'
-import { ServersStatusBar } from './ServersApp'
+import { ServersApp, ServersStatusBar } from './ServersApp'
 import { ServersSidebar } from './ServersSidebar'
 import { SessionDrawer } from './SessionDrawer'
 import { WorkspaceSwitch } from './WorkspaceSwitch'
@@ -723,7 +723,6 @@ it('manages groups without touching the servers in them', async () => {
   expect(cells().map((c) => c[0]).join()).not.toContain('db')
   await click(button('Back to all groups'))
 
-  useServersStore.setState({ group: 'id-Production' })
   await click(button('Delete Production'))
   expect(document.querySelector('[role=alertdialog]')!.textContent).toContain(
     'Are you sure you want to delete this group? All servers assigned to this group will remain in your Server List. Only the group and its assignments will be removed.',
@@ -733,10 +732,20 @@ it('manages groups without touching the servers in them', async () => {
   await click(button('Delete group'))
   expect(mocked.removeServerGroup).toHaveBeenCalledWith('id-Production')
   expect(cells()).toHaveLength(1)
-  expect(useServersStore.getState().group).toBeNull()
   expect(useServersStore.getState().servers).toBe(servers)
   expect(mocked.removeServer).not.toHaveBeenCalled()
   expect(mocked.updateServer).not.toHaveBeenCalled()
+})
+
+it('has no group filter in the header, only the Server Groups page', async () => {
+  const groups = [group('Live', 'web')]
+  mocked.listServerGroups.mockResolvedValue(groups)
+  useUIStore.setState({ sidebarMode: 'full' } as never)
+  useServersStore.setState({ servers: [server('web'), server('db')], groups, loaded: true, view: 'all' })
+  await render(<ServersApp />)
+  expect(container.querySelector('header')!.textContent).not.toMatch(/group/i)
+  expect(container.querySelector('header [aria-haspopup=menu][aria-label*="group"]')).toBeNull()
+  expect(container.querySelector('aside')!.textContent).toContain('Server Groups')
 })
 
 it('lists every server whatever its group, and leaves groups out of the details', async () => {

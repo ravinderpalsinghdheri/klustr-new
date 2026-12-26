@@ -4,8 +4,8 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import { useUIStore } from '@/store/ui'
-import { selectGroup, INSTALL_TITLE, useServersStore, type Server } from '@/store/servers'
-import { HEALTH_TEXT, inGroup, isReachable, listCount, updateCount } from './health'
+import { INSTALL_TITLE, useServersStore, type Server } from '@/store/servers'
+import { HEALTH_TEXT, isReachable, listCount, updateCount } from './health'
 import { ConfirmDialog, ViewHeader } from './parts'
 import { TaskList } from './TaskList'
 
@@ -13,14 +13,12 @@ export function UpdatesView() {
   const servers = useServersStore((s) => s.servers)
   const status = useServersStore((s) => s.status)
   const updates = useServersStore((s) => s.updates)
-  const group = useServersStore(selectGroup)
   const tasks = useServersStore((s) => s.tasks)
   const readOnly = useUIStore((s) => s.globalReadOnly)
   const { checkUpdates, applyTask } = useServersStore.getState()
   const [confirm, setConfirm] = useState<Server[] | null>(null)
 
-  const scoped = servers.filter((s) => inGroup(s, group))
-  const reachable = scoped.filter((s) => isReachable(status[s.id]))
+  const reachable = servers.filter((s) => isReachable(status[s.id]))
   const installs = tasks.filter((t) => t.title === INSTALL_TITLE)
   const installing = (id: string) => installs.some((t) => t.serverId === id && t.state === 'running')
   const installable = reachable.filter(
@@ -40,7 +38,7 @@ export function UpdatesView() {
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      <ViewHeader title="Updates" count={listCount(scoped.length, scoped.length, 'server', group?.name ?? null)}>
+      <ViewHeader title="Updates" count={listCount(servers.length, servers.length, 'server', true)}>
         <Button
           size="sm"
           variant="ghost"
@@ -56,8 +54,8 @@ export function UpdatesView() {
         </Button>
       </ViewHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {scoped.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No servers yet.</p>}
-        {scoped.map((s) => (
+        {servers.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No servers yet.</p>}
+        {servers.map((s) => (
           <ServerUpdatesRow
             key={s.id}
             server={s}

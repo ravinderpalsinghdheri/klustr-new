@@ -5,8 +5,8 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { api, type ServersService } from '@/lib/api'
 import { useUIStore } from '@/store/ui'
-import { selectGroup, serverById, useServersStore, type Server } from '@/store/servers'
-import { inGroup, isReachable, listCount } from './health'
+import { serverById, useServersStore, type Server } from '@/store/servers'
+import { isReachable, listCount } from './health'
 import { LogsDialog } from './LogsDialog'
 import { OptionSelect } from './OptionSelect'
 import { ConfirmDialog, FilterInput, ViewHeader } from './parts'
@@ -25,7 +25,6 @@ type Action = keyof typeof VERB
 export function ServicesView({ visible }: { visible: boolean }) {
   const servers = useServersStore((s) => s.servers)
   const status = useServersStore((s) => s.status)
-  const group = useServersStore(selectGroup)
   const selectedId = useServersStore((s) => s.selectedId)
   const readOnly = useUIStore((s) => s.globalReadOnly)
   const [target, setTarget] = useState(selectedId ?? '')
@@ -38,7 +37,7 @@ export function ServicesView({ visible }: { visible: boolean }) {
   const [logs, setLogs] = useState<Row | null>(null)
 
   const chosen = serverById(servers, target)
-  const scoped = servers.filter((s) => inGroup(s, group) && (target === '' || s.id === target))
+  const scoped = servers.filter((s) => target === '' || s.id === target)
   const reachableKey = scoped
     .filter((s) => isReachable(status[s.id]))
     .map((s) => s.id)
@@ -80,9 +79,9 @@ export function ServicesView({ visible }: { visible: boolean }) {
   const all = useMemo<Row[]>(
     () =>
       servers
-        .filter((s) => inGroup(s, group) && (target === '' || s.id === target))
+        .filter((s) => target === '' || s.id === target)
         .flatMap((server) => (loaded[server.id]?.list ?? []).map((service) => ({ server, service }))),
-    [servers, group, target, loaded],
+    [servers, target, loaded],
   )
   const count = (f: StateFilter) => (f === 'all' ? all.length : all.filter((r) => r.service.state === f).length)
   const q = query.trim().toLowerCase()
@@ -147,7 +146,7 @@ export function ServicesView({ visible }: { visible: boolean }) {
     <div className="flex min-w-0 flex-1 flex-col">
       <ViewHeader
         title="Services"
-        count={loading > 0 && all.length === 0 ? 'Loading services…' : listCount(rows.length, all.length, 'service', chosen ? undefined : (group?.name ?? null)) + (chosen ? ` on ${chosen.name}` : '')}
+        count={loading > 0 && all.length === 0 ? 'Loading services…' : listCount(rows.length, all.length, 'service', !chosen) + (chosen ? ` on ${chosen.name}` : '')}
         below={
           <FilterChips<StateFilter>
             label="Filter by state"
@@ -169,7 +168,7 @@ export function ServicesView({ visible }: { visible: boolean }) {
           className="max-w-56 text-xs text-foreground"
           options={[
             { id: '', label: 'All servers' },
-            ...servers.filter((s) => inGroup(s, group)).map((s) => ({ id: s.id, label: s.name })),
+            ...servers.map((s) => ({ id: s.id, label: s.name })),
           ]}
           value={chosen ? target : ''}
           onChange={setTarget}

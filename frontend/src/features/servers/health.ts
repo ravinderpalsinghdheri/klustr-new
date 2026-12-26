@@ -1,4 +1,4 @@
-import type { Server, ServerGroup, ServerStatus, ServerUpdates, UpdatesState } from '@/store/servers'
+import type { Server, ServerStatus, ServerUpdates, UpdatesState } from '@/store/servers'
 
 export const DISK_WARN = 85
 export const MEMORY_WARN = 90
@@ -96,10 +96,6 @@ export function matchesQuery(server: Server, query: string, groups = ''): boolea
   )
 }
 
-export function inGroup(server: Server, group: ServerGroup | null): boolean {
-  return group === null || group.serverIds.includes(server.id)
-}
-
 export function formatUptime(seconds: number): string {
   if (seconds <= 0) return '—'
   const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`
@@ -127,11 +123,10 @@ export function formatBytes(bytes: number): string {
   return `${i > 0 && value < 10 ? value.toFixed(1) : Math.round(value)} ${units[i]}`
 }
 
-// What a list shows, worded like the resource lists: "2 of 5 servers in Production".
-export function listCount(shown: number, total: number, unit: string, group?: string | null): string {
+// What a list shows, worded like the resource lists: "2 of 5 services across all groups".
+export function listCount(shown: number, total: number, unit: string, allGroups = false): string {
   const units = `${total} ${unit}${total === 1 ? '' : 's'}`
-  const scope = group === undefined ? '' : group === null ? ' across all groups' : ` in ${group}`
-  return (shown === total ? units : `${shown} of ${units}`) + scope
+  return (shown === total ? units : `${shown} of ${units}`) + (allGroups ? ' across all groups' : '')
 }
 
 export function serverForNode(servers: Server[], node: string, ip: string): Server | undefined {
