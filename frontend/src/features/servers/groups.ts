@@ -3,10 +3,6 @@ import { serverHealth, type HealthKind } from './health'
 
 export const UNGROUPED = 'Ungrouped'
 
-export const EXAMPLE_GROUPS = [
-  'Production', 'Development', 'Staging', 'Database Servers', 'Web Servers', 'Kubernetes Nodes', 'CI/CD', 'Backup Servers',
-]
-
 export const groupsOf = (groups: ServerGroup[], serverId: string) => groups.filter((g) => g.serverIds.includes(serverId))
 
 // The names of a server's groups, '' when it is in none.

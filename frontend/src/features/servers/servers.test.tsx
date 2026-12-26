@@ -689,7 +689,17 @@ it('manages groups without touching the servers in them', async () => {
   expect(container.textContent).toContain('1 group, 1 ungrouped server')
 
   await click(button('Create Group'))
-  await type(document.querySelector<HTMLInputElement>('[role=combobox]')!, 'Builds')
+  const nameField = () => document.querySelector<HTMLInputElement>('[role=dialog] input[placeholder=Production]')!
+  expect(document.querySelector('[role=dialog] [role=combobox], [role=listbox]')).toBeNull()
+  expect(button('Create group').disabled).toBe(true)
+  await type(nameField(), '   ')
+  expect(button('Create group').disabled).toBe(true)
+  await type(nameField(), 'production')
+  mocked.saveServerGroup.mockRejectedValueOnce(new Error('a group named "Production" already exists'))
+  await click(button('Create group'))
+  await act(() => new Promise((resolve) => setTimeout(resolve)))
+  expect(document.querySelector('[role=dialog]')!.textContent).toContain('a group named "Production" already exists')
+  await type(nameField(), 'Builds')
   const boxes = () => [...document.querySelectorAll<HTMLInputElement>('[role=dialog] input[type=checkbox]')]
   await click(boxes()[3])
   mocked.saveServerGroup.mockResolvedValue(group('Builds', 'ci'))

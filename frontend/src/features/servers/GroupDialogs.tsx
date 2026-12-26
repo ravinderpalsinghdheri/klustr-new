@@ -14,9 +14,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { ErrorBox } from '@/features/contexts/ErrorBox'
 import { api } from '@/lib/api'
 import { useServersStore, type ServerGroup } from '@/store/servers'
-import { EXAMPLE_GROUPS } from './groups'
 import { LabeledField, ServerPicker } from './parts'
-import { SuggestInput } from './SuggestInput'
 
 // Creates a group, with its first servers, or renames and describes one. It is
 // no form: it also opens on top of one, which would be sent along with it.
@@ -32,7 +30,6 @@ export function GroupDialog({
   onClose: () => void
 }) {
   const servers = useServersStore((s) => s.servers)
-  const groups = useServersStore((s) => s.groups)
   const [name, setName] = useState(group?.name ?? '')
   const [description, setDescription] = useState(group?.description ?? '')
   const [picked, setPicked] = useState<string[]>([])
@@ -52,11 +49,10 @@ export function GroupDialog({
           <DialogDescription>A group only sorts servers. It never changes them or their connections.</DialogDescription>
         </DialogHeader>
         <LabeledField label="Group name">
-          <SuggestInput
-            label="Group name"
-            options={EXAMPLE_GROUPS.filter((e) => !groups.some((g) => g.name.toLowerCase() === e.toLowerCase()))}
+          <Input
+            autoComplete="off"
             value={name}
-            onChange={setName}
+            onChange={(e) => setName(e.target.value)}
             placeholder="Production"
             disabled={save.isPending}
           />
