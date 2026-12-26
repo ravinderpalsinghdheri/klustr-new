@@ -93,6 +93,8 @@ type State = {
   openSession: (serverId: string) => void
   closeSession: (id: string) => void
   closeAllSessions: () => void
+  // Puts a tab at a place in the row. Its shell does not notice.
+  moveSession: (id: string, to: number) => void
   setActiveSession: (id: string) => void
   setSessionState: (id: string, state: SessionState) => void
   setDrawerOpen: (open: boolean) => void
@@ -310,6 +312,14 @@ export const useServersStore = create<State>((set, get) => ({
       }
     }),
   closeAllSessions: () => set({ sessions: [], activeSessionId: null, drawerOpen: false }),
+  moveSession: (id, to) =>
+    set((s) => {
+      const moved = s.sessions.find((session) => session.id === id)
+      if (!moved) return s
+      const sessions = s.sessions.filter((session) => session.id !== id)
+      sessions.splice(to, 0, moved)
+      return { sessions }
+    }),
   setActiveSession: (activeSessionId) => set({ activeSessionId, drawerOpen: true }),
   setSessionState: (id, state) =>
     set((s) =>

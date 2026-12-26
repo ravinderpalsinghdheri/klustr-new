@@ -7,6 +7,7 @@ import { ClipboardSetText } from '@/lib/runtime'
 import { model } from '@/test/model'
 import { selectOpenSessions, useServersStore, type Server, type ServerStatus } from '@/store/servers'
 import { SessionDrawer } from './SessionDrawer'
+import { planMove } from './useTabReorder'
 import { highlightShell, spansOf } from './shellHighlight'
 // Loaded up front: the panel's own lazy import is slow on a busy machine.
 import './SshTerminal'
@@ -94,14 +95,13 @@ it('gives each tab its own shell and shows how the connection really is', async 
   expect(mocked.openServerTerminal.mock.calls.map((c) => c[0])).toEqual(['web', 'db'])
   expect(mocked.attachServerTerminal.mock.calls).toEqual([['ssh-1'], ['ssh-2']])
   expect(dots()).toEqual(['Connected', 'Connected'])
-  expect(bar()).toBe('ConnectedUserdeployHostdb.internalPort2222AuthSSH AgentDisconnect')
+  expect(bar()).toBe('ConnectedUserdeployHostdb.internalPort2222AuthSSH Agent')
+  expect(container.querySelector('[aria-label="SSH connection"] button')).toBeNull()
 
-  await press('Disconnect')
-  expect(mocked.stopServerTerminal.mock.calls).toEqual([['ssh-2']])
-  // Not before the connection says so itself.
-  expect(dots()).toEqual(['Connected', 'Connected'])
   await emit('term:close:ssh-2', '')
   expect(dots()).toEqual(['Connected', 'Disconnected'])
+  expect(bar()).toBe('DisconnectedUserdeployHostdb.internalPort2222AuthSSH Agent')
+  expect(container.querySelector('[aria-label="SSH connection"] button')).toBeNull()
 
   await press('Reconnect')
   expect(mocked.openServerTerminal).toHaveBeenCalledTimes(3)
@@ -125,22 +125,22 @@ it('reconnects on a new shell and keeps the output of the old one', async () => 
   expect(vi.mocked(ClipboardSetText).mock.lastCall![0]).not.toContain('output')
 })
 
-it('reports a connection that fails, and stops one that was cancelled', async () => {
+it('reports a connection that fails, and stops one whose tab was closed meanwhile', async () => {
   mocked.openServerTerminal.mockRejectedValueOnce(new Error('no connection to 10.0.0.5:2222: i/o timeout'))
   await open('web')
   expect(dots()).toEqual(['Disconnected'])
   await press('Copy output')
   expect(vi.mocked(ClipboardSetText).mock.lastCall![0]).toContain('# not connected: no connection to 10.0.0.5:2222')
 
-  let answer = (_: string) => {}
-  mocked.openServerTerminal.mockReturnValueOnce(new Promise<string>((done) => (answer = done)))
+  let arrive = (_: string) => {}
+  mocked.openServerTerminal.mockReturnValueOnce(new Promise<string>((done) => (arrive = done)))
   await press('Reconnect')
   expect(dots()).toEqual(['Connecting…'])
-  await press('Disconnect')
-  expect(dots()).toEqual(['Disconnected'])
-  await act(async () => answer('ssh-late'))
+  await press('Close session')
+  await answer('Close session')
+  await act(async () => arrive('ssh-late'))
   expect(mocked.stopServerTerminal).toHaveBeenLastCalledWith('ssh-late')
-  expect(dots()).toEqual(['Disconnected'])
+  expect(store().sessions).toEqual([])
 })
 
 it('fills the window above the status bar and goes back', async () => {
@@ -265,4 +265,76 @@ it('colours only what the server left plain, and once', async () => {
   ])
   term.dispose()
   host.remove()
+})
+
+const boxes = [
+  { id: 'a', left: 0, width: 100 },
+  { id: 'b', left: 104, width: 60 },
+  { id: 'c', left: 168, width: 80 },
+]
+
+it('makes way for a dragged tab in both directions', () => {
+  expect(planMove(boxes, 0, 20)).toEqual({ to: 0, offset: 20, slot: { left: 0, width: 100 }, shifts: {} })
+  expect(planMove(boxes, 0, 40)).toMatchObject({ to: 1, slot: { left: 64 }, shifts: { b: -104 } })
+  // Not past the ends of the row.
+  expect(planMove(boxes, 0, 999)).toMatchObject({ to: 2, offset: 148, slot: { left: 148 }, shifts: { b: -104, c: -104 } })
+  expect(planMove(boxes, 2, -999)).toMatchObject({ to: 0, offset: -168, slot: { left: 0 }, shifts: { a: 84, b: 84 } })
+})
+
+it('reorders tabs by dragging and leaves their shells alone', async () => {
+  await open('web')
+  await open('db')
+  await open('web')
+  await emit('term:out:ssh-1', 'still here\r\n')
+  await act(async () => store().setActiveSession(store().sessions[0].id))
+  const tab = (name: string) => [...container.querySelectorAll<HTMLElement>('[data-tab]')].find((t) => t.textContent === name)!
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100)
+  vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) {
+    return [...container.querySelectorAll('[data-tab]')].indexOf(this) * 104
+  })
+  const send = (target: EventTarget, type: string, clientX: number, buttons = 1) =>
+    act(async () => void target.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX, buttons })))
+  const terminals = [...container.querySelectorAll('.xterm')]
+
+  // A small shake is still a click.
+  await send(tab('db'), 'pointerdown', 150)
+  await send(window, 'pointermove', 152)
+  expect(container.querySelector('[data-drop-slot]')).toBeNull()
+  await send(window, 'pointerup', 152, 0)
+
+  await send(tab('web (2)'), 'pointerdown', 250)
+  await send(window, 'pointermove', 20)
+  expect(container.querySelector<HTMLElement>('[data-drop-slot]')!.style.left).toBe('0px')
+  expect(tab('web').style.transform).toBe('translateX(104px)')
+  expect(tabs()).toEqual(['web', 'db', 'web (2)'])
+  await send(window, 'pointerup', 20, 0)
+  await act(async () => tab('web (2)').querySelector('button')!.click())
+  expect(tabs()).toEqual(['web (2)', 'web', 'db'])
+  expect(container.querySelector('[data-drop-slot]')).toBeNull()
+  // Dropping a tab does not select it.
+  expect(container.querySelector('[aria-current=true]')!.textContent).toBe('web')
+
+  await settle()
+  await send(tab('web (2)'), 'pointerdown', 50)
+  await send(window, 'pointermove', 500)
+  await act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+  await send(window, 'pointerup', 500, 0)
+  expect(tabs()).toEqual(['web (2)', 'web', 'db'])
+  await settle()
+
+  // The close button does not start a drag, and closes its own tab.
+  await send(tab('web').querySelector('[data-no-drag]')!, 'pointerdown', 150)
+  await send(window, 'pointermove', 500)
+  await send(window, 'pointerup', 500, 0)
+  expect(tabs()).toEqual(['web (2)', 'web', 'db'])
+
+  await press('Hide panel (sessions keep running)')
+  await act(async () => store().setDrawerOpen(true))
+  expect(tabs()).toEqual(['web (2)', 'web', 'db'])
+  expect([...container.querySelectorAll('.xterm')]).toEqual(terminals)
+  expect(mocked.openServerTerminal).toHaveBeenCalledTimes(3)
+  expect(mocked.stopServerTerminal).not.toHaveBeenCalled()
+  await press('Copy output')
+  expect(vi.mocked(ClipboardSetText).mock.lastCall![0]).toContain('still here')
+  vi.restoreAllMocks()
 })

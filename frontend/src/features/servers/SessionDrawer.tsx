@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useRef, useState } from 'react'
 import { Copy, Eraser, Maximize2, Minimize2, Minus, RefreshCw, X, type LucideIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -9,7 +9,7 @@ import { useUIStore } from '@/store/ui'
 import { NewSessionMenu } from './NewSessionMenu'
 import { ConfirmDialog } from './parts'
 import { SessionStatusBar } from './SessionStatusBar'
-import { SESSION_DOT, SESSION_LABEL } from './sessionState'
+import { SessionTabs } from './SessionTabs'
 import type { SshTerminalHandle } from './SshTerminal'
 
 const SshTerminal = lazy(() => import('./SshTerminal').then((m) => ({ default: m.SshTerminal })))
@@ -41,6 +41,13 @@ export function SessionDrawer() {
   const active = sessions.find((s) => s.id === activeId)
   const server = active && serverById(servers, active.serverId)
   const terminal = () => (activeId ? terminals.current.get(activeId) : undefined)
+  const focusTerminal = useCallback(() => {
+    const id = useServersStore.getState().activeSessionId
+    if (id) terminals.current.get(id)?.focus()
+  }, [])
+  // In the order they were opened, whatever the order of the tabs: moving a
+  // terminal in the page would reset its scrolling.
+  const mounted = [...sessions].sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
   const fullscreen = wantsFullscreen && sessions.length > 0
   // The application's status bar, 6 high, stays in sight.
   const panelHeight = fullscreen ? 'calc(100vh - 1.5rem)' : height
@@ -86,46 +93,17 @@ export function SessionDrawer() {
             />
           )}
           <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-1">
-            <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-              {sessions.map((session) => {
-                const name = label(session)
-                return (
-                  <div
-                    key={session.id}
-                    className={cn(
-                      'flex h-7 shrink-0 items-center gap-1.5 rounded border px-2 text-xs transition',
-                      session.id === activeId
-                        ? 'border-border bg-background text-foreground shadow-sm'
-                        : 'border-transparent text-muted-foreground hover:bg-muted/50',
-                    )}
-                  >
-                    <button
-                      type="button"
-                      aria-current={session.id === activeId}
-                      title={`${name}: ${SESSION_LABEL[session.state]}`}
-                      onClick={() => {
-                        setActiveSession(session.id)
-                        terminals.current.get(session.id)?.focus()
-                      }}
-                      className="flex items-center gap-1.5 outline-none"
-                    >
-                      <span role="img" aria-label={SESSION_LABEL[session.state]} className={cn('size-2 shrink-0 rounded-full', SESSION_DOT[session.state])} />
-                      <span className="max-w-[200px] truncate">{name}</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Close session"
-                      title="Close session"
-                      onClick={() => requestClose(session)}
-                      className="flex size-4 items-center justify-center rounded opacity-60 hover:bg-muted hover:opacity-100"
-                    >
-                      <X className="size-3" />
-                    </button>
-                  </div>
-                )
-              })}
+            <SessionTabs
+              label={label}
+              onSelect={(session) => {
+                setActiveSession(session.id)
+                terminals.current.get(session.id)?.focus()
+              }}
+              onClose={requestClose}
+              onReordered={focusTerminal}
+            >
               <NewSessionMenu onClosed={() => terminal()?.focus()} />
-            </div>
+            </SessionTabs>
             {active && (
               <div role="toolbar" aria-label="Terminal" className="flex shrink-0 items-center gap-0.5 border-r border-border pr-1">
                 <Tool icon={Copy} label="Copy output" onClick={() => terminal()?.copyOutput()} />
@@ -146,7 +124,7 @@ export function SessionDrawer() {
           </div>
           <div className="relative flex min-h-0 flex-1 flex-col">
             <Suspense fallback={<p className="m-auto text-xs text-muted-foreground">Loading terminal…</p>}>
-              {sessions.map((session) => (
+              {mounted.map((session) => (
                 <SshTerminal
                   key={session.id}
                   sessionId={session.id}
@@ -162,13 +140,7 @@ export function SessionDrawer() {
             </Suspense>
           </div>
           {active && server && (
-            <SessionStatusBar
-              server={server}
-              state={active.state}
-              readOnly={readOnly}
-              onDisconnect={() => terminal()?.disconnect()}
-              onReconnect={() => terminal()?.reconnect()}
-            />
+            <SessionStatusBar server={server} state={active.state} />
           )}
           </div>
         )}

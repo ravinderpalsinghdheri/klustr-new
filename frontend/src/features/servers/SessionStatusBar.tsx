@@ -1,6 +1,4 @@
 import type { ReactNode } from 'react'
-import { Plug, Unplug } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import type { Server, SessionState } from '@/store/servers'
 import { SESSION_DOT, SESSION_LABEL, SESSION_TEXT } from './sessionState'
@@ -8,15 +6,9 @@ import { AUTH_LABELS } from './signIn'
 
 const isIP = (host: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(':')
 
-type Props = {
-  server: Server
-  state: SessionState
-  readOnly: boolean
-  onDisconnect: () => void
-  onReconnect: () => void
-}
+type Props = { server: Server; state: SessionState }
 
-export function SessionStatusBar({ server, state, readOnly, onDisconnect, onReconnect }: Props) {
+export function SessionStatusBar({ server, state }: Props) {
   return (
     <div
       role="group"
@@ -33,23 +25,6 @@ export function SessionStatusBar({ server, state, readOnly, onDisconnect, onReco
         <Field label="Port">{server.port}</Field>
         <Field label="Auth">{AUTH_LABELS[server.auth] ?? server.auth}</Field>
       </div>
-      {state === 'disconnected' ? (
-        <Button size="xs" variant="outline" className="shrink-0" disabled={readOnly} onClick={onReconnect}>
-          <Plug />
-          Reconnect
-        </Button>
-      ) : (
-        <Button
-          size="xs"
-          variant="outline"
-          className="shrink-0 text-destructive hover:text-destructive"
-          title="Close the SSH connection of this tab"
-          onClick={onDisconnect}
-        >
-          <Unplug />
-          Disconnect
-        </Button>
-      )}
     </div>
   )
 }

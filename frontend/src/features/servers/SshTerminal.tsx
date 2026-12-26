@@ -19,7 +19,6 @@ export type SshTerminalHandle = {
   copyOutput: () => void
   clear: () => void
   reconnect: () => void
-  disconnect: () => void
 }
 
 type Props = {
@@ -161,15 +160,6 @@ function createEngine(host: HTMLElement, sessionId: string, serverId: string): E
       connect()
       term.focus()
     },
-    disconnect: () => {
-      if (shellId) {
-        // The tab turns red once the connection reports that it is closed.
-        api.stopServerTerminal(shellId).catch((e) => toast.error('Could not disconnect', { description: String(e) }))
-        return
-      }
-      drop()
-      ended('\x1b[2m# cancelled\x1b[0m')
-    },
     dispose: () => {
       drop()
       observer.disconnect()
@@ -211,7 +201,6 @@ export function SshTerminal({ sessionId, serverId, active, visible, ref }: Props
     copyOutput: () => engine.current?.copyOutput(),
     clear: () => engine.current?.clear(),
     reconnect: () => engine.current?.reconnect(),
-    disconnect: () => engine.current?.disconnect(),
   }), [])
 
   return (
