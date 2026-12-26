@@ -5,6 +5,7 @@ export type {
     Disk,
     FileEntry,
     FileListing,
+    Group,
     HostKey,
     LocalKey,
     Package,

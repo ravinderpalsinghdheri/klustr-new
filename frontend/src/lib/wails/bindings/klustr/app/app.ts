@@ -39,6 +39,10 @@ export function AddServer(server: servers$0.Server, secret: string): $Cancellabl
     return $Call.ByID(1510465475, server, secret);
 }
 
+export function AddServersToGroup(groupID: string, serverIDs: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(3961471728, groupID, serverIDs);
+}
+
 export function ApplyResourceYAML(contextName: string, yamlBody: string): $CancellablePromise<void> {
     return $Call.ByID(2845775108, contextName, yamlBody);
 }
@@ -1254,6 +1258,10 @@ export function ListServerFiles(id: string, dir: string): $CancellablePromise<se
     return $Call.ByID(2561615293, id, dir);
 }
 
+export function ListServerGroups(): $CancellablePromise<servers$0.Group[] | null> {
+    return $Call.ByID(919263386);
+}
+
 export function ListServerServices(id: string): $CancellablePromise<servers$0.Service[] | null> {
     return $Call.ByID(1056159894, id);
 }
@@ -1498,6 +1506,17 @@ export function RemoveServer(id: string): $CancellablePromise<void> {
     return $Call.ByID(2095055382, id);
 }
 
+/**
+ * RemoveServerFromGroup and RemoveServerGroup leave the servers in the list.
+ */
+export function RemoveServerFromGroup(groupID: string, serverID: string): $CancellablePromise<void> {
+    return $Call.ByID(1189733, groupID, serverID);
+}
+
+export function RemoveServerGroup(id: string): $CancellablePromise<void> {
+    return $Call.ByID(2548800585, id);
+}
+
 export function RemoveServerTransfer(id: string): $CancellablePromise<void> {
     return $Call.ByID(1997133885, id);
 }
@@ -1594,6 +1613,14 @@ export function SaveRunbook(runbook: servers$0.Runbook): $CancellablePromise<ser
     return $Call.ByID(2208316868, runbook);
 }
 
+/**
+ * SaveServerGroup creates a group with its servers, or renames and describes
+ * the one with its ID.
+ */
+export function SaveServerGroup(group: servers$0.Group): $CancellablePromise<servers$0.Group> {
+    return $Call.ByID(1325424734, group);
+}
+
 export function SaveServerTextFile(id: string, file: string, text: string, opened: servers$0.TextFile, force: boolean): $CancellablePromise<servers$0.TextFile> {
     return $Call.ByID(655531174, id, file, text, opened, force);
 }
@@ -1649,6 +1676,10 @@ export function SetReadOnly(name: string, readOnly: boolean): $CancellablePromis
 
 export function SetServerFileMode(id: string, dir: string, names: string[] | null, perm: number): $CancellablePromise<void> {
     return $Call.ByID(3834276305, id, dir, names, perm);
+}
+
+export function SetServerGroups(serverID: string, groupIDs: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(3511476532, serverID, groupIDs);
 }
 
 export function SetServerSecret(id: string, secret: string): $CancellablePromise<void> {

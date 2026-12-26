@@ -30,7 +30,7 @@ svc node-exporter.service loaded inactive dead Exporter
 	if st.CPUPercent != 50 || st.MemPercent != 69 || st.CPUs != 4 || st.OS != "Ubuntu 24.04 LTS" {
 		t.Errorf("status = %+v", st)
 	}
-	if len(st.Disks) != 2 || st.Disks[0].Mount != "/srv/my data" || st.Disks[0].Percent != 88 || st.Disks[0].AvailBytes != 120<<10 || st.Disks[1].Mount != "/" {
+	if len(st.Disks) != 2 || st.Disks[0].Mount != "/" || st.Disks[1].Mount != "/srv/my data" || st.Disks[1].Percent != 88 || st.Disks[1].AvailBytes != 120<<10 {
 		t.Errorf("disks = %+v", st.Disks)
 	}
 	if len(st.Services) != 2 || st.Services[1].State != ServiceStopped || st.Failed[0] != "backup" {

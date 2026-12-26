@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { functionalUpdate, getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table'
 import { formatTimestamp } from '@/lib/time'
 import { useTablePrefs } from '@/store/tablePrefs'
+import { UNGROUPED } from './groups'
 import {
   CPU_WARN,
   DISK_WARN,
@@ -53,7 +54,12 @@ const COLUMNS: Column<Row>[] = [
       return <UsageCell total={totalsOf(r).disk} format={formatBytes} warning={warning} />
     },
   },
-  { id: 'group', header: 'Group', sort: (r) => r.server.group, cell: (r) => <Text value={r.server.group} /> },
+  {
+    id: 'group',
+    header: 'Group',
+    sort: (r) => r.group,
+    cell: (r) => (r.group ? <Text value={r.group} /> : <span className="text-muted-foreground">{UNGROUPED}</span>),
+  },
   {
     id: 'address',
     header: 'IP Address',

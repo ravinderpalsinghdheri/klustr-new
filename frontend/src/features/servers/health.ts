@@ -1,4 +1,4 @@
-import type { Server, ServerStatus, UpdatesState } from '@/store/servers'
+import type { Server, ServerGroup, ServerStatus, ServerUpdates, UpdatesState } from '@/store/servers'
 
 export const DISK_WARN = 85
 export const MEMORY_WARN = 90
@@ -38,7 +38,7 @@ export function serverHealth(status: ServerStatus | undefined): Health {
       return { kind: 'warning', label: 'Key changed', detail: status.problem }
   }
   if (status.problem) return { kind: 'warning', label: 'Warning', detail: status.problem }
-  const reasons: string[] = []
+  const reasons = status.disks.filter((d) => d.problem).map(diskProblem)
   const disk = fullestDisk(status)
   if (disk && disk.percent >= DISK_WARN) reasons.push(diskWarning(disk))
   if (status.memPercent >= MEMORY_WARN) reasons.push(memoryWarning(status))
@@ -50,6 +50,7 @@ export function serverHealth(status: ServerStatus | undefined): Health {
 
 export const diskWarning = (disk: ServerStatus['disks'][number]) =>
   `Disk ${disk.mount === '/' ? '' : `${disk.mount} `}is ${disk.percent}% full`
+export const diskProblem = (disk: ServerStatus['disks'][number]) => `Disk ${disk.mount} cannot be read: ${disk.problem}`
 export const memoryWarning = (status: ServerStatus) => `Memory is ${status.memPercent}% used`
 export const cpuWarning = (status: ServerStatus) => `CPU is at ${status.cpuPercent}%`
 
@@ -71,32 +72,32 @@ export const isReachable = (status: ServerStatus | undefined) => status?.state =
 // A server the user logged out of is signed in to again by opening a shell.
 export const canOpenShell = (status: ServerStatus | undefined) => isReachable(status) || status?.state === 'disconnected'
 
-export type StatusFilter = 'all' | 'online' | 'warning' | 'offline' | 'updates'
+export type StatusFilter = 'all' | 'online' | 'warning' | 'offline'
 
 export function updateCount(updates: UpdatesState | undefined): number {
   return updates?.data?.packages.length ?? 0
 }
 
-export function matchesFilter(
-  filter: StatusFilter,
-  status: ServerStatus | undefined,
-  updates: UpdatesState | undefined,
-): boolean {
-  if (filter === 'all') return true
-  if (filter === 'updates') return updateCount(updates) > 0
-  return serverHealth(status).kind === filter
+// Whether a restart is due, or null where the system keeps no record of it.
+export function rebootNeeded(updates: ServerUpdates): boolean | null {
+  if (updates.rebootRequired) return true
+  return updates.manager === 'apt' || updates.manager === 'windows' ? false : null
 }
 
-export function matchesQuery(server: Server, query: string): boolean {
+export function matchesFilter(filter: StatusFilter, status: ServerStatus | undefined): boolean {
+  return filter === 'all' || serverHealth(status).kind === filter
+}
+
+export function matchesQuery(server: Server, query: string, groups = ''): boolean {
   const q = query.trim().toLowerCase()
   return (
     q === '' ||
-    [server.name, server.host, server.role, server.group, ...server.tags].some((v) => v.toLowerCase().includes(q))
+    [server.name, server.host, server.role, groups, ...server.tags].some((v) => v.toLowerCase().includes(q))
   )
 }
 
-export function inGroup(server: Server, group: string | null): boolean {
-  return group === null || server.group === group
+export function inGroup(server: Server, group: ServerGroup | null): boolean {
+  return group === null || group.serverIds.includes(server.id)
 }
 
 export function formatUptime(seconds: number): string {

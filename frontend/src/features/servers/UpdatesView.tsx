@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import { useUIStore } from '@/store/ui'
-import { INSTALL_TITLE, useServersStore, type Server } from '@/store/servers'
+import { selectGroup, INSTALL_TITLE, useServersStore, type Server } from '@/store/servers'
 import { HEALTH_TEXT, inGroup, isReachable, listCount, updateCount } from './health'
 import { ConfirmDialog, ViewHeader } from './parts'
 import { TaskList } from './TaskList'
@@ -13,7 +13,7 @@ export function UpdatesView() {
   const servers = useServersStore((s) => s.servers)
   const status = useServersStore((s) => s.status)
   const updates = useServersStore((s) => s.updates)
-  const group = useServersStore((s) => s.group)
+  const group = useServersStore(selectGroup)
   const tasks = useServersStore((s) => s.tasks)
   const readOnly = useUIStore((s) => s.globalReadOnly)
   const { checkUpdates, applyTask } = useServersStore.getState()
@@ -40,7 +40,7 @@ export function UpdatesView() {
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      <ViewHeader title="Updates" count={listCount(scoped.length, scoped.length, 'server', group)}>
+      <ViewHeader title="Updates" count={listCount(scoped.length, scoped.length, 'server', group?.name ?? null)}>
         <Button
           size="sm"
           variant="ghost"

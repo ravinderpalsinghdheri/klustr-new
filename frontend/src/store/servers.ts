@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import {
   api,
+  type ServersGroup as ServerGroup,
   type ServersRunbook as Runbook,
   type ServersServer as Server,
   type ServersStatus as ServerStatus,
@@ -8,18 +9,32 @@ import {
   type ServersUpdates as ServerUpdates,
 } from '@/lib/api'
 
-export type { Runbook, Server, ServerStatus, ServerTask, ServerUpdates }
+export type { Runbook, Server, ServerGroup, ServerStatus, ServerTask, ServerUpdates }
 
 // Live data and view state of the Servers workspace. It has a store of its own
 // so nothing here is mixed with, or reset along with, the cluster stores.
 
-export type ServersView = 'all' | 'files' | 'services' | 'updates' | 'runbooks' | 'keys'
+export type ServersView = 'all' | 'groups' | 'files' | 'services' | 'updates' | 'runbooks' | 'keys'
 
 export type SSHSession = {
   id: string
   serverId: string
   startedAt: string
   closed: boolean
+}
+
+// The mounts of a server's last reading, and those that have gone since.
+export type DiskHistory = { mounted: string[]; gone: { mount: string; since: string }[] }
+
+// Mounts that come and go with containers and logins, which is no news.
+const PASSING_MOUNTS = ['/var/lib/kubelet/', '/var/lib/docker/', '/var/lib/containers/', '/run/']
+
+export function trackDisks(before: DiskHistory | undefined, mounted: string[], at: string): DiskHistory {
+  const lost = (before?.mounted ?? []).filter(
+    (mount) => !mounted.includes(mount) && !PASSING_MOUNTS.some((prefix) => mount.startsWith(prefix)),
+  )
+  const known = (before?.gone ?? []).filter((g) => !mounted.includes(g.mount))
+  return { mounted, gone: [...known, ...lost.map((mount) => ({ mount, since: at }))] }
 }
 
 export type UpdatesState = { data: ServerUpdates | null; error: string | null; checking: boolean }
@@ -29,6 +44,7 @@ const UPDATES_MAX_AGE_MS = 30 * 60_000
 
 type State = {
   servers: Server[]
+  groups: ServerGroup[]
   loaded: boolean
   loadError: string | null
   status: Record<string, ServerStatus>
@@ -39,11 +55,12 @@ type State = {
   // When a server that is offline was first found so, '' when it has not been
   // reached since the app started.
   offlineSince: Record<string, string>
+  disks: Record<string, DiskHistory>
   updates: Record<string, UpdatesState>
   tasks: ServerTask[]
   runbooks: Runbook[]
   view: ServersView
-  // null means every group.
+  // The ID of the group the views are narrowed to; null means every server.
   group: string | null
   selectedId: string | null
   sessions: SSHSession[]
@@ -51,6 +68,8 @@ type State = {
   drawerOpen: boolean
 
   load: () => Promise<void>
+  // Leaves the servers and their readings alone, as every change to a group does.
+  loadGroups: () => Promise<void>
   loadRunbooks: () => Promise<void>
   check: (id: string, retry?: boolean) => Promise<void>
   checkAll: () => Promise<void>
@@ -62,6 +81,8 @@ type State = {
   checkUpdates: (id: string, refresh?: boolean) => Promise<void>
   // Drops what was read under a server's old address.
   forgetReadings: (id: string) => void
+  // Drops the note about a disk that is no longer mounted.
+  dismissDisk: (id: string, mount: string) => void
   applyTask: (task: ServerTask) => void
   setTasks: (tasks: ServerTask[]) => void
   setView: (view: ServersView) => void
@@ -85,11 +106,13 @@ const without = <T>(map: Record<string, T>, id: string) =>
 
 export const useServersStore = create<State>((set, get) => ({
   servers: [],
+  groups: [],
   loaded: false,
   loadError: null,
   status: {},
   lastRead: {},
   offlineSince: {},
+  disks: {},
   switching: {},
   updates: {},
   tasks: [],
@@ -103,25 +126,32 @@ export const useServersStore = create<State>((set, get) => ({
 
   load: async () => {
     try {
-      const servers = await api.listServers()
+      const [servers, groups] = await Promise.all([api.listServers(), api.listServerGroups()])
       const ids = new Set(servers.map((s) => s.id))
       const keep = <T>(map: Record<string, T>) =>
         Object.fromEntries(Object.entries(map).filter(([id]) => ids.has(id)))
       set((s) => ({
         servers,
+        groups,
         loaded: true,
         loadError: null,
         status: keep(s.status),
         lastRead: keep(s.lastRead),
         offlineSince: keep(s.offlineSince),
+        disks: keep(s.disks),
         updates: keep(s.updates),
         sessions: s.sessions.filter((session) => ids.has(session.serverId)),
         selectedId: s.selectedId && ids.has(s.selectedId) ? s.selectedId : null,
-        group: s.group !== null && servers.some((server) => server.group === s.group) ? s.group : null,
+        group: s.group !== null && groups.some((g) => g.id === s.group) ? s.group : null,
       }))
     } catch (e) {
       set({ loaded: true, loadError: String(e) })
     }
+  },
+
+  loadGroups: async () => {
+    const groups = await api.listServerGroups()
+    set((s) => ({ groups, group: groups.some((g) => g.id === s.group) ? s.group : null }))
   },
 
   loadRunbooks: async () => set({ runbooks: await api.listRunbooks() }),
@@ -143,6 +173,9 @@ export const useServersStore = create<State>((set, get) => ({
         set((s) => ({
           status: { ...s.status, [id]: status },
           lastRead: read ? { ...s.lastRead, [id]: status.checkedAt } : s.lastRead,
+          disks: read
+            ? { ...s.disks, [id]: trackDisks(s.disks[id], status.disks.map((d) => d.mount), status.checkedAt) }
+            : s.disks,
           offlineSince:
             status.state === 'offline'
               ? { ...s.offlineSince, [id]: s.offlineSince[id] ?? (s.status[id] ? status.checkedAt : '') }
@@ -226,8 +259,16 @@ export const useServersStore = create<State>((set, get) => ({
       status: without(s.status, id),
       lastRead: without(s.lastRead, id),
       offlineSince: without(s.offlineSince, id),
+      disks: without(s.disks, id),
       updates: without(s.updates, id),
     })),
+
+  dismissDisk: (id, mount) =>
+    set((s) => {
+      const history = s.disks[id]
+      if (!history) return s
+      return { disks: { ...s.disks, [id]: { ...history, gone: history.gone.filter((g) => g.mount !== mount) } } }
+    }),
 
   applyTask: (task) => {
     set((s) => ({
@@ -272,6 +313,8 @@ export const useServersStore = create<State>((set, get) => ({
     ),
   setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
 }))
+
+export const selectGroup = (s: State) => s.groups.find((g) => g.id === s.group) ?? null
 
 export const selectOpenSessions = (s: State) => s.sessions.filter((session) => !session.closed).length
 

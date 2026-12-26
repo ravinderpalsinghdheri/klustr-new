@@ -391,6 +391,7 @@ export type WorkloadRevision = Strict<kube.WorkloadRevision>
 export type ServersDisk = Strict<servers.Disk>
 export type ServersFileEntry = Strict<servers.FileEntry>
 export type ServersFileListing = Strict<servers.FileListing>
+export type ServersGroup = Strict<servers.Group>
 export type ServersHostKey = Strict<servers.HostKey>
 export type ServersLocalKey = Strict<servers.LocalKey>
 export type ServersPackage = Strict<servers.Package>
@@ -410,6 +411,7 @@ export const generatedApi = {
   addHelmRepo: call(bindings.AddHelmRepo),
   addLocalSSHKey: call(bindings.AddLocalSSHKey),
   addServer: call(bindings.AddServer),
+  addServersToGroup: call(bindings.AddServersToGroup),
   applyResourceYAML: call(bindings.ApplyResourceYAML),
   approveCertificateSigningRequest: call(bindings.ApproveCertificateSigningRequest),
   cancelServerTask: call(bindings.CancelServerTask),
@@ -707,6 +709,7 @@ export const generatedApi = {
   listRuntimeClasses: call(bindings.ListRuntimeClasses),
   listSecrets: call(bindings.ListSecrets),
   listServerFiles: call(bindings.ListServerFiles),
+  listServerGroups: call(bindings.ListServerGroups),
   listServerServices: call(bindings.ListServerServices),
   listServerTasks: call(bindings.ListServerTasks),
   listServerTransfers: call(bindings.ListServerTransfers),
@@ -763,6 +766,8 @@ export const generatedApi = {
   removeLocalSSHKey: call(bindings.RemoveLocalSSHKey),
   removeRunbook: call(bindings.RemoveRunbook),
   removeServer: call(bindings.RemoveServer),
+  removeServerFromGroup: call(bindings.RemoveServerFromGroup),
+  removeServerGroup: call(bindings.RemoveServerGroup),
   removeServerTransfer: call(bindings.RemoveServerTransfer),
   renameContext: call(bindings.RenameContext),
   renameLocalSSHKey: call(bindings.RenameLocalSSHKey),
@@ -787,6 +792,7 @@ export const generatedApi = {
   runServerServiceAction: call(bindings.RunServerServiceAction),
   saveResourceYAML: call(bindings.SaveResourceYAML),
   saveRunbook: call(bindings.SaveRunbook),
+  saveServerGroup: call(bindings.SaveServerGroup),
   saveServerTextFile: call(bindings.SaveServerTextFile),
   saveTextFile: call(bindings.SaveTextFile),
   scaleResource: call(bindings.ScaleResource),
@@ -800,6 +806,7 @@ export const generatedApi = {
   setKEDAScaledJobPaused: call(bindings.SetKEDAScaledJobPaused),
   setReadOnly: call(bindings.SetReadOnly),
   setServerFileMode: call(bindings.SetServerFileMode),
+  setServerGroups: call(bindings.SetServerGroups),
   setServerSecret: call(bindings.SetServerSecret),
   setServersReadOnly: call(bindings.SetServersReadOnly),
   shutDownServer: call(bindings.ShutDownServer),

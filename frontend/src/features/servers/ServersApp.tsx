@@ -17,6 +17,7 @@ import { AllServersView } from './AllServersView'
 import { connectionHealth, HEALTH_DOT, HEALTH_TEXT, isReachable } from './health'
 import { announceTransfer } from './files/transferText'
 import { FilesView } from './files/FilesView'
+import { GroupsView } from './GroupsView'
 import { KeysView } from './KeysView'
 import { OptionSelect } from './OptionSelect'
 import { RunbooksView } from './RunbooksView'
@@ -89,6 +90,7 @@ export function ServersApp() {
             )}
             <main className="flex min-h-0 flex-1 overflow-hidden">
               {view === 'all' && <AllServersView />}
+              {view === 'groups' && <GroupsView />}
               {view === 'files' && <FilesView />}
               {view === 'services' && <ServicesView visible={visible} />}
               {view === 'updates' && <UpdatesView />}
@@ -106,17 +108,16 @@ export function ServersApp() {
 }
 
 function GroupFilter() {
-  const servers = useServersStore((s) => s.servers)
+  const groups = useServersStore((s) => s.groups)
   const group = useServersStore((s) => s.group)
   const setGroup = useServersStore((s) => s.setGroup)
-  const groups = [...new Set(servers.map((s) => s.group).filter(Boolean))].sort((a, b) => a.localeCompare(b))
   return (
     <OptionSelect
       label="Server group"
       size="sm"
       className="max-w-56"
       // "g:" keeps a group from ever matching the entry for all of them.
-      options={[{ id: 'all', label: 'All server groups' }, ...groups.map((g) => ({ id: `g:${g}`, label: g }))]}
+      options={[{ id: 'all', label: 'All server groups' }, ...groups.map((g) => ({ id: `g:${g.id}`, label: g.name }))]}
       value={group === null ? 'all' : `g:${group}`}
       onChange={(v) => setGroup(v === 'all' ? null : v.slice(2))}
     />

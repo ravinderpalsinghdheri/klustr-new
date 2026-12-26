@@ -12,7 +12,7 @@ import { ErrorBox } from '@/features/contexts/ErrorBox'
 import { api } from '@/lib/api'
 import { useUIStore } from '@/store/ui'
 import { INSTALL_TITLE, useServersStore, type Server, type ServerStatus } from '@/store/servers'
-import { canOpenShell, formatBytes, formatReadTime, formatUptime, HEALTH_TEXT, isReachable, updateCount } from './health'
+import { canOpenShell, formatBytes, formatReadTime, formatUptime, HEALTH_TEXT, isReachable, rebootNeeded, updateCount } from './health'
 import { ConfirmDialog, HealthLabel } from './parts'
 import { ConnectionButton } from './ConnectionButton'
 import { LogsDialog } from './LogsDialog'
@@ -37,11 +37,14 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
   )
   const lastRead = useServersStore((s) => s.lastRead[server.id])
   const readOnly = useUIStore((s) => s.globalReadOnly)
-  const { select, check, load, openSession, setView } = useServersStore.getState()
+  const unmounted = useServersStore((s) => s.disks[server.id]?.gone) ?? []
+  const { select, check, load, openSession, setView, dismissDisk } = useServersStore.getState()
   const [dialog, setDialog] = useState<OpenDialog>(null)
   const [checking, setChecking] = useState(false)
   const online = isReachable(status)
   const count = updateCount(updates)
+  const reboot = updates?.data ? rebootNeeded(updates.data) : null
+  const unread = updates?.error ? 'Unknown' : 'Checking…'
 
   const install = () => {
     api
@@ -159,14 +162,23 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
                   percent={status.memPercent}
                   detail={status.memTotalBytes > 0 ? `${formatBytes(status.memUsedBytes)} of ${formatBytes(status.memTotalBytes)}` : ''}
                 />
-                {status.disks.map((disk, i) => (
+                {status.disks.map((disk) => (
                   <Meter
-                    key={`${disk.mount}-${i}`}
-                    label={status.disks.length === 1 ? 'Disk' : `Disk ${disk.mount}`}
+                    key={disk.mount}
+                    label={`Disk ${disk.mount}`}
                     percent={disk.percent}
-                    note={`${formatBytes(disk.usedBytes)} of ${formatBytes(disk.totalBytes)}`}
-                    detail={`${formatBytes(disk.usedBytes)} used · ${formatBytes(disk.availBytes)} available`}
+                    note={[disk.device, disk.fsType].filter(Boolean).join(' · ')}
+                    problem={disk.problem}
+                    detail={`${formatBytes(disk.usedBytes)} used · ${formatBytes(disk.availBytes)} available · ${formatBytes(disk.totalBytes)} total`}
                   />
+                ))}
+                {unmounted.map(({ mount, since }) => (
+                  <div key={mount} className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <span className="min-w-0 flex-1 break-words">
+                      Disk {mount} is no longer mounted, since {formatReadTime(since)}.
+                    </span>
+                    {iconButton(`Dismiss the note about ${mount}`, <X className="size-3.5" />, () => dismissDisk(server.id, mount))}
+                  </div>
                 ))}
               </div>
             </Section>
@@ -175,21 +187,27 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
               <Field label="Kernel">{status.kernel || '—'}</Field>
               <Field label="Uptime">{formatUptime(status.uptimeSeconds)}</Field>
               <Field label="Updates">
-                {updates?.data
-                  ? updates.data.manager
-                    ? count === 0
-                      ? 'Current'
-                      : `${count} waiting`
-                    : 'Unknown'
-                  : updates?.error
-                    ? 'Unknown'
-                    : 'Checking…'}
+                {!updates?.data ? (
+                  unread
+                ) : count > 0 ? (
+                  `${count} waiting`
+                ) : updates.data.manager ? (
+                  <span className={HEALTH_TEXT.online}>Current</span>
+                ) : (
+                  'Unknown'
+                )}
               </Field>
-              {updates?.data?.rebootRequired && (
-                <Field label="Reboot">
+              <Field label="Reboot">
+                {!updates?.data ? (
+                  unread
+                ) : reboot ? (
                   <span className={HEALTH_TEXT.warning}>Needed</span>
-                </Field>
-              )}
+                ) : reboot === false ? (
+                  'Not needed'
+                ) : (
+                  'Unknown'
+                )}
+              </Field>
             </Section>
             <ServicesSection status={status} onShowAll={() => setView('services')} />
           </>
@@ -207,12 +225,14 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
               {status?.connectedFrom ? <Copyable value={status.connectedFrom} /> : 'Unknown'}
             </span>
           </Field>
+          <Field label="SSH Port" mono>
+            <span className="allow-select">{server.port}</span>
+          </Field>
           <Field label="Local System LAN IP" mono={!!status?.lanIP}>
             <span title="This computer's own address on its Ethernet or Wi-Fi network">
               {status?.lanIP ? <Copyable value={status.lanIP} /> : 'Unknown'}
             </span>
           </Field>
-          {server.group && <Field label="Group">{server.group}</Field>}
           {server.role && <Field label="Role">{server.role}</Field>}
           {server.tags.length > 0 && (
             <Field label="Tags">
@@ -332,11 +352,11 @@ function Notice({ children }: { children: ReactNode }) {
   )
 }
 
-type MeterProps = { label: string; percent: number; note?: string; detail?: string }
+type MeterProps = { label: string; percent: number; note?: string; detail?: string; problem?: string }
 
-function Meter({ label, percent, note, detail }: MeterProps) {
+function Meter({ label, percent, note, detail, problem }: MeterProps) {
   return (
-    <div title={note}>
+    <div title={note || undefined}>
       <div className="mb-1 flex justify-between gap-2 text-xs">
         <span className="truncate text-muted-foreground">{label}</span>
         <span className="tabular-nums">{percent < 0 ? '–' : `${percent}%`}</span>
@@ -344,7 +364,11 @@ function Meter({ label, percent, note, detail }: MeterProps) {
       <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, percent)}>
         <UsageBar percent={percent} />
       </div>
-      {detail && <p className="mt-1 text-[11px] text-muted-foreground">{detail}</p>}
+      {problem ? (
+        <p className={`mt-1 text-[11px] ${HEALTH_TEXT.warning}`}>Cannot be read: {problem}</p>
+      ) : (
+        detail && <p className="mt-1 text-[11px] text-muted-foreground">{detail}</p>
+      )}
     </div>
   )
 }

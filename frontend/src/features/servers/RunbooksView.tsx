@@ -18,7 +18,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { ErrorBox } from '@/features/contexts/ErrorBox'
 import { api } from '@/lib/api'
 import { useUIStore } from '@/store/ui'
-import { INSTALL_TITLE, useServersStore, type Runbook } from '@/store/servers'
+import { selectGroup, INSTALL_TITLE, useServersStore, type Runbook } from '@/store/servers'
 import { inGroup, isReachable, listCount } from './health'
 import { ConfirmDialog, LabeledField, ServerPicker, ViewHeader } from './parts'
 import { ServersTable, type Column } from './ServersTable'
@@ -153,7 +153,7 @@ function RunbookEditor({ runbook, onClose }: { runbook: Runbook; onClose: () => 
 function RunDialog({ runbook, onClose }: { runbook: Runbook; onClose: () => void }) {
   const servers = useServersStore((s) => s.servers)
   const status = useServersStore((s) => s.status)
-  const group = useServersStore((s) => s.group)
+  const group = useServersStore(selectGroup)
   const targets = servers.filter((s) => inGroup(s, group) && isReachable(status[s.id]))
   const [picked, setPicked] = useState<string[]>([])
   // A server that went offline while the dialog was open is not a target.

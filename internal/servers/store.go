@@ -33,7 +33,6 @@ type Server struct {
 	User    string   `json:"user"`
 	Auth    string   `json:"auth"`
 	KeyPath string   `json:"keyPath"`
-	Group   string   `json:"group"`
 	Role    string   `json:"role"`
 	Tags    []string `json:"tags"`
 }
@@ -59,6 +58,7 @@ type savedKey struct {
 
 type fileData struct {
 	Servers  []Server   `json:"servers"`
+	Groups   []Group    `json:"groups"`
 	Runbooks []Runbook  `json:"runbooks"`
 	Keys     []savedKey `json:"keys,omitempty"`
 	// LastConnected holds when each server was last signed in to, by ID.
@@ -90,6 +90,9 @@ func loadFile(path string) (fileData, error) {
 	}
 	if err := json.Unmarshal(raw, &data); err != nil {
 		return fileData{}, fmt.Errorf("the saved server list %s is not readable: %w", path, err)
+	}
+	if data.Groups == nil {
+		data.Groups = legacyGroups(raw)
 	}
 	return data, nil
 }
@@ -126,7 +129,6 @@ func normalizeServer(s Server) (Server, error) {
 	s.Host = strings.TrimSpace(s.Host)
 	s.User = strings.TrimSpace(s.User)
 	s.KeyPath = strings.TrimSpace(s.KeyPath)
-	s.Group = strings.TrimSpace(s.Group)
 	s.Role = strings.TrimSpace(s.Role)
 	// A pasted [::1] is an address, not part of one.
 	if strings.HasPrefix(s.Host, "[") && strings.HasSuffix(s.Host, "]") {
@@ -155,7 +157,7 @@ func normalizeServer(s Server) (Server, error) {
 		return s, errors.New("enter the user to sign in as")
 	case s.Port < 1 || s.Port > 65535:
 		return s, fmt.Errorf("port %d is out of range", s.Port)
-	case len(s.Name) > maxNameLen || hasControl(s.Name+s.User+s.Group+s.Role+strings.Join(s.Tags, "")):
+	case len(s.Name) > maxNameLen || hasControl(s.Name+s.User+s.Role+strings.Join(s.Tags, "")):
 		return s, errors.New("a field is too long or holds a control character")
 	}
 	switch s.Auth {

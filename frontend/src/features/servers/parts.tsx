@@ -119,16 +119,20 @@ export function ServerPicker({
   servers,
   selected,
   onChange,
+  assigned = [],
 }: {
   servers: Server[]
   selected: string[]
+  // Shown as chosen already, and not for changing here.
+  assigned?: string[]
   onChange: (ids: string[]) => void
 }) {
-  const all = servers.length > 0 && selected.length === servers.length
+  const free = servers.filter((s) => !assigned.includes(s.id))
+  const all = free.every((s) => selected.includes(s.id))
   return (
     <div className="max-h-56 overflow-y-auto rounded-md border border-border">
       <label className="flex cursor-pointer items-center gap-2 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
-        <Checkbox checked={all} onChange={() => onChange(all ? [] : servers.map((s) => s.id))} />
+        <Checkbox checked={all} disabled={free.length === 0} onChange={() => onChange(all ? [] : free.map((s) => s.id))} />
         All servers
       </label>
       {servers.map((s) => (
@@ -137,12 +141,14 @@ export function ServerPicker({
           className="flex cursor-pointer items-center gap-2 border-b border-border/60 px-3 py-1.5 text-sm last:border-b-0 hover:bg-muted/50"
         >
           <Checkbox
-            checked={selected.includes(s.id)}
+            checked={selected.includes(s.id) || assigned.includes(s.id)}
+            disabled={assigned.includes(s.id)}
             onChange={() =>
               onChange(selected.includes(s.id) ? selected.filter((id) => id !== s.id) : [...selected, s.id])
             }
           />
           <span className="truncate">{s.name}</span>
+          {assigned.includes(s.id) && <span className="shrink-0 text-xs text-muted-foreground">Already in the group</span>}
           <span className="ml-auto truncate font-mono text-xs text-muted-foreground">{s.host}</span>
         </label>
       ))}

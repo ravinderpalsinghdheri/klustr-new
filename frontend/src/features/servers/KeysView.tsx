@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { api, type ServersLocalKey } from '@/lib/api'
 import { ClipboardSetText } from '@/lib/runtime'
 import { useUIStore } from '@/store/ui'
-import { useServersStore, type Server } from '@/store/servers'
+import { selectGroup, useServersStore, type Server } from '@/store/servers'
 import { AddKeyDialog } from './AddKeyDialog'
 import { inGroup, isReachable, listCount } from './health'
 import { InstallKeyDialog } from './InstallKeyDialog'
@@ -18,7 +18,7 @@ import { AUTH_LABELS } from './signIn'
 export function KeysView() {
   const servers = useServersStore((s) => s.servers)
   const status = useServersStore((s) => s.status)
-  const group = useServersStore((s) => s.group)
+  const group = useServersStore(selectGroup)
   const readOnly = useUIStore((s) => s.globalReadOnly)
   const [keys, setKeys] = useState<ServersLocalKey[] | null>(null)
   const [installing, setInstalling] = useState<ServersLocalKey | null>(null)
@@ -97,7 +97,7 @@ export function KeysView() {
     <div className="flex min-w-0 flex-1 flex-col">
       <ViewHeader
         title="Keys and access"
-        count={`${listCount(keys?.length ?? 0, keys?.length ?? 0, 'key')}, ${listCount(reached.length, reached.length, 'server', group)}`}
+        count={`${listCount(keys?.length ?? 0, keys?.length ?? 0, 'key')}, ${listCount(reached.length, reached.length, 'server', group?.name ?? null)}`}
       >
         <Button size="sm" onClick={() => setAdding(true)}>
           <Plus />

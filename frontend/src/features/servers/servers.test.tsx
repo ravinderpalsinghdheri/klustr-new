@@ -10,6 +10,7 @@ import { useTablePrefs } from '@/store/tablePrefs'
 import { useUIStore } from '@/store/ui'
 import { readServerRefresh, SERVER_REFRESH_KEY } from '@/store/ui.persistence'
 import { AllServersView } from './AllServersView'
+import { GroupsView } from './GroupsView'
 import { KeysView } from './KeysView'
 import { PowerDialog } from './PowerDialog'
 import { ServerDialog } from './ServerDialog'
@@ -42,8 +43,9 @@ const mocked = api as unknown as Record<string, ReturnType<typeof vi.fn>>
 const server = (id: string, over: Partial<Server> = {}) =>
   model<Server>({
     id, name: id, host: `10.0.0.${id.length}`, port: 22, user: 'me', auth: 'password', keyPath: '',
-    group: '', role: '', tags: [], ...over,
+    role: '', tags: [], ...over,
   })
+const group = (name: string, ...serverIds: string[]) => ({ id: `id-${name}`, name, description: '', serverIds })
 const reading = (over: Partial<ServerStatus> = {}) =>
   model<ServerStatus>({
     state: 'online', problem: '', needs: '', hostKey: { type: '', fingerprint: '' }, platform: 'linux', os: 'Ubuntu',
@@ -446,32 +448,30 @@ it('keeps showing a server as connected when it could not be disconnected', asyn
   expect(container.querySelector<HTMLButtonElement>('[aria-label="Disconnect web"]')!.disabled).toBe(false)
 })
 
-it('suggests groups and roles, and still takes any text', async () => {
-  useServersStore.setState({ servers: [server('a', { group: 'Production' }), server('b', { group: 'Staging' })] })
+it('chooses groups, suggests roles, and still takes any role', async () => {
+  useServersStore.setState({ servers: [server('a')], groups: [group('Production', 'a'), group('Staging')] })
+  mocked.addServer.mockResolvedValue(server('new'))
   const onClose = vi.fn()
   await render(<ServerDialog server={null} onClose={onClose} />)
   const field = (label: string) => document.querySelector<HTMLInputElement>(`[role=combobox][aria-label="${label}"]`)!
   const options = () => [...document.querySelectorAll<HTMLElement>('[role=option]')].map((o) => o.textContent)
-  const group = field('Group')
-  await act(async () => group.focus())
-  expect(options()).toEqual([])
-  await press('ArrowDown')
-  expect(options()).toEqual(['Production', 'Staging'])
-  await press('ArrowDown')
-  await press('ArrowDown')
-  await press('Enter')
-  expect(group.value).toBe('Staging')
-  expect(options()).toEqual([])
-  expect(mocked.addServer).not.toHaveBeenCalled()
-
-  await type(group, 'prod')
-  expect(options()).toEqual(['Production'])
+  await openMenu('Groups')
+  const boxes = [...document.querySelectorAll<HTMLElement>('[role=menuitemcheckbox]')]
+  expect(boxes.map((b) => b.textContent)).toEqual(['Production', 'Staging'])
+  await click(boxes[0])
+  await click(boxes[1])
+  expect(document.querySelector('[aria-label="Groups: Production, Staging"]')).toBeTruthy()
   await press('Escape')
-  expect(options()).toEqual([])
+  const role = field('Role')
+  await act(async () => role.focus())
+  await type(role, 'data')
+  expect(options()).toEqual(['Database'])
+  await press('Escape')
   expect(onClose).not.toHaveBeenCalled()
-  await type(group, 'New group')
-  expect(options()).toEqual([])
-  expect(group.value).toBe('New group')
+  await type(role, 'My role')
+  expect(role.value).toBe('My role')
+  await type(role, '')
+  await press('Escape')
 
   await click(document.querySelector<HTMLElement>('[aria-label="Show role options"]')!)
   expect(options()).toContain('Load balancer')
@@ -482,7 +482,8 @@ it('suggests groups and roles, and still takes any text', async () => {
 
 it('hides, shows, reorders and resets the server columns', async () => {
   useServersStore.setState({
-    servers: [server('b', { role: 'Web', group: 'Live', tags: ['x', 'y'] }), server('a')],
+    servers: [server('b', { role: 'Web', tags: ['x', 'y'] }), server('a')],
+    groups: [group('Live', 'b')],
     loaded: true,
     status: { b: reading({ lastConnectedAt: '2026-01-02T03:04:05Z' }), a: reading({ lastConnectedAt: '' }) },
   })
@@ -536,7 +537,7 @@ it('has no page for SSH sessions, which the terminal panel starts itself', async
   useServersStore.setState({ servers: [server('a')], loaded: true, status: { a: reading() }, drawerOpen: true })
   await render(<><ServersSidebar /><SessionDrawer /></>)
   expect([...container.querySelectorAll('nav button')].map((b) => b.querySelector('span')?.textContent)).toEqual([
-    'Servers', 'All servers', 'File manager', 'Services', 'Updates', 'Runbooks', 'Keys and access',
+    'Servers', 'All servers', 'Server Groups', 'File manager', 'Services', 'Updates', 'Runbooks', 'Keys and access',
   ])
   expect(button('New session').disabled).toBe(false)
 })
@@ -544,7 +545,8 @@ it('has no page for SSH sessions, which the terminal panel starts itself', async
 it('folds the navigation group and lays the details out like the cluster side', async () => {
   useUIStore.setState({ sidebarMode: 'full' } as never)
   useServersStore.setState({
-    servers: [server('web', { tags: ['eu'] }), server('db', { group: 'Live' })],
+    servers: [server('web', { tags: ['eu'] }), server('db')],
+    groups: [group('Live', 'db')],
     loaded: true, selectedId: 'web', status: { web: reading(), db: reading() },
   })
   await render(<><ServersSidebar /><AllServersView /></>)
@@ -572,11 +574,11 @@ it('shows below the address both ends of the connection on the client side', asy
   })
   await render(<AllServersView />)
   const connection = () => [...container.querySelectorAll('aside section')].at(-1)!.textContent
-  expect(connection()).toContain('me@10.0.0.3Connected From203.0.113.7Local System LAN IP192.168.1.100')
+  expect(connection()).toContain('me@10.0.0.3Connected From203.0.113.7SSH Port22Local System LAN IP192.168.1.100')
   await act(async () => useServersStore.setState({ status: { web: reading({ connectedFrom: '198.51.100.4', lanIP: '10.0.0.5' }) } }))
-  expect(connection()).toContain('Connected From198.51.100.4Local System LAN IP10.0.0.5')
+  expect(connection()).toContain('Connected From198.51.100.4SSH Port22Local System LAN IP10.0.0.5')
   await act(async () => useServersStore.setState({ status: { web: reading({ state: 'disconnected', connectedFrom: '', lanIP: '' }) } }))
-  expect(connection()).toContain('Connected FromUnknownLocal System LAN IPUnknown')
+  expect(connection()).toContain('Connected FromUnknownSSH Port22Local System LAN IPUnknown')
 })
 
 it('alerts about a server that goes away, checks it again, and drops the alert once it is back', async () => {
@@ -608,13 +610,15 @@ it('alerts about a server that goes away, checks it again, and drops the alert o
 
 it('shows the resources of each server and filters them by status', async () => {
   const GIB = 1024 ** 3
+  const own = { device: '', fsType: '', network: false, problem: '' }
   const disks = [
-    { mount: '/', percent: 20, totalBytes: 100 * GIB, usedBytes: 20 * GIB, availBytes: 80 * GIB },
-    { mount: '/data', percent: 90, totalBytes: 100 * GIB, usedBytes: 90 * GIB, availBytes: 10 * GIB },
+    { ...own, mount: '/', percent: 20, totalBytes: 100 * GIB, usedBytes: 20 * GIB, availBytes: 80 * GIB },
+    { ...own, mount: '/data', percent: 90, totalBytes: 100 * GIB, usedBytes: 90 * GIB, availBytes: 10 * GIB },
   ]
   const usage = { cpus: 4, cpuPercent: 50, memPercent: 25, memTotalBytes: 16 * GIB, memUsedBytes: 4 * GIB }
   useServersStore.setState({
-    servers: [server('ok', { group: 'Live' }), server('full'), server('gone'), server('left')],
+    servers: [server('ok'), server('full'), server('gone'), server('left')],
+    groups: [group('Live', 'ok')],
     loaded: true,
     status: {
       ok: reading({ ...usage, disks: disks.slice(0, 1) }),
@@ -628,16 +632,141 @@ it('shows the resources of each server and filters them by status', async () => 
   const rows = () => [...container.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent))
   expect(rows()).toEqual([
     ['okOnline10.0.0.2', '50%2 / 4 cores', '25%4.0 GiB / 16 GiB', '20%20 GiB / 100 GiB', 'Live'],
-    ['fullWarning10.0.0.4', '50%2 / 4 cores', '25%4.0 GiB / 16 GiB', '55%110 GiB / 200 GiB', '–'],
-    ['goneOffline10.0.0.4', '—', '—', '—', '–'],
-    ['leftOffline10.0.0.4', '—', '—', '—', '–'],
+    ['fullWarning10.0.0.4', '50%2 / 4 cores', '25%4.0 GiB / 16 GiB', '55%110 GiB / 200 GiB', 'Ungrouped'],
+    ['goneOffline10.0.0.4', '—', '—', '—', 'Ungrouped'],
+    ['leftOffline10.0.0.4', '—', '—', '—', 'Ungrouped'],
   ])
   expect(container.querySelector('[title="Disk /data is 90% full"]')).not.toBeNull()
   for (const [tab, names] of [
-    ['Online 1', ['ok']], ['Warning 1', ['full']], ['Offline 2', ['gone', 'left']], ['Needs Updates 1', ['ok']], ['Total Servers 4', ['ok', 'full', 'gone', 'left']],
+    ['Online 1', ['ok']], ['Warning 1', ['full']], ['Offline 2', ['gone', 'left']], ['Total Servers 4', ['ok', 'full', 'gone', 'left']],
   ] as const) {
     await click(button(tab))
     expect([...container.querySelectorAll('tbody .font-medium')].map((n) => n.textContent)).toEqual(names)
     expect(button(tab).getAttribute('aria-pressed')).toBe('true')
   }
+})
+
+it('shows every mounted disk, and says when one is gone or cannot be read', async () => {
+  const GIB = 1024 ** 3
+  const disk = (mount: string, over = {}) => ({
+    mount, device: '/dev/sdb1', fsType: 'ext4', network: false, percent: 45, problem: '',
+    totalBytes: 1000 * GIB, usedBytes: 450 * GIB, availBytes: 550 * GIB, ...over,
+  })
+  useServersStore.setState({ servers: [server('web')], loaded: true, selectedId: 'web', status: { web: reading() } })
+  mocked.checkServerUpdates.mockResolvedValue({ packages: [] })
+  await render(<AllServersView />)
+  const usage = () => container.querySelector('aside section')!.textContent
+  const read = async (disks: object[]) => {
+    mocked.checkServer.mockResolvedValue(reading({ checkedAt: new Date().toISOString(), disks: disks as never }))
+    await act(async () => useServersStore.getState().check('web'))
+  }
+  await read([disk('/')])
+  await read([disk('/'), disk('/my data'), disk('/mnt/nas', { network: true, percent: -1, problem: 'Not responding' })])
+  expect(usage()).toContain('Disk /my data45%450 GiB used · 550 GiB available · 1000 GiB total')
+  expect(usage()).toContain('Disk /mnt/nas–Cannot be read: Not responding')
+  expect(container.querySelector('[aria-label="Active alerts"]')!.textContent).toContain('Disk /mnt/nas cannot be read: Not responding')
+
+  await read([disk('/'), disk('/mnt/nas', { network: true })])
+  expect(usage()).toContain('Disk /my data is no longer mounted, since')
+  await read([disk('/'), disk('/my data')])
+  expect(usage()).not.toContain('/my data is no longer')
+  expect(usage()).toContain('Disk /mnt/nas is no longer mounted, since')
+  await click(button('Dismiss the note about /mnt/nas'))
+  await read([disk('/'), disk('/my data')])
+  expect(usage()).not.toContain('no longer mounted')
+})
+
+it('manages groups without touching the servers in them', async () => {
+  const servers = [server('web'), server('db'), server('ci')]
+  let groups = [group('Production', 'web', 'db')]
+  mocked.listServerGroups.mockImplementation(async () => groups)
+  useServersStore.setState({
+    servers, groups, loaded: true, status: { web: reading({ disks: [] }), db: reading({ state: 'offline', disks: [] }) },
+  })
+  await render(<GroupsView />)
+  const cells = () => [...container.querySelectorAll('tbody tr')].map((r) => [...r.querySelectorAll('td')].slice(0, 5).map((d) => d.textContent))
+  expect(cells()).toEqual([['Production', '2', '1', '0', '1']])
+  expect(container.textContent).toContain('1 group, 1 ungrouped server')
+
+  await click(button('Create Group'))
+  await type(document.querySelector<HTMLInputElement>('[role=combobox]')!, 'Builds')
+  const boxes = () => [...document.querySelectorAll<HTMLInputElement>('[role=dialog] input[type=checkbox]')]
+  await click(boxes()[3])
+  mocked.saveServerGroup.mockResolvedValue(group('Builds', 'ci'))
+  groups = [group('Builds', 'ci'), ...groups]
+  await click(button('Create group'))
+  expect(mocked.saveServerGroup).toHaveBeenCalledWith({ id: '', name: 'Builds', description: '', serverIds: ['ci'] })
+  expect(cells()).toHaveLength(2)
+
+  await click(button('Add servers to Production'))
+  expect(boxes().map((b) => [b.checked, b.disabled])).toEqual([[false, false], [true, true], [true, true], [false, false]])
+  await click(boxes()[0])
+  groups = [groups[0], group('Production', 'web', 'db', 'ci')]
+  await click(button('Add 1 server'))
+  expect(mocked.addServersToGroup).toHaveBeenCalledWith('id-Production', ['ci'])
+  expect(cells()[1].slice(0, 2)).toEqual(['Production', '3'])
+
+  await click(button('View Production'))
+  groups = [groups[0], group('Production', 'web', 'ci')]
+  await click(button('Remove db from Production'))
+  expect(mocked.removeServerFromGroup).toHaveBeenCalledWith('id-Production', 'db')
+  expect(cells().map((c) => c[0]).join()).not.toContain('db')
+  await click(button('Back to all groups'))
+
+  useServersStore.setState({ group: 'id-Production' })
+  await click(button('Delete Production'))
+  expect(document.querySelector('[role=alertdialog]')!.textContent).toContain(
+    'Are you sure you want to delete this group? All servers assigned to this group will remain in your Server List. Only the group and its assignments will be removed.',
+  )
+  expect(mocked.removeServerGroup).not.toHaveBeenCalled()
+  groups = [groups[0]]
+  await click(button('Delete group'))
+  expect(mocked.removeServerGroup).toHaveBeenCalledWith('id-Production')
+  expect(cells()).toHaveLength(1)
+  expect(useServersStore.getState().group).toBeNull()
+  expect(useServersStore.getState().servers).toBe(servers)
+  expect(mocked.removeServer).not.toHaveBeenCalled()
+  expect(mocked.updateServer).not.toHaveBeenCalled()
+})
+
+it('lists every server whatever its group, and leaves groups out of the details', async () => {
+  useServersStore.setState({
+    servers: [server('web', { role: 'Web', tags: ['eu'] }), server('db')], groups: [group('Live', 'web')], loaded: true, selectedId: 'web', status: {},
+  })
+  await render(<AllServersView />)
+  expect([...container.querySelectorAll('tbody tr')].map((r) => r.lastElementChild!.textContent)).toEqual(['Live', 'Ungrouped'])
+  const connection = [...container.querySelectorAll('aside section')].at(-1)!
+  expect(connection.textContent).toMatch(/Last updated.*Address.*Connected From.*SSH Port.*Local System LAN IP.*Role.*Tags/)
+  expect(connection.textContent).not.toMatch(/Group|Live/)
+})
+
+it('shows updates and a due reboot in the details, not as a filter', async () => {
+  const system = () => [...container.querySelectorAll('aside section')].find((x) => x.querySelector('h3')?.textContent === 'System')!
+  const show = (over: object) =>
+    act(async () =>
+      useServersStore.setState({
+        updates: { web: { data: { manager: 'apt', packages: [], rebootRequired: false, checkedAt: '', note: '', ...over }, error: null, checking: false } } as never,
+      }),
+    )
+  useServersStore.setState({ servers: [server('web')], loaded: true, selectedId: 'web', status: { web: reading() } })
+  await render(<AllServersView />)
+  expect(system().textContent).toContain('UpdatesChecking…RebootChecking…')
+  await show({})
+  expect(system().textContent).toContain('UpdatesCurrentRebootNot needed')
+  expect(system().querySelector('.text-emerald-600')!.textContent).toBe('Current')
+  await show({ packages: [{}, {}], rebootRequired: true })
+  expect(system().textContent).toContain('Updates2 waitingRebootNeeded')
+  expect(system().querySelector('.text-amber-600')!.textContent).toBe('Needed')
+  await show({ manager: 'dnf' })
+  expect(system().textContent).toContain('UpdatesCurrentRebootUnknown')
+  expect(container.textContent).not.toContain('Needs Updates')
+})
+
+it('shows the saved SSH port between the client address and the LAN address', async () => {
+  useServersStore.setState({ servers: [server('web')], loaded: true, selectedId: 'web', status: { web: reading() } })
+  await render(<AllServersView />)
+  const connection = () => [...container.querySelectorAll('aside section')].find((x) => x.querySelector('h3')?.textContent === 'Connection')!.textContent
+  expect(connection()).toMatch(/Connected From.*SSH Port22Local System LAN IP/)
+  await act(async () => useServersStore.setState({ servers: [server('web', { port: 2222 })] }))
+  expect(connection()).toContain('SSH Port2222Local System LAN IP')
 })

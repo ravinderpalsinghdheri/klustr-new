@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { model } from '@/test/model'
-import type { Server, ServerStatus, UpdatesState } from '@/store/servers'
+import type { Server, ServerStatus } from '@/store/servers'
 import { formatBytes, formatUptime, matchesFilter, matchesQuery, serverForNode, serverHealth } from './health'
 
 const online = (over: Partial<ServerStatus> = {}) =>
   model<ServerStatus>({ state: 'online', problem: '', cpuPercent: 10, memPercent: 20, disks: [], failed: [], ...over })
-const disk = (mount: string, percent: number) => ({ mount, percent, totalBytes: 1, usedBytes: 1, availBytes: 0 })
+const disk = (mount: string, percent: number) => ({ device: '', fsType: '', network: false, problem: '', mount, percent, totalBytes: 1, usedBytes: 1, availBytes: 0 })
 const server = (over: Partial<Server>) =>
-  model<Server>({ id: 'x', name: 'x', host: '', role: '', group: '', tags: [], ...over })
+  model<Server>({ id: 'x', name: 'x', host: '', role: '', tags: [], ...over })
 
 describe('serverHealth', () => {
   it('warns from the fullest disk, memory and CPU', () => {
@@ -34,11 +34,8 @@ describe('serverHealth', () => {
   })
 })
 
-it('filters by state, updates and text', () => {
-  const updates = model<UpdatesState>({ data: { manager: 'apt', packages: [{ name: 'a' }] } })
-  expect(matchesFilter('updates', online(), updates)).toBe(true)
-  expect(matchesFilter('updates', online(), undefined)).toBe(false)
-  expect(matchesFilter('online', undefined, undefined)).toBe(false)
+it('filters by state and text', () => {
+  expect(matchesFilter('online', undefined)).toBe(false)
   const db = server({ name: 'db-01', host: '10.0.2.10', tags: ['Prod'] })
   for (const q of ['', ' DB ', '10.0.2', 'prod']) expect(matchesQuery(db, q)).toBe(true)
   expect(matchesQuery(db, 'web')).toBe(false)

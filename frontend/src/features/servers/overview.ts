@@ -4,6 +4,7 @@ import {
   DISK_WARN,
   MEMORY_WARN,
   cpuWarning,
+  diskProblem,
   diskWarning,
   formatReadTime,
   memoryWarning,
@@ -28,7 +29,8 @@ export function resourceTotals(statuses: (ServerStatus | undefined)[]): Totals {
   const live = statuses.filter((s): s is ServerStatus => s?.state === 'online' && !s.problem)
   const cpu = live.filter((s) => s.cpus > 0 && s.cpuPercent >= 0)
   const memory = live.filter((s) => s.memTotalBytes > 0)
-  const disks = live.flatMap((s) => s.disks)
+  // Network storage is left out: several servers may have the same mounted.
+  const disks = live.flatMap((s) => ownDisks(s.disks))
   const sum = <T>(list: T[], value: (item: T) => number) => list.reduce((n, item) => n + value(item), 0)
 
   const cores = sum(cpu, (s) => s.cpus)
@@ -48,6 +50,24 @@ export function resourceTotals(statuses: (ServerStatus | undefined)[]): Totals {
     excluded: statuses.length - live.length - checking,
     checking,
   }
+}
+
+type Disk = ServerStatus['disks'][number]
+
+// The datasets of a ZFS pool all report the free space they share, so a pool
+// counts it once.
+function ownDisks(disks: Disk[]): Pick<Disk, 'usedBytes' | 'availBytes' | 'totalBytes'>[] {
+  const own = disks.filter((d) => !d.network && !d.problem)
+  const pools = new Map<string, { usedBytes: number; availBytes: number; totalBytes: number }>()
+  for (const d of own.filter((d) => d.fsType === 'zfs')) {
+    const name = d.device.split('/')[0]
+    const pool = pools.get(name) ?? { usedBytes: 0, availBytes: 0, totalBytes: 0 }
+    pool.usedBytes += d.usedBytes
+    pool.availBytes = Math.max(pool.availBytes, d.availBytes)
+    pool.totalBytes = pool.usedBytes + pool.availBytes
+    pools.set(name, pool)
+  }
+  return [...own.filter((d) => d.fsType !== 'zfs'), ...pools.values()]
 }
 
 function total(used: number, free: number, all: number): Total | null {
@@ -120,8 +140,10 @@ function alertsOf(server: Server, status: ServerStatus | undefined, since: strin
     ]
   }
   const alerts = status.disks
-    .filter((d) => d.percent >= DISK_WARN)
-    .map((d) => alert(`disk${d.mount}`, { message: diskWarning(d), actionLabel: 'Free up space' }))
+    .filter((d) => d.problem || d.percent >= DISK_WARN)
+    .map((d) =>
+      alert(`disk${d.mount}`, d.problem ? { message: diskProblem(d) } : { message: diskWarning(d), actionLabel: 'Free up space' }),
+    )
   if (status.memPercent >= MEMORY_WARN) alerts.push(alert('memory', { message: memoryWarning(status) }))
   if (status.cpuPercent >= CPU_WARN) alerts.push(alert('cpu', { message: cpuWarning(status) }))
   return alerts

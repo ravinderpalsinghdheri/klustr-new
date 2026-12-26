@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { api, type ServersService } from '@/lib/api'
 import { useUIStore } from '@/store/ui'
-import { serverById, useServersStore, type Server } from '@/store/servers'
+import { selectGroup, serverById, useServersStore, type Server } from '@/store/servers'
 import { inGroup, isReachable, listCount } from './health'
 import { LogsDialog } from './LogsDialog'
 import { OptionSelect } from './OptionSelect'
@@ -25,7 +25,7 @@ type Action = keyof typeof VERB
 export function ServicesView({ visible }: { visible: boolean }) {
   const servers = useServersStore((s) => s.servers)
   const status = useServersStore((s) => s.status)
-  const group = useServersStore((s) => s.group)
+  const group = useServersStore(selectGroup)
   const selectedId = useServersStore((s) => s.selectedId)
   const readOnly = useUIStore((s) => s.globalReadOnly)
   const [target, setTarget] = useState(selectedId ?? '')
@@ -147,7 +147,7 @@ export function ServicesView({ visible }: { visible: boolean }) {
     <div className="flex min-w-0 flex-1 flex-col">
       <ViewHeader
         title="Services"
-        count={loading > 0 && all.length === 0 ? 'Loading services…' : listCount(rows.length, all.length, 'service', chosen ? undefined : group) + (chosen ? ` on ${chosen.name}` : '')}
+        count={loading > 0 && all.length === 0 ? 'Loading services…' : listCount(rows.length, all.length, 'service', chosen ? undefined : (group?.name ?? null)) + (chosen ? ` on ${chosen.name}` : '')}
         below={
           <FilterChips<StateFilter>
             label="Filter by state"

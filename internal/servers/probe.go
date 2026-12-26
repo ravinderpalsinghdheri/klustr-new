@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/netip"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,15 +21,6 @@ const (
 	servicesWait   = 40 * time.Second
 	updatesTimeout = 3 * time.Minute
 )
-
-type Disk struct {
-	Mount      string `json:"mount"`
-	TotalBytes int64  `json:"totalBytes"`
-	UsedBytes  int64  `json:"usedBytes"`
-	// AvailBytes leaves out what the filesystem reserves for root.
-	AvailBytes int64 `json:"availBytes"`
-	Percent    int   `json:"percent"`
-}
 
 // Status is one reading of a server. Percentages are -1 when unknown.
 type Status struct {
@@ -99,9 +89,7 @@ echo "kernel $(uname -sr)"
 echo "host $(uname -n)"
 echo "client ${SSH_CONNECTION:-$SSH_CLIENT}"
 (. /etc/os-release 2>/dev/null; echo "os ${PRETTY_NAME:-Linux}")
-d=$(df -PTkl 2>/dev/null); [ -n "$d" ] || d=$(df -PTk 2>/dev/null)
-echo "$d" | tail -n +2 | sed 's/^/disk /'
-if command -v systemctl >/dev/null 2>&1; then
+` + linuxDisks + `if command -v systemctl >/dev/null 2>&1; then
 systemctl list-units --type=service --state=failed --plain --no-legend --no-pager 2>/dev/null | awk '{print "failed", $1}'
 systemctl list-units --type=service --all --plain --no-legend --no-pager ` + linuxNotable() + ` 2>/dev/null | sed 's/^/svc /'
 fi
@@ -191,6 +179,7 @@ func (m *Manager) check(ctx context.Context, id string, retry bool) (Status, err
 		return status, nil
 	}
 	status := parseProbe(res.stdout)
+	m.readNetworkDisks(ctx, s, &status)
 	c := m.conn(id)
 	c.mu.Lock()
 	status.Platform = c.platform
@@ -234,15 +223,10 @@ func percent(part, whole int64) int {
 	return int(min(100, max(0, (part*100+whole/2)/whole)))
 }
 
-// pseudoFilesystems hold no data of their own, or are full by design.
-var pseudoFilesystems = []string{
-	"tmpfs", "devtmpfs", "squashfs", "efivarfs", "iso9660", "udf", "ramfs", "erofs", "autofs", "nsfs", "fuse.snapfuse", "fuse.lxcfs",
-}
-
 func parseProbe(out string) Status {
 	st := blankStatus(StateOnline)
 	mem := map[string]int64{}
-	devices := map[string]bool{}
+	disks := diskList{}
 	for line := range strings.Lines(out) {
 		key, rest, _ := strings.Cut(strings.TrimRight(line, "\r\n"), " ")
 		rest = strings.TrimSpace(rest)
@@ -276,32 +260,8 @@ func parseProbe(out string) Status {
 			st.ConnectedFrom = clientAddress(rest)
 		case "os":
 			st.OS = rest
-		case "disk":
-			// device type blocks used available capacity mount, which may
-			// hold spaces.
-			if len(f) < 7 || slices.Contains(pseudoFilesystems, f[1]) {
-				continue
-			}
-			mount := strings.Join(f[6:], " ")
-			// Containers mount overlays; as the root it is the real disk.
-			if f[1] == "overlay" && mount != "/" {
-				continue
-			}
-			if atoi64(f[2]) == 0 || devices[f[0]] {
-				continue
-			}
-			devices[f[0]] = true
-			st.Disks = append(st.Disks, Disk{
-				Mount: mount, TotalBytes: atoi64(f[2]) << 10, UsedBytes: atoi64(f[3]) << 10, AvailBytes: atoi64(f[4]) << 10,
-				Percent: int(atoi64(strings.TrimSuffix(f[5], "%"))),
-			})
-		case "diskb":
-			if len(f) == 3 {
-				total := atoi64(f[1])
-				free := atoi64(f[2])
-				used := total - free
-				st.Disks = append(st.Disks, Disk{Mount: f[0], TotalBytes: total, UsedBytes: used, AvailBytes: free, Percent: percent(used, total)})
-			}
+		case "disk", "dferr", "netmount", "diskb":
+			disks.read(key, rest)
 		case "failed":
 			st.Failed = append(st.Failed, strings.TrimSuffix(rest, ".service"))
 		case "svc":
@@ -322,7 +282,7 @@ func parseProbe(out string) Status {
 		st.MemTotalBytes, st.MemUsedBytes = total, total-available
 		st.MemPercent = percent(st.MemUsedBytes, total)
 	}
-	slices.SortStableFunc(st.Disks, func(a, b Disk) int { return b.Percent - a.Percent })
+	st.Disks = disks.sorted()
 	return st
 }
 

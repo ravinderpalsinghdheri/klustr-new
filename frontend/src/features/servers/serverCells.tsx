@@ -4,10 +4,10 @@ import { HEALTH_TEXT, updateCount } from './health'
 import type { Total } from './overview'
 import { HealthLabel } from './parts'
 
-export type Row = { server: Server; status: ServerStatus | undefined; updates: UpdatesState | undefined }
+export type Row = { server: Server; status: ServerStatus | undefined; updates: UpdatesState | undefined; group: string }
 
 // The address is here unless it has a column of its own.
-export function ServerCell({ server, status, showAddress }: Row & { showAddress: boolean }) {
+export function ServerCell({ server, status, showAddress }: Pick<Row, 'server' | 'status'> & { showAddress: boolean }) {
   return (
     <div className="min-w-0">
       <div className="truncate font-medium">{server.name}</div>
@@ -47,7 +47,7 @@ export function UsageCell({
   )
 }
 
-export function UpdatesCell({ status, updates }: Row) {
+export function UpdatesCell({ status, updates }: Pick<Row, 'status' | 'updates'>) {
   const count = updateCount(updates)
   if (count > 0) return <span className="tabular-nums">{count}</span>
   if (updates?.data?.manager) return <span className="text-muted-foreground">Current</span>

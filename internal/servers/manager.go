@@ -187,6 +187,12 @@ func (m *Manager) Remove(id string) error {
 			next.Servers = append(next.Servers, s)
 		}
 	}
+	next.Groups = nil
+	for _, g := range m.data.Groups {
+		g = g.clone()
+		g.ServerIDs = slices.DeleteFunc(g.ServerIDs, func(member string) bool { return member == id })
+		next.Groups = append(next.Groups, g)
+	}
 	next.LastConnected = maps.Clone(next.LastConnected)
 	delete(next.LastConnected, id)
 	if err := m.saveLocked(next); err != nil {

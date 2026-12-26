@@ -1,13 +1,14 @@
-import { Activity, ChevronRight, Download, FileCode2, FolderTree, KeyRound, PanelLeftClose, PanelLeftOpen, Server } from 'lucide-react'
+import { Activity, ChevronRight, Download, FileCode2, Folders, FolderTree, KeyRound, PanelLeftClose, PanelLeftOpen, Server } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { SidebarResizeHandle } from '@/features/_shared/SidebarResizeHandle'
 import { cn } from '@/lib/utils'
-import { useServersStore, type ServersView } from '@/store/servers'
+import { selectGroup, useServersStore, type ServersView } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
 import { inGroup, updateCount } from './health'
 
 const ITEMS: { view: ServersView; label: string; icon: typeof Server; countLabel?: string }[] = [
   { view: 'all', label: 'All servers', icon: Server, countLabel: 'servers' },
+  { view: 'groups', label: 'Server Groups', icon: Folders, countLabel: 'groups' },
   { view: 'files', label: 'File manager', icon: FolderTree },
   { view: 'services', label: 'Services', icon: Activity, countLabel: 'failed services' },
   { view: 'updates', label: 'Updates', icon: Download, countLabel: 'updates waiting' },
@@ -26,12 +27,14 @@ export function ServersSidebar() {
   const view = useServersStore((s) => s.view)
   const setView = useServersStore((s) => s.setView)
   const servers = useServersStore((s) => s.servers)
-  const group = useServersStore((s) => s.group)
+  const group = useServersStore(selectGroup)
   const status = useServersStore((s) => s.status)
   const updates = useServersStore((s) => s.updates)
+  const groupCount = useServersStore((s) => s.groups.length)
   const scoped = servers.filter((s) => inGroup(s, group))
   const counts: Partial<Record<ServersView, number>> = {
     all: scoped.length,
+    groups: groupCount,
     services: scoped.reduce((n, s) => n + (status[s.id]?.failed.length ?? 0), 0),
     updates: scoped.reduce((n, s) => n + updateCount(updates[s.id]), 0),
   }

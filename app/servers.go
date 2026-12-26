@@ -30,6 +30,33 @@ func (a *App) RemoveServer(id string) error {
 	return a.servers.Remove(id)
 }
 
+func (a *App) ListServerGroups() []servers.Group {
+	return a.servers.Groups()
+}
+
+// SaveServerGroup creates a group with its servers, or renames and describes
+// the one with its ID.
+func (a *App) SaveServerGroup(group servers.Group) (servers.Group, error) {
+	return a.servers.SaveGroup(group)
+}
+
+func (a *App) AddServersToGroup(groupID string, serverIDs []string) error {
+	return a.servers.AddToGroup(groupID, serverIDs)
+}
+
+// RemoveServerFromGroup and RemoveServerGroup leave the servers in the list.
+func (a *App) RemoveServerFromGroup(groupID, serverID string) error {
+	return a.servers.RemoveFromGroup(groupID, serverID)
+}
+
+func (a *App) RemoveServerGroup(id string) error {
+	return a.servers.RemoveGroup(id)
+}
+
+func (a *App) SetServerGroups(serverID string, groupIDs []string) error {
+	return a.servers.SetServerGroups(serverID, groupIDs)
+}
+
 func (a *App) SetServerSecret(id, secret string) error {
 	return a.servers.SetSecret(id, secret)
 }

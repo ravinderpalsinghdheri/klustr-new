@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -14,6 +15,8 @@ import { Spinner } from '@/components/ui/spinner'
 import { ErrorBox } from '@/features/contexts/ErrorBox'
 import { api } from '@/lib/api'
 import { useServersStore, type Server } from '@/store/servers'
+import { GroupPicker } from './GroupPicker'
+import { groupsOf } from './groups'
 import { LabeledField } from './parts'
 import { EMPTY_SIGN_IN, type SignIn } from './signIn'
 import { SignInFields } from './SignInFields'
@@ -22,10 +25,10 @@ import { SuggestInput } from './SuggestInput'
 const ROLES = ['Web server', 'Database', 'Load balancer', 'CI runner', 'Backup', 'Control plane', 'Worker']
 
 export function ServerDialog({ server, onClose }: { server: Server | null; onClose: () => void }) {
-  const servers = useServersStore((s) => s.servers)
   const [name, setName] = useState(server?.name ?? '')
   const [host, setHost] = useState(server?.host ?? '')
-  const [group, setGroup] = useState(server?.group ?? '')
+  const [before] = useState(() => (server ? groupsOf(useServersStore.getState().groups, server.id).map((g) => g.id) : []))
+  const [groupIds, setGroupIds] = useState(before)
   const [role, setRole] = useState(server?.role ?? '')
   const [tags, setTags] = useState(server?.tags.join(', ') ?? '')
   const [signIn, setSignIn] = useState<SignIn>(
@@ -44,7 +47,6 @@ export function ServerDialog({ server, onClose }: { server: Server | null; onClo
         user: signIn.user,
         auth: signIn.auth,
         keyPath: signIn.keyPath,
-        group,
         role,
         tags: tags.split(','),
       }
@@ -54,6 +56,12 @@ export function ServerDialog({ server, onClose }: { server: Server | null; onClo
       return saved
     },
     onSuccess: async (saved) => {
+      if (groupIds !== before) {
+        // The server itself is saved by now, so this must not look like a failure to save it.
+        await api
+          .setServerGroups(saved.id, groupIds)
+          .catch((e) => toast.error(`${saved.name} is saved, but not its groups`, { description: String(e) }))
+      }
       const store = useServersStore.getState()
       // Editing the name or tags of a disconnected server does not connect to it.
       const disconnected = store.status[saved.id]?.state === 'disconnected'
@@ -97,16 +105,10 @@ export function ServerDialog({ server, onClose }: { server: Server | null; onClo
             </LabeledField>
             <SignInFields value={signIn} onChange={setSignIn} disabled={pending} />
             <div className="grid grid-cols-2 gap-3">
-              <LabeledField label="Group">
-                <SuggestInput
-                  label="Group"
-                  options={[...new Set(servers.map((s) => s.group).filter(Boolean))]}
-                  value={group}
-                  onChange={setGroup}
-                  placeholder="Production"
-                  disabled={pending}
-                />
-              </LabeledField>
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <span className="text-xs font-medium text-muted-foreground">Groups</span>
+                <GroupPicker selected={groupIds} onChange={setGroupIds} disabled={pending} />
+              </div>
               <LabeledField label="Role">
                 <SuggestInput label="Role" options={ROLES} value={role} onChange={setRole} placeholder="Database" disabled={pending} />
               </LabeledField>

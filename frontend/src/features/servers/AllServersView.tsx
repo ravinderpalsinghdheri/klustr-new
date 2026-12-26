@@ -6,8 +6,9 @@ import { detailLayout } from '@/features/_shared/detailLayout'
 import { DetailResizeHandle } from '@/features/_shared/DetailResizeHandle'
 import { useElementWidth } from '@/features/_shared/useElementWidth'
 import { isEditableTarget, isOverlayOpen } from '@/lib/dom'
-import { useServersStore } from '@/store/servers'
+import { selectGroup, useServersStore } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
+import { groupNames } from './groups'
 import { HEALTH_TEXT, inGroup, matchesFilter, matchesQuery, type StatusFilter } from './health'
 import { FilterInput } from './parts'
 import { ServerDetailPanel } from './ServerDetailPanel'
@@ -25,7 +26,8 @@ export function AllServersView() {
   const servers = useServersStore((s) => s.servers)
   const status = useServersStore((s) => s.status)
   const updates = useServersStore((s) => s.updates)
-  const group = useServersStore((s) => s.group)
+  const group = useServersStore(selectGroup)
+  const groups = useServersStore((s) => s.groups)
   const selectedId = useServersStore((s) => s.selectedId)
   const loaded = useServersStore((s) => s.loaded)
   const select = useServersStore((s) => s.select)
@@ -38,11 +40,11 @@ export function AllServersView() {
     () =>
       servers
         .filter((s) => inGroup(s, group))
-        .map((server) => ({ server, status: status[server.id], updates: updates[server.id] })),
-    [servers, status, updates, group],
+        .map((server) => ({ server, status: status[server.id], updates: updates[server.id], group: groupNames(groups, server.id) })),
+    [servers, groups, status, updates, group],
   )
-  const count = (f: StatusFilter) => rows.filter((r) => matchesFilter(f, r.status, r.updates)).length
-  const visible = rows.filter((r) => matchesFilter(filter, r.status, r.updates) && matchesQuery(r.server, query))
+  const count = (f: StatusFilter) => rows.filter((r) => matchesFilter(f, r.status)).length
+  const visible = rows.filter((r) => matchesFilter(filter, r.status) && matchesQuery(r.server, query, r.group))
   const selected = servers.find((s) => s.id === selectedId)
 
   const { attach, width } = useElementWidth<HTMLDivElement>()
@@ -82,7 +84,6 @@ export function AllServersView() {
               { id: 'online', label: 'Online', count: count('online') },
               { id: 'warning', label: 'Warning', count: count('warning'), className: HEALTH_TEXT.warning },
               { id: 'offline', label: 'Offline', count: count('offline'), className: HEALTH_TEXT.offline },
-              { id: 'updates', label: 'Needs Updates', count: count('updates') },
             ]}
           />
           <div className="ml-auto flex min-w-0 items-center gap-2">

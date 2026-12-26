@@ -38,7 +38,7 @@ const entry = (name: string, over: Partial<FileEntry> = {}): FileEntry => ({
 })
 const dir = (name: string) => entry(name, { type: 'dir', mode: 'drwxr-xr-x', perm: 0o755 })
 const server = (id: string) =>
-  model<Server>({ id, name: id, host: id, port: 22, user: 'me', auth: 'agent', keyPath: '', group: '', role: '', tags: [] })
+  model<Server>({ id, name: id, host: id, port: 22, user: 'me', auth: 'agent', keyPath: '', role: '', tags: [] })
 const status = (state: string, over: Partial<ServerStatus> = {}) =>
   model<ServerStatus>({ state, problem: '', needs: '', hostKey: { type: '', fingerprint: '' }, disks: [], failed: [], services: [], ...over })
 const transfer = (over: Partial<Transfer> = {}): Transfer => ({

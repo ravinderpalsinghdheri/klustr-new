@@ -16,7 +16,9 @@ vi.mock('@/lib/runtime', () => ({
   },
 }))
 vi.mock('@/lib/api', () => ({
-  api: { listServers: vi.fn(), checkServer: vi.fn(), checkServerUpdates: vi.fn().mockResolvedValue({ packages: [] }) },
+  api: {
+    listServers: vi.fn(), listServerGroups: vi.fn().mockResolvedValue([]), checkServer: vi.fn(), checkServerUpdates: vi.fn().mockResolvedValue({ packages: [] }),
+  },
 }))
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 

@@ -4,18 +4,19 @@ import { formatReadTime } from './health'
 import { formatCores, resourceTotals, serverAlerts } from './overview'
 
 const GIB = 1024 ** 3
+const own = { device: '', fsType: '', network: false, problem: '' }
 const server = (name: string) => ({ id: name, name }) as Server
 const status = (over: Partial<ServerStatus> = {}) =>
   ({
     state: 'online', problem: '', cpus: 4, cpuPercent: 50, memPercent: 25, memTotalBytes: 8 * GIB, memUsedBytes: 2 * GIB,
-    disks: [{ mount: '/', totalBytes: 100 * GIB, usedBytes: 40 * GIB, availBytes: 55 * GIB, percent: 43 }],
+    disks: [{ ...own, mount: '/', totalBytes: 100 * GIB, usedBytes: 40 * GIB, availBytes: 55 * GIB, percent: 43 }],
     lastConnectedAt: '', ...over,
   }) as ServerStatus
 
 it('weighs each server by its size and leaves out those without a live reading', () => {
   const big = status({ cpus: 12, cpuPercent: 10, memTotalBytes: 24 * GIB, memUsedBytes: 22 * GIB, disks: [
-    { mount: '/', totalBytes: 100 * GIB, usedBytes: 90 * GIB, availBytes: 5 * GIB, percent: 95 },
-    { mount: '/data', totalBytes: 200 * GIB, usedBytes: 0, availBytes: 190 * GIB, percent: 0 },
+    { ...own, mount: '/', totalBytes: 100 * GIB, usedBytes: 90 * GIB, availBytes: 5 * GIB, percent: 95 },
+    { ...own, mount: '/data', totalBytes: 200 * GIB, usedBytes: 0, availBytes: 190 * GIB, percent: 0 },
   ] })
   const totals = resourceTotals([status(), big, status({ state: 'offline' }), status({ problem: 'no /proc' }), undefined])
   expect(totals.cpu).toMatchObject({ total: 16, percent: 20 })
@@ -23,6 +24,17 @@ it('weighs each server by its size and leaves out those without a live reading',
   expect(totals.memory).toEqual({ used: 24 * GIB, free: 8 * GIB, total: 32 * GIB, percent: 75 })
   expect(totals.disk).toEqual({ used: 130 * GIB, free: 250 * GIB, total: 400 * GIB, percent: 34 })
   expect(totals).toMatchObject({ counted: 2, excluded: 2, checking: 1 })
+})
+
+it('counts a shared pool once and leaves network storage to its own server', () => {
+  const disk = { fsType: 'zfs', network: false, problem: '', totalBytes: 60, usedBytes: 10, availBytes: 50, percent: 17 }
+  const totals = resourceTotals([status({ disks: [
+    { ...disk, mount: '/tank', device: 'tank' },
+    { ...disk, mount: '/tank/home', device: 'tank/home', usedBytes: 30, totalBytes: 80 },
+    { ...disk, mount: '/mnt/nas', device: 'nas:/x', fsType: 'nfs4', network: true },
+    { ...disk, mount: '/broken', device: '', fsType: '', percent: -1, problem: 'Input/output error', totalBytes: 0, usedBytes: 0, availBytes: 0 },
+  ] })])
+  expect(totals.disk).toEqual({ used: 40, free: 50, total: 90, percent: 44 })
 })
 
 it('leaves out only the metric a server did not report, and has no total without data', () => {
@@ -39,8 +51,8 @@ it('lists what needs attention, critical first, and nothing else', () => {
   const alerts = serverAlerts([
     row('fine', {}),
     row('full', { memPercent: 93, cpuPercent: 99, disks: [
-      { mount: '/', totalBytes: 1, usedBytes: 1, availBytes: 0, percent: 88 },
-      { mount: '/data', totalBytes: 1, usedBytes: 1, availBytes: 0, percent: 85 },
+      { ...own, mount: '/', totalBytes: 1, usedBytes: 1, availBytes: 0, percent: 88 },
+      { ...own, mount: '/data', totalBytes: 1, usedBytes: 1, availBytes: 0, percent: 85 },
     ] }),
     row('down', { state: 'offline', problem: 'timeout' }),
     row('down-from-start', { state: 'offline', lastConnectedAt: at }),
