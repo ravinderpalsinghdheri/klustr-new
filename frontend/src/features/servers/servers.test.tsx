@@ -20,6 +20,7 @@ import { ServersSidebar } from './ServersSidebar'
 import { SessionDrawer } from './SessionDrawer'
 import { TelnetView } from './TelnetView'
 import { WorkspaceSwitch } from './WorkspaceSwitch'
+import { readWorkspace } from '@/store/ui.persistence'
 
 vi.mock('@/lib/api', () => {
   const calls: Record<string, ReturnType<typeof vi.fn>> = {}
@@ -111,6 +112,10 @@ it('switches the workspace, marks it and remembers it', async () => {
   expect(button('Servers').getAttribute('aria-pressed')).toBe('true')
   expect(useUIStore.getState().workspace).toBe('servers')
   expect(localStorage.getItem('klustr-workspace')).toBe('servers')
+  await click(button('Databases'))
+  expect(button('Databases').getAttribute('aria-pressed')).toBe('true')
+  expect(button('Servers').getAttribute('aria-pressed')).toBe('false')
+  expect(readWorkspace()).toBe('databases')
 })
 
 it('lists servers and opens one with its warning', async () => {

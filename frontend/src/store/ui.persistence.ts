@@ -406,7 +406,8 @@ export function persistCustomTags(map: Record<string, CustomTagDef>) {
 }
 
 export function readWorkspace(): Workspace {
-  return localStorage.getItem(WORKSPACE_KEY) === 'servers' ? 'servers' : 'cluster'
+  const saved = localStorage.getItem(WORKSPACE_KEY)
+  return saved === 'servers' || saved === 'databases' ? saved : 'cluster'
 }
 
 export function persistWorkspace(value: Workspace): void {

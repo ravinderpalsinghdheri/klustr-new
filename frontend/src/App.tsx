@@ -100,6 +100,7 @@ import { PortForwardIndicator } from '@/features/portforward/PortForwardIndicato
 import { TerminalButton } from '@/features/terminal/TerminalButton'
 import { TerminalDrawer } from '@/features/terminal/TerminalDrawer'
 import { ServersApp } from '@/features/servers/ServersApp'
+import { DatabasesApp } from '@/features/databases/DatabasesApp'
 import { DedicatedShellButton } from '@/features/shell/DedicatedShellButton'
 import { WorkspaceSwitch } from '@/features/servers/WorkspaceSwitch'
 import { Toaster } from '@/components/ui/sonner'
@@ -301,8 +302,8 @@ function groupViews(group: ResourceGroup): ResourceView[] {
 
 type NavEntry = { kind: 'view'; view: ResourceView } | { kind: 'crd'; key: string }
 
-// Both halves stay mounted once opened, so switching keeps shells, watches,
-// filters and the open resource. The hidden one ignores window shortcuts.
+// The cluster and server halves stay mounted once opened, so switching keeps shells, watches,
+// filters and the open resource. A hidden one ignores window shortcuts.
 function App() {
   const workspace = useUIStore((s) => s.workspace)
   const globalReadOnly = useUIStore((s) => s.globalReadOnly)
@@ -322,6 +323,7 @@ function App() {
           <ServersApp />
         </div>
       )}
+      {workspace === 'databases' && <DatabasesApp />}
     </>
   )
 }

@@ -4,6 +4,7 @@ import { SegmentedSwitch } from './SegmentedSwitch'
 const OPTIONS: { id: Workspace; label: string }[] = [
   { id: 'cluster', label: 'Cluster' },
   { id: 'servers', label: 'Servers' },
+  { id: 'databases', label: 'Databases' },
 ]
 
 export function WorkspaceSwitch() {
