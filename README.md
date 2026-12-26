@@ -239,6 +239,6 @@ Full guide: [`CONTRIBUTING.md`](CONTRIBUTING.md). Bug reports go through the [`b
 
 Klustr is licensed under the [Apache License 2.0](LICENSE). The screenshots, demo video and other documentation under [`docs/`](docs) are licensed under [CC BY 4.0](docs/LICENSE).
 
-## Acknowledgments
+### Acknowledgments
 
 Built on the shoulders of: [Wails](https://wails.io/), [client-go](https://github.com/kubernetes/client-go), [React](https://react.dev/), [shadcn/ui](https://ui.shadcn.com/), [Tailwind CSS](https://tailwindcss.com/), [TanStack Table / Query](https://tanstack.com/), [xterm.js](https://xtermjs.org/), [Monaco Editor](https://microsoft.github.io/monaco-editor/), [Zustand](https://zustand-demo.pmnd.rs/), [Vite](https://vitejs.dev/), [mise](https://mise.jdx.dev/).
