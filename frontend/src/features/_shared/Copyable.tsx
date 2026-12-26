@@ -10,6 +10,7 @@ type CopyButtonProps = {
   // When set, the toast reads "Copied <toastLabel>" instead of echoing the value
   // — use it for large/multiline payloads where echoing the value is noise.
   toastLabel?: string
+  title?: string
 }
 
 export function CopyButton({
@@ -18,6 +19,7 @@ export function CopyButton({
   className,
   iconClassName = 'size-3',
   toastLabel,
+  title,
 }: CopyButtonProps) {
   const [copied, setCopied] = useState(false)
 
@@ -39,6 +41,7 @@ export function CopyButton({
       type="button"
       onClick={onCopy}
       aria-label={ariaLabel}
+      title={title}
       className={[
         'rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground',
         className,
@@ -59,14 +62,17 @@ type Props = {
   value: string
   children?: ReactNode
   className?: string
+  // The tooltip of the copy button.
+  title?: string
 }
 
-export function Copyable({ value, children, className }: Props) {
+export function Copyable({ value, children, className, title }: Props) {
   return (
     <span className={['group inline-flex items-center gap-1', className].filter(Boolean).join(' ')}>
       <span>{children ?? value}</span>
       <CopyButton
         value={value}
+        title={title}
         className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
       />
     </span>

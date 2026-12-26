@@ -805,6 +805,24 @@ it('shows the saved SSH port between the client address and the LAN address', as
   expect(connection()).toContain('SSH Port2222Local System LAN IP')
 })
 
+it('copies the address, client address, port and LAN address each on its own', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  useServersStore.setState({
+    servers: [server('web')], loaded: true, selectedId: 'web',
+    status: { web: reading({ connectedFrom: '203.0.113.7', lanIP: '192.168.1.100' }) },
+  })
+  await render(<AllServersView />)
+  const copies = () => [...container.querySelectorAll<HTMLButtonElement>('aside section:last-of-type button[title=Copy]')]
+  for (const copy of copies()) await click(copy)
+  expect(writeText.mock.calls.flat()).toEqual(['me@10.0.0.3', '203.0.113.7', '22', '192.168.1.100'])
+
+  await act(async () => useServersStore.setState({ servers: [server('web', { port: 2222 })], status: { web: reading({ connectedFrom: '', lanIP: '' }) } }))
+  writeText.mockClear()
+  for (const copy of copies()) await click(copy)
+  expect(writeText.mock.calls.flat()).toEqual(['me@10.0.0.3:2222', '2222'])
+})
+
 it('lists updates again once the packages of a server changed, or after a failure', async () => {
   useServersStore.setState({ servers: [server('web')], loaded: true })
   const check = async (packageState: string) => {

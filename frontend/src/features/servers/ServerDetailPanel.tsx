@@ -189,21 +189,22 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
           <Field label="Last updated">{formatReadTime(lastRead)}</Field>
           <Field label="Address" mono>
             <span className="allow-select">
-              {server.user}@{server.host}
-              {server.port === 22 ? '' : `:${server.port}`}
+              <Copyable value={`${server.user}@${server.host}${server.port === 22 ? '' : `:${server.port}`}`} title="Copy" />
             </span>
           </Field>
           <Field label="Connected From" mono={!!status?.connectedFrom}>
             <span title="The client address the server sees this SSH connection come from">
-              {status?.connectedFrom ? <Copyable value={status.connectedFrom} /> : 'Unknown'}
+              {status?.connectedFrom ? <Copyable value={status.connectedFrom} title="Copy" /> : 'Unknown'}
             </span>
           </Field>
           <Field label="SSH Port" mono>
-            <span className="allow-select">{server.port}</span>
+            <span className="allow-select">
+              <Copyable value={String(server.port)} title="Copy" />
+            </span>
           </Field>
           <Field label="Local System LAN IP" mono={!!status?.lanIP}>
             <span title="This computer's own address on its Ethernet or Wi-Fi network">
-              {status?.lanIP ? <Copyable value={status.lanIP} /> : 'Unknown'}
+              {status?.lanIP ? <Copyable value={status.lanIP} title="Copy" /> : 'Unknown'}
             </span>
           </Field>
           {server.role && <Field label="Role">{server.role}</Field>}
