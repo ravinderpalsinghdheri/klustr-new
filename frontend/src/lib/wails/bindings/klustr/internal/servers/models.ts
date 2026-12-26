@@ -127,6 +127,11 @@ export interface Status {
     "failed": string[] | null;
     "services": Service[] | null;
     "checkedAt": string;
+
+    /**
+     * LastConnectedAt is the last sign-in, "" when there was none.
+     */
+    "lastConnectedAt": string;
 }
 
 /**

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -148,6 +149,10 @@ func (m *Manager) Update(s Server) (Server, error) {
 	next := m.data
 	next.Servers = slices.Clone(m.data.Servers)
 	next.Servers[i] = s
+	if old.Host != s.Host || old.Port != s.Port {
+		next.LastConnected = maps.Clone(next.LastConnected)
+		delete(next.LastConnected, s.ID)
+	}
 	if err := m.saveLocked(next); err != nil {
 		m.mu.Unlock()
 		return s, err
@@ -176,6 +181,8 @@ func (m *Manager) Remove(id string) error {
 			next.Servers = append(next.Servers, s)
 		}
 	}
+	next.LastConnected = maps.Clone(next.LastConnected)
+	delete(next.LastConnected, id)
 	if err := m.saveLocked(next); err != nil {
 		m.mu.Unlock()
 		return err
@@ -302,6 +309,29 @@ func (m *Manager) SetConnectionCallback(cb func(serverID string)) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.onConn = cb
+}
+
+// noteConnected remembers when id was signed in to. Failing to save that is no
+// reason to refuse the connection.
+func (m *Manager) noteConnected(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !slices.ContainsFunc(m.data.Servers, func(s Server) bool { return s.ID == id }) {
+		return
+	}
+	next := m.data
+	next.LastConnected = maps.Clone(next.LastConnected)
+	if next.LastConnected == nil {
+		next.LastConnected = map[string]string{}
+	}
+	next.LastConnected[id] = now()
+	_ = m.saveLocked(next)
+}
+
+func (m *Manager) lastConnected(id string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.data.LastConnected[id]
 }
 
 func (m *Manager) connectionChanged(id string) {

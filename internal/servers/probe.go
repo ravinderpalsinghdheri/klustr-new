@@ -53,6 +53,8 @@ type Status struct {
 	Failed        []string  `json:"failed"`
 	Services      []Service `json:"services"`
 	CheckedAt     string    `json:"checkedAt"`
+	// LastConnectedAt is the last sign-in, "" when there was none.
+	LastConnectedAt string `json:"lastConnectedAt"`
 }
 
 const (
@@ -133,6 +135,12 @@ func blankStatus(state string) Status {
 // retry also tries again after a refused sign-in, which is otherwise left
 // alone until the user changes something.
 func (m *Manager) Check(ctx context.Context, id string, retry bool) (Status, error) {
+	status, err := m.check(ctx, id, retry)
+	status.LastConnectedAt = m.lastConnected(id)
+	return status, err
+}
+
+func (m *Manager) check(ctx context.Context, id string, retry bool) (Status, error) {
 	s, err := m.server(id)
 	if err != nil {
 		return blankStatus(StateOffline), err

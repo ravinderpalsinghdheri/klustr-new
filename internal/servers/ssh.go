@@ -302,6 +302,7 @@ func (m *Manager) connect(ctx context.Context, s Server) (*ssh.Client, string, e
 	}
 	c.client, c.platform, c.loggedOut, c.held = client, platform, false, false
 	go m.watch(s.ID, c, client)
+	m.noteConnected(s.ID)
 	m.connectionChanged(s.ID)
 	return client, platform, nil
 }

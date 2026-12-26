@@ -1,115 +1,16 @@
 import { useMemo, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { useServersStore, type Server, type ServerStatus, type UpdatesState } from '@/store/servers'
-import {
-  CPU_WARN,
-  DISK_WARN,
-  MEMORY_WARN,
-  formatUptime,
-  fullestDisk,
-  inGroup,
-  matchesFilter,
-  matchesQuery,
-  percentLabel,
-  serverHealth,
-  updateCount,
-  type StatusFilter,
-} from './health'
-import { FilterInput, HealthLabel, ViewHeader } from './parts'
+import { ColumnControls } from '@/features/_shared/ColumnControls'
+import { useServersStore } from '@/store/servers'
+import { inGroup, matchesFilter, matchesQuery, type StatusFilter } from './health'
+import { FilterInput, ViewHeader } from './parts'
 import { ServerDetailPanel } from './ServerDetailPanel'
-import { ConnectionButton } from './ConnectionButton'
 import { RefreshControls } from './RefreshControls'
 import { ServerDialog } from './ServerDialog'
-import { FilterChips, ServersTable, type Column } from './ServersTable'
-
-type Row = { server: Server; status: ServerStatus | undefined; updates: UpdatesState | undefined }
-
-function Percent({ value, warnAt }: { value: number | undefined; warnAt: number }) {
-  return (
-    <span
-      className={
-        value !== undefined && value >= warnAt
-          ? 'font-semibold tabular-nums text-amber-600 dark:text-amber-400'
-          : 'tabular-nums'
-      }
-    >
-      {percentLabel(value)}
-    </span>
-  )
-}
-
-function UpdatesCell({ status, updates }: Row) {
-  const count = updateCount(updates)
-  if (count > 0) return <span className="tabular-nums">{count}</span>
-  if (updates?.data?.manager) return <span className="text-muted-foreground">Current</span>
-  return (
-    <span className="text-muted-foreground">
-      {status?.state === 'online' && !updates?.data && !updates?.error ? 'Checking…' : 'Unknown'}
-    </span>
-  )
-}
-
-const HEALTH_ORDER = { offline: 0, warning: 1, checking: 2, online: 3 }
-
-const COLUMNS: Column<Row>[] = [
-  {
-    id: 'name',
-    header: 'Name',
-    sort: (r) => r.server.name,
-    cell: ({ server }) => (
-      <div className="min-w-0">
-        <div className="truncate font-medium">{server.name}</div>
-        <div className="truncate font-mono text-[11px] text-muted-foreground">{server.host}</div>
-      </div>
-    ),
-  },
-  {
-    id: 'status',
-    header: 'Status',
-    sort: (r) => HEALTH_ORDER[serverHealth(r.status).kind],
-    cell: (r) => <HealthLabel status={r.status} />,
-  },
-  { id: 'role', header: 'Role', sort: (r) => r.server.role, cell: (r) => r.server.role || '–' },
-  {
-    id: 'cpu',
-    header: 'CPU',
-    sort: (r) => r.status?.cpuPercent ?? -1,
-    cell: (r) => <Percent value={r.status?.cpuPercent} warnAt={CPU_WARN} />,
-  },
-  {
-    id: 'memory',
-    header: 'Memory',
-    sort: (r) => r.status?.memPercent ?? -1,
-    cell: (r) => <Percent value={r.status?.memPercent} warnAt={MEMORY_WARN} />,
-  },
-  {
-    id: 'disk',
-    header: 'Disk',
-    sort: (r) => fullestDisk(r.status)?.percent ?? -1,
-    cell: (r) => <Percent value={fullestDisk(r.status)?.percent} warnAt={DISK_WARN} />,
-  },
-  { id: 'updates', header: 'Updates', sort: (r) => updateCount(r.updates), cell: (r) => <UpdatesCell {...r} /> },
-  {
-    id: 'os',
-    header: 'OS',
-    className: '@max-5xl:hidden',
-    sort: (r) => r.status?.os ?? '',
-    cell: (r) => <span className="text-muted-foreground">{r.status?.os || '–'}</span>,
-  },
-  {
-    id: 'uptime',
-    header: 'Uptime',
-    className: '@max-5xl:hidden',
-    sort: (r) => r.status?.uptimeSeconds ?? 0,
-    cell: (r) => (
-      <span className="whitespace-nowrap text-muted-foreground">
-        {r.status?.uptimeSeconds ? formatUptime(r.status.uptimeSeconds) : '–'}
-      </span>
-    ),
-  },
-  { id: 'actions', header: 'Actions', className: 'text-right', cell: (r) => <ConnectionButton server={r.server} inTable /> },
-]
+import type { Row } from './serverCells'
+import { useServerColumns } from './serverColumns'
+import { FilterChips, ServersTable } from './ServersTable'
 
 export function AllServersView() {
   const servers = useServersStore((s) => s.servers)
@@ -119,6 +20,7 @@ export function AllServersView() {
   const selectedId = useServersStore((s) => s.selectedId)
   const loaded = useServersStore((s) => s.loaded)
   const select = useServersStore((s) => s.select)
+  const { columns, table, reset } = useServerColumns()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<StatusFilter>('all')
   const [dialog, setDialog] = useState<'add' | 'edit' | null>(null)
@@ -158,6 +60,10 @@ export function AllServersView() {
           }
         >
           <FilterInput value={query} onChange={setQuery} placeholder="Filter by name, IP or tag" />
+          {/* WebKitGTK delivers no dragover or drop for a drag that carries no data, and the menu sets none. */}
+          <span className="contents" onDragStart={(e) => e.dataTransfer.setData('application/x-klustr-column', '1')}>
+            <ColumnControls table={table} onReset={reset} />
+          </span>
           <Button size="sm" onClick={() => setDialog('add')}>
             <Plus />
             Add server
@@ -165,7 +71,7 @@ export function AllServersView() {
         </ViewHeader>
         <ServersTable
           label="Servers"
-          columns={COLUMNS}
+          columns={columns}
           rows={visible}
           rowKey={(r) => r.server.id}
           selectedKey={selectedId}

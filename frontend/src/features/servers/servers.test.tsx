@@ -6,6 +6,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
 import { model } from '@/test/model'
 import { useServersStore, type Server, type ServerStatus } from '@/store/servers'
+import { useTablePrefs } from '@/store/tablePrefs'
 import { useUIStore } from '@/store/ui'
 import { readServerRefresh, SERVER_REFRESH_KEY } from '@/store/ui.persistence'
 import { AllServersView } from './AllServersView'
@@ -54,6 +55,7 @@ beforeEach(() => {
   localStorage.clear()
   useUIStore.setState(ui, true)
   useServersStore.setState(initial, true)
+  useTablePrefs.setState({ byKind: {} })
   for (const fn of Object.values(mocked)) fn.mockReset().mockResolvedValue([])
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -469,4 +471,54 @@ it('suggests groups and roles, and still takes any text', async () => {
   await click(document.querySelectorAll<HTMLElement>('[role=option]')[1])
   expect(field('Role').value).toBe('Database')
   expect(document.querySelector('datalist, select')).toBeNull()
+})
+
+it('hides, shows, reorders and resets the server columns', async () => {
+  useServersStore.setState({
+    servers: [server('b', { role: 'Web', group: 'Live', tags: ['x', 'y'] }), server('a')],
+    loaded: true,
+    status: { b: reading({ lastConnectedAt: '2026-01-02T03:04:05Z' }), a: reading({ lastConnectedAt: '' }) },
+  })
+  await render(<AllServersView />)
+  const heads = () => [...container.querySelectorAll('th')].map((th) => th.textContent)
+  const standard = ['Name', 'Status', 'Role', 'CPU', 'Memory', 'Disk', 'Updates', 'OS', 'Uptime', 'Actions']
+  expect(heads()).toEqual(standard)
+
+  await click(button('Columns'))
+  const item = (label: string) => [...document.querySelectorAll('li[draggable]')].find((li) => li.textContent === label)!
+  const box = (label: string) => item(label).querySelector('input')!
+  expect([...document.querySelectorAll('li[draggable]')].map((li) => li.textContent)).toEqual([
+    'Name', 'IP Address', 'Status', 'Role', 'CPU', 'Memory', 'Disk', 'Updates', 'OS', 'Uptime', 'Last Connected', 'Group', 'Tags',
+  ])
+  const setData = vi.fn()
+  const drag = async (from: string, to: string) => {
+    for (const [type, label] of [['dragstart', from], ['dragover', to], ['drop', to]]) {
+      const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer: { setData } })
+      await act(async () => item(label).dispatchEvent(event))
+    }
+  }
+  // Moving a column first must not bring the hidden ones out.
+  await drag('CPU', 'Name')
+  expect(setData).toHaveBeenCalledOnce()
+  expect(heads()).toEqual(['CPU', 'Name', 'Status', 'Role', 'Memory', 'Disk', 'Updates', 'OS', 'Uptime', 'Actions'])
+  for (const label of ['Tags', 'Group', 'Last Connected', 'Memory']) await click(box(label))
+  expect(heads()).toEqual(['CPU', 'Name', 'Status', 'Role', 'Disk', 'Updates', 'OS', 'Uptime', 'Last Connected', 'Group', 'Tags', 'Actions'])
+  const row = (name: string) => [...container.querySelectorAll('tbody tr')].find((tr) => tr.textContent?.includes(`10.0.0.1`) && tr.querySelector(`[aria-label$=" ${name}"]`))!
+  expect(row('b').textContent).toContain('Livex, y')
+  expect(row('a').textContent).toContain('Never')
+  // It is what the next start reads.
+  expect(JSON.parse(localStorage.getItem('klustr.tablePrefs')!).state.byKind['server-manager/servers'].order[0]).toBe('cpu')
+
+  // Sorting, selecting and filtering go on working.
+  await click([...container.querySelectorAll<HTMLElement>('th button')].find((b) => b.textContent === 'Name')!)
+  expect([...container.querySelectorAll('tbody tr td:nth-child(2) .font-medium')].map((n) => n.textContent)).toEqual(['a', 'b'])
+  await click(row('a') as HTMLElement)
+  expect(useServersStore.getState().selectedId).toBe('a')
+
+  for (const label of ['CPU', 'Status', 'Role', 'Disk', 'Updates', 'OS', 'Uptime', 'Last Connected', 'Group', 'Tags']) await click(box(label))
+  expect(heads()).toEqual(['Name', 'Actions'])
+  expect(box('Name').disabled).toBe(true)
+
+  await click(button('Reset'))
+  expect(heads()).toEqual(standard)
 })

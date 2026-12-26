@@ -61,6 +61,8 @@ type fileData struct {
 	Servers  []Server   `json:"servers"`
 	Runbooks []Runbook  `json:"runbooks"`
 	Keys     []savedKey `json:"keys,omitempty"`
+	// LastConnected holds when each server was last signed in to, by ID.
+	LastConnected map[string]string `json:"lastConnected,omitempty"`
 }
 
 func defaultDir() string {

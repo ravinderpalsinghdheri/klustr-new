@@ -350,3 +350,31 @@ func TestDisconnectWaitsForATask(t *testing.T) {
 		t.Error("cut off a running task")
 	}
 }
+
+func TestLastConnected(t *testing.T) {
+	ts := newTestServer(t)
+	m, id := connected(t, ts)
+	if got := m.lastConnected(id); got != "" {
+		t.Errorf("connected at %q before signing in", got)
+	}
+	at := wantState(t, m, id, StateOnline).LastConnectedAt
+	if at == "" {
+		t.Fatal("the sign-in was not noted")
+	}
+	if err := m.Disconnect(id); err != nil {
+		t.Fatal(err)
+	}
+	// It outlives both the connection and the app.
+	if got := wantState(t, m, id, StateDisconnected).LastConnectedAt; got != at {
+		t.Errorf("after disconnecting: %q, want %q", got, at)
+	}
+	if got := newManagerAt(m.dir).lastConnected(id); got != at {
+		t.Errorf("after a restart: %q, want %q", got, at)
+	}
+	if err := m.Remove(id); err != nil {
+		t.Fatal(err)
+	}
+	if got := newManagerAt(m.dir).lastConnected(id); got != "" {
+		t.Errorf("a removed server keeps %q", got)
+	}
+}
