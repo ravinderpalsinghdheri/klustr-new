@@ -1,12 +1,10 @@
 import { useEffect, useState } from 'react'
 import { ArrowUpCircle, Boxes, Folder, Network } from 'lucide-react'
-import { SiGithub } from './brandIcons'
+import { AppVersionLink } from './AppVersionLink'
 import { useActiveContexts, useIsAggregated, useUIStore } from '@/store/ui'
 import { usePortForwards } from '@/store/portForwards'
 import { api, type UpdateResult } from '@/lib/api'
 import { BrowserOpenURL } from '@/lib/runtime'
-
-const REPO_URL = 'https://github.com/SametKUM/klustr'
 
 const PING_INTERVAL_MS = 25_000
 const SLOW_THRESHOLD_MS = 300
@@ -21,21 +19,7 @@ export function StatusBar() {
   const portForwards = usePortForwards((s) => s.list)
   const healthByCtx = useUIStore((s) => s.contextHealth)
   const setHealthByCtx = useUIStore((s) => s.setContextHealth)
-  const [appVersion, setAppVersion] = useState<string | null>(null)
   const [update, setUpdate] = useState<UpdateResult | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    api
-      .version()
-      .then((v) => {
-        if (!cancelled) setAppVersion(v)
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -253,15 +237,7 @@ export function StatusBar() {
           <span>{update.latest}</span>
         </button>
       )}
-      <button
-        type="button"
-        onClick={() => BrowserOpenURL(REPO_URL)}
-        className="inline-flex items-center gap-1 font-mono text-muted-foreground/80 transition-colors hover:text-foreground"
-        title="Open Infrastructure on GitHub"
-      >
-        <SiGithub className="size-3" />
-        {appVersion && <span>Infrastructure {appVersion}</span>}
-      </button>
+      <AppVersionLink />
     </footer>
   )
 }

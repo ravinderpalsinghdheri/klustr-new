@@ -51,7 +51,7 @@ export function OptionSelect({
           size={size}
           aria-label={`${label}: ${current ?? placeholder ?? ''}`}
           disabled={disabled}
-          className={cn('justify-between', size === 'sm' && 'text-xs', className)}
+          className={cn('justify-between', className)}
           onKeyDown={(e) => {
             if (e.key !== 'ArrowUp') return
             e.preventDefault()

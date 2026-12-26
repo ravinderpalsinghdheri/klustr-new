@@ -6,7 +6,7 @@ import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { isActive, useServerFiles, type Transfer } from '@/store/serverFiles'
 import { useServersStore } from '@/store/servers'
-import { formatBytes, isReachable } from '../health'
+import { formatBytes, HEALTH_TEXT, isReachable } from '../health'
 import { formatLeft, plural } from './fileInfo'
 import { transferTitle } from './transferText'
 
@@ -38,7 +38,7 @@ export function TransferList() {
   const running = transfers.filter(isActive).length
   return (
     <section aria-label="Transfers" className="shrink-0 border-t border-border">
-      <div className="flex h-8 items-center gap-2 px-3 text-xs">
+      <div className="flex h-9 items-center gap-2 px-4 text-xs">
         <button type="button" className="flex items-center gap-1 font-medium" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
           Transfers
@@ -79,7 +79,7 @@ function TransferRow({ transfer: t }: { transfer: Transfer }) {
           running && formatLeft(t.secondsLeft),
         ].filter(Boolean)
   return (
-    <li className="flex items-center gap-3 border-b border-border/60 px-3 py-1.5 text-xs last:border-b-0">
+    <li className="flex items-center gap-3 border-b border-border px-4 py-1.5 text-xs last:border-b-0">
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
           <span className="truncate font-medium">{transferTitle(t)}</span>
@@ -87,8 +87,8 @@ function TransferRow({ transfer: t }: { transfer: Transfer }) {
           <span
             className={cn(
               'w-16 shrink-0 text-right tabular-nums',
-              t.state === 'failed' && 'text-destructive',
-              t.state === 'succeeded' && 'text-emerald-600 dark:text-emerald-400',
+              t.state === 'failed' && HEALTH_TEXT.offline,
+              t.state === 'succeeded' && HEALTH_TEXT.online,
             )}
           >
             {running ? (deleting || t.counting ? 'Working' : `${percent}%`) : STATE[t.state]}

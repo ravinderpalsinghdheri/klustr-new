@@ -7,10 +7,10 @@ import { ClipboardSetText } from '@/lib/runtime'
 import { useUIStore } from '@/store/ui'
 import { useServersStore, type Server } from '@/store/servers'
 import { AddKeyDialog } from './AddKeyDialog'
-import { inGroup, isReachable } from './health'
+import { inGroup, isReachable, listCount } from './health'
 import { InstallKeyDialog } from './InstallKeyDialog'
 import { KeyDetailsDialog, KeyStatus, RenameKeyDialog } from './KeyDialogs'
-import { ConfirmDialog, ViewHeader } from './parts'
+import { ConfirmDialog, SectionHeading, ViewHeader } from './parts'
 import { ServerDialog } from './ServerDialog'
 import { ServersTable, type Column } from './ServersTable'
 import { AUTH_LABELS } from './signIn'
@@ -53,6 +53,7 @@ export function KeysView() {
       .then(() => useServersStore.getState().check(server.id, true))
       .catch((e) => toast.error('The host key was not removed', { description: String(e) }))
 
+  const reached = servers.filter((s) => inGroup(s, group))
   const access: Column<Server>[] = [
     { id: 'name', header: 'Server', sort: (s) => s.name, cell: (s) => <span className="font-medium">{s.name}</span> },
     { id: 'user', header: 'User', sort: (s) => s.user, cell: (s) => <span className="font-mono text-xs">{s.user}</span> },
@@ -94,25 +95,35 @@ export function KeysView() {
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      <ViewHeader title="Keys and access" />
-      <section aria-label="Keys on this computer" className="max-h-[45%] shrink-0 overflow-y-auto">
-        <h2 className="px-4 pt-3 pb-1 text-xs font-medium text-muted-foreground">Keys on this computer</h2>
+      <ViewHeader
+        title="Keys and access"
+        count={`${listCount(keys?.length ?? 0, keys?.length ?? 0, 'key')}, ${listCount(reached.length, reached.length, 'server', group)}`}
+      >
+        <Button size="sm" onClick={() => setAdding(true)}>
+          <Plus />
+          Add SSH Key
+        </Button>
+      </ViewHeader>
+      <section aria-label="Keys on this computer" className="max-h-[45%] shrink-0 overflow-y-auto border-b border-border">
+        <SectionHeading className="px-4 pt-3 pb-1">Keys on this computer</SectionHeading>
         {keys?.length === 0 && (
           <p className="px-4 pb-3 text-xs text-muted-foreground">
             No key pairs in ~/.ssh and none in the SSH agent. Create one with ssh-keygen.
           </p>
         )}
         {keys?.map((key) => (
-          <div key={key.fingerprint} className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5 border-t border-border/60 px-4 py-2 text-xs first-of-type:border-t-0">
+          <div key={key.fingerprint} className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5 border-t border-border px-4 py-1.5 text-xs transition-colors first-of-type:border-t-0 hover:bg-muted/50">
             <div className="min-w-64 flex-1">
-              <div className="truncate font-medium">{key.name || key.path || key.comment || 'Key in the SSH agent'}</div>
+              <div className="truncate text-sm font-medium">{key.name || key.path || key.comment || 'Key in the SSH agent'}</div>
               {key.name && (
                 <div className="allow-select truncate font-mono text-[11px] text-muted-foreground" title={key.path}>
                   {key.path}
                 </div>
               )}
-              <div className="allow-select truncate font-mono text-[11px] text-muted-foreground">
-                {key.type} · {key.fingerprint}
+              <div className="allow-select flex font-mono text-[11px] whitespace-pre text-muted-foreground">
+                <span className="truncate">
+                  {key.type} · {key.fingerprint}
+                </span>
                 {' · '}
                 <KeyStatus localKey={key} />
               </div>
@@ -147,17 +158,11 @@ export function KeysView() {
           </div>
         ))}
       </section>
-      <div className="shrink-0 border-b border-border px-4 pt-1 pb-3">
-        <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
-          <Plus />
-          Add SSH Key
-        </Button>
-      </div>
-      <h2 className="px-4 pt-3 pb-1 text-xs font-medium text-muted-foreground">Access to servers</h2>
+      <SectionHeading className="px-4 pt-3 pb-1">Access to servers</SectionHeading>
       <ServersTable
         label="Access to servers"
         columns={access}
-        rows={servers.filter((s) => inGroup(s, group))}
+        rows={reached}
         rowKey={(s) => s.id}
         empty="No servers yet."
       />

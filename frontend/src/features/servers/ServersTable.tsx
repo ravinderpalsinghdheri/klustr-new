@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 export type Column<T> = {
@@ -51,12 +52,12 @@ export function ServersTable<T>({
                 <th
                   key={c.id}
                   aria-sort={active ? (sort.desc ? 'descending' : 'ascending') : undefined}
-                  className={cn('px-3 py-2 text-left align-middle text-xs font-medium whitespace-nowrap text-muted-foreground', c.className)}
+                  className={cn('px-3 py-2 text-left align-middle text-xs font-medium tracking-wide whitespace-nowrap text-muted-foreground select-none hover:text-foreground', c.className)}
                 >
                   {c.sort ? (
                     <button
                       type="button"
-                      className="inline-flex items-center gap-1 rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       onClick={() => setSort(!active ? { id: c.id, desc: false } : sort.desc ? null : { id: c.id, desc: true })}
                     >
                       {c.header}
@@ -103,10 +104,10 @@ export function ServersTable<T>({
                   })
                 }
                 className={cn(
-                  'border-b border-border last:border-b-0',
+                  'border-b border-border transition-colors last:border-b-0 hover:bg-muted/50',
                   onRowClick &&
-                    'cursor-pointer outline-none hover:bg-muted/50 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
-                  selected && 'bg-accent text-accent-foreground hover:bg-accent',
+                    'cursor-pointer outline-none select-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
+                  selected && 'bg-accent text-accent-foreground outline-1 -outline-offset-1 outline-primary/40',
                 )}
               >
                 {columns.map((c) => (
@@ -135,21 +136,18 @@ export function FilterChips<T extends string>({
   onChange: (value: T) => void
 }) {
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
+    <div role="group" aria-label={label} className="-ml-2 flex flex-wrap gap-1">
       {options.map((o) => (
-        <button
+        <Button
           key={o.id}
-          type="button"
+          size="xs"
+          variant={value === o.id ? 'secondary' : 'ghost'}
           aria-pressed={value === o.id}
           onClick={() => onChange(o.id)}
-          className={cn(
-            'inline-flex h-6 items-center gap-1 rounded-full border px-2.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
-            value === o.id ? 'border-primary bg-primary/15' : 'border-border hover:bg-muted',
-            o.className,
-          )}
+          className={o.className}
         >
           {o.label} <span className="tabular-nums">{o.count}</span>
-        </button>
+        </Button>
       ))}
     </div>
   )

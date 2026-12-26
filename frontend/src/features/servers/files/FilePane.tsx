@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronRight, CornerLeftUp, RefreshCw, Server as ServerIcon, X } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronRight, ChevronsUpDown, CornerLeftUp, RefreshCw, Server as ServerIcon, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuSub,
@@ -20,11 +20,11 @@ import { FilterInput, HealthLabel } from '../parts'
 import { crumbs, fileLook, filterEntries, isFolder, parentPath, plural, sortEntries } from './fileInfo'
 import { openCommand, paneMenu, type Command, type MenuEntry } from './paneActions'
 
-const ROW = 30
+const ROW = 33
 // Shorter lists are drawn whole; the rest only around what is in view.
 const WHOLE = 200
 const AROUND = 20
-const COLUMNS = 'grid grid-cols-[minmax(8rem,1fr)_9rem_4.25rem_5.5rem_5.25rem] gap-x-3 px-3'
+const COLUMNS = 'grid grid-cols-[minmax(8rem,1fr)_9rem_4.25rem_5.5rem_5.25rem] gap-x-3 px-4'
 const DRAG_TYPE = 'application/x-nemesis-files'
 // A drag's data cannot be read until it is dropped, so its origin is kept here.
 let dragFrom: Side | null = null
@@ -50,7 +50,7 @@ export function FilePane({ side, onCommand, onDropFrom }: Props) {
   const options = servers.filter((s) => group === null || s.group === group || s.id === pane.serverId)
   return (
     <section aria-label={`${side === 'left' ? 'Left' : 'Right'} panel`} className="@container flex h-full min-w-0 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2">
         <ServerIcon className="size-4 shrink-0 text-primary" aria-hidden />
         <OptionSelect
           label={side === 'left' ? 'Left server' : 'Right server'}
@@ -168,7 +168,7 @@ function PathBar({ side }: { side: Side }) {
     { label: 'Refresh', icon: RefreshCw, disabled: pane.loading, run: () => refresh(side) },
   ]
   return (
-    <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2">
+    <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-3">
       {nav.map(({ label, icon: Icon, disabled, run }) => (
         <Button key={label} variant="ghost" size="icon-xs" aria-label={label} title={label} disabled={disabled} onClick={() => void run()}>
           <Icon className={label === 'Refresh' && pane.loading ? 'animate-spin' : undefined} />
@@ -319,7 +319,7 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
             )}
           >
             <div className="min-w-[37rem]">
-              <div role="row" className={cn(COLUMNS, 'sticky top-0 z-10 h-[30px] items-center border-b border-border bg-background text-muted-foreground')}>
+              <div role="row" className={cn(COLUMNS, 'sticky top-0 z-10 h-[33px] items-center border-b border-border bg-background tracking-wide text-muted-foreground')}>
                 {HEADS.map(({ label, key, end }) => {
                   const Arrow = pane.sort.desc ? ArrowDown : ArrowUp
                   const active = key && pane.sort.key === key
@@ -333,11 +333,11 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
                       {key ? (
                         <button
                           type="button"
-                          className={cn('flex items-center gap-1 hover:text-foreground', active && 'text-foreground')}
+                          className={cn('flex cursor-pointer items-center gap-1 rounded-sm hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', active && 'text-foreground')}
                           onClick={() => patch(side, { sort: { key, desc: active ? !pane.sort.desc : key !== 'name' } })}
                         >
                           {label}
-                          {active && <Arrow className="size-3" aria-hidden />}
+                          {active ? <Arrow className="size-3" aria-hidden /> : <ChevronsUpDown className="size-3 opacity-30" aria-hidden />}
                         </button>
                       ) : (
                         label
@@ -347,7 +347,7 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
                 })}
               </div>
               {pane.path !== '/' && pane.path && (
-                <div role="row" className={cn(COLUMNS, 'h-[30px] cursor-default items-center hover:bg-muted/50')} onDoubleClick={up}>
+                <div role="row" className={cn(COLUMNS, 'h-[33px] cursor-default items-center border-b border-border transition-colors hover:bg-muted/50')} onDoubleClick={up}>
                   <div role="gridcell" className="flex items-center gap-2 text-muted-foreground" title="Parent folder">
                     <CornerLeftUp className="size-4" aria-hidden />
                     ..
@@ -376,7 +376,7 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
               ))}
               <div style={{ height: (rows.length - last) * ROW }} />
               {rows.length === 0 && (
-                <p className="px-3 py-8 text-center text-muted-foreground">
+                <p className="px-3 py-8 text-center text-sm text-muted-foreground">
                   {pane.loading || !pane.loaded ? (pane.error ? '' : 'Loading…') : pane.query ? 'No files match.' : pane.error ? '' : 'This folder is empty.'}
                 </p>
               )}
@@ -385,7 +385,7 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
         </ContextMenuTrigger>
         <PaneMenu entries={paneMenu(selected, target, readOnly)} target={target} onCommand={(c) => run(c === 'open' && selected[0] ? openCommand(selected[0]) : c, selected)} />
       </ContextMenu>
-      <div className="flex h-6 shrink-0 items-center gap-2 border-t border-border px-3 text-[11px] text-muted-foreground tabular-nums">
+      <div className="flex shrink-0 items-center gap-2 border-t border-border px-4 py-1.5 text-xs text-muted-foreground tabular-nums">
         {pane.query ? `${rows.length} of ${plural(pane.entries.length)}` : plural(pane.entries.length)}
         {selected.length > 0 && <span>· {selected.length} selected{bytes > 0 && `, ${formatBytes(bytes)}`}</span>}
       </div>
@@ -451,12 +451,12 @@ function FileRow({
       data-name={e.name}
       aria-selected={selected}
       draggable
-      className={cn(COLUMNS, 'h-[30px] cursor-default items-center', selected ? 'bg-primary/20' : 'hover:bg-muted/50')}
+      className={cn(COLUMNS, 'h-[33px] cursor-default items-center border-b border-border transition-colors', selected ? 'bg-accent text-accent-foreground' : 'hover:bg-muted/50')}
       {...events}
     >
       <div role="gridcell" className="flex min-w-0 items-center gap-2" title={e.target ? `${e.name} → ${e.target}` : e.name}>
         <Icon className={cn('size-4 shrink-0', tone)} aria-hidden />
-        <span className="truncate whitespace-pre">{e.name}</span>
+        <span className="truncate text-sm whitespace-pre">{e.name}</span>
       </div>
       <div role="gridcell" className="truncate text-muted-foreground">{formatTimestamp(e.modified)}</div>
       <div role="gridcell" className="text-right text-muted-foreground tabular-nums">{isFolder(e) ? '–' : formatBytes(e.size)}</div>

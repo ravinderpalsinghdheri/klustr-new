@@ -21,18 +21,18 @@ export function crumbs(path: string): { name: string; path: string }[] {
 
 type Look = { type: string; icon: LucideIcon; tone: string }
 const TEXT = 'text-muted-foreground'
-const LOOKS: [string, Look][] = [
-  ['png jpg jpeg gif webp bmp ico svg avif', { type: 'Image', icon: FileImage, tone: 'text-fuchsia-500' }],
-  ['mp4 mkv webm mov avi', { type: 'Video', icon: FileVideo, tone: 'text-rose-500' }],
-  ['mp3 wav ogg flac m4a', { type: 'Audio', icon: FileAudio, tone: 'text-rose-500' }],
-  ['zip gz tgz bz2 xz zst tar 7z rar deb rpm', { type: 'Archive', icon: FileArchive, tone: 'text-amber-500' }],
-  ['sh bash zsh fish ps1', { type: 'Shell script', icon: FileTerminal, tone: 'text-emerald-500' }],
-  ['json yaml yml toml xml', { type: '', icon: FileBraces, tone: 'text-sky-500' }],
-  ['conf cfg ini env service timer socket', { type: 'Configuration', icon: FileCog, tone: 'text-sky-500' }],
-  ['py js ts tsx jsx go rs c h cpp java rb php css html lua pl', { type: '', icon: FileCode, tone: 'text-sky-500' }],
-  ['pem key crt cer pub', { type: 'Key or certificate', icon: FileKey, tone: 'text-amber-500' }],
-  ['sql db sqlite', { type: 'Database', icon: Database, tone: 'text-violet-500' }],
-  ['txt md log csv', { type: '', icon: FileText, tone: TEXT }],
+const LOOKS: [string, Omit<Look, 'tone'>][] = [
+  ['png jpg jpeg gif webp bmp ico svg avif', { type: 'Image', icon: FileImage }],
+  ['mp4 mkv webm mov avi', { type: 'Video', icon: FileVideo }],
+  ['mp3 wav ogg flac m4a', { type: 'Audio', icon: FileAudio }],
+  ['zip gz tgz bz2 xz zst tar 7z rar deb rpm', { type: 'Archive', icon: FileArchive }],
+  ['sh bash zsh fish ps1', { type: 'Shell script', icon: FileTerminal }],
+  ['json yaml yml toml xml', { type: '', icon: FileBraces }],
+  ['conf cfg ini env service timer socket', { type: 'Configuration', icon: FileCog }],
+  ['py js ts tsx jsx go rs c h cpp java rb php css html lua pl', { type: '', icon: FileCode }],
+  ['pem key crt cer pub', { type: 'Key or certificate', icon: FileKey }],
+  ['sql db sqlite', { type: 'Database', icon: Database }],
+  ['txt md log csv', { type: '', icon: FileText }],
 ]
 const NAMED: Record<string, string> = { txt: 'Text', md: 'Markdown', log: 'Log', js: 'JavaScript', ts: 'TypeScript', py: 'Python', yml: 'YAML' }
 
@@ -44,8 +44,8 @@ export function fileLook(e: FileEntry): Look {
   if (e.type === 'link') return { type: 'Link', icon: FileSymlink, tone: TEXT }
   if (e.type === 'other') return { type: 'Special file', icon: File, tone: TEXT }
   const ext = extension(e.name)
-  const look = LOOKS.find(([list]) => list.split(' ').includes(ext))?.[1] ?? { type: '', icon: File, tone: TEXT }
-  return { ...look, type: look.type || NAMED[ext] || (ext && ext.length <= 8 ? `${ext.toUpperCase()} file` : 'File') }
+  const look = LOOKS.find(([list]) => list.split(' ').includes(ext))?.[1] ?? { type: '', icon: File }
+  return { icon: look.icon, tone: TEXT, type: look.type || NAMED[ext] || (ext && ext.length <= 8 ? `${ext.toUpperCase()} file` : 'File') }
 }
 
 const IMAGE_MIME: Record<string, string> = {

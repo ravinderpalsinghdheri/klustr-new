@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import { useUIStore } from '@/store/ui'
 import { INSTALL_TITLE, useServersStore, type Server } from '@/store/servers'
-import { inGroup, isReachable, updateCount } from './health'
+import { HEALTH_TEXT, inGroup, isReachable, listCount, updateCount } from './health'
 import { ConfirmDialog, ViewHeader } from './parts'
 import { TaskList } from './TaskList'
 
@@ -40,14 +40,15 @@ export function UpdatesView() {
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      <ViewHeader title="Updates">
+      <ViewHeader title="Updates" count={listCount(scoped.length, scoped.length, 'server', group)}>
         <Button
           size="sm"
-          variant="outline"
+          variant="ghost"
+          className="gap-1.5 text-xs"
           disabled={checking || reachable.length === 0}
           onClick={() => reachable.forEach((s) => void checkUpdates(s.id, true))}
         >
-          <RefreshCcw className={checking ? 'animate-spin' : ''} />
+          <RefreshCcw className={checking ? 'size-3 animate-spin' : 'size-3'} />
           Check again
         </Button>
         <Button size="sm" disabled={readOnly || installable.length === 0} onClick={() => setConfirm(installable)}>
@@ -111,7 +112,7 @@ function ServerUpdatesRow({
             : `${packages.length} update${packages.length === 1 ? '' : 's'}${security > 0 ? `, ${security} for security` : ''}`
   return (
     <div className="border-b border-border">
-      <div className="flex items-center gap-3 px-4 py-2 text-sm">
+      <div className="flex min-h-9 items-center gap-3 px-4 py-1.5 text-sm transition-colors hover:bg-muted/50">
         <button
           type="button"
           aria-expanded={open}
@@ -126,7 +127,7 @@ function ServerUpdatesRow({
           <span className="min-w-0 truncate text-xs text-muted-foreground" title={summary}>{summary}</span>
         </button>
         {updates?.data?.rebootRequired && (
-          <span className="shrink-0 text-xs text-amber-600 dark:text-amber-400">Reboot needed</span>
+          <span className={`shrink-0 text-xs ${HEALTH_TEXT.warning}`}>Reboot needed</span>
         )}
         {(packages.length > 0 || installing) && (
           <Button
@@ -140,13 +141,13 @@ function ServerUpdatesRow({
           </Button>
         )}
       </div>
-      {updates?.data?.note && <p className="px-10 pb-2 text-xs text-amber-600 dark:text-amber-400">{updates.data.note}</p>}
+      {updates?.data?.note && <p className={`px-10 pb-2 text-xs ${HEALTH_TEXT.warning}`}>{updates.data.note}</p>}
       {open && packages.length > 0 && (
         <ul className="px-10 pb-3 text-xs">
           {packages.map((p, i) => (
             <li key={`${p.name}-${i}`} className="flex gap-3 border-t border-border/60 py-1 first:border-t-0">
               <span className="min-w-0 flex-1 truncate font-mono">{p.name}</span>
-              {p.security && <span className="text-amber-600 dark:text-amber-400">Security</span>}
+              {p.security && <span className={HEALTH_TEXT.warning}>Security</span>}
               <span className="font-mono text-muted-foreground">
                 {p.current && `${p.current} → `}
                 {p.available}

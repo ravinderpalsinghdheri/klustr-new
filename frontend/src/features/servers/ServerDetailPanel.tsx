@@ -1,15 +1,17 @@
 import { useState, type ReactNode } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { Pencil, RefreshCcw, Trash2, X } from 'lucide-react'
+import { Download, Maximize2, Minimize2, Pencil, Power, RefreshCcw, RotateCw, ScrollText, SquareTerminal, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
+import { Chips, Field, Section } from '@/features/_shared/DetailPrimitives'
+import { UsageBar } from '@/features/_shared/UsageBar'
 import { ErrorBox } from '@/features/contexts/ErrorBox'
 import { api } from '@/lib/api'
 import { useUIStore } from '@/store/ui'
 import { INSTALL_TITLE, useServersStore, type Server, type ServerStatus } from '@/store/servers'
-import { canOpenShell, DISK_WARN, formatBytes, formatReadTime, formatUptime, isReachable, MEMORY_WARN, CPU_WARN, updateCount } from './health'
+import { canOpenShell, formatBytes, formatReadTime, formatUptime, HEALTH_TEXT, isReachable, updateCount } from './health'
 import { ConfirmDialog, HealthLabel } from './parts'
 import { ConnectionButton } from './ConnectionButton'
 import { LogsDialog } from './LogsDialog'
@@ -18,7 +20,15 @@ import { SERVICE_STATE } from './serviceState'
 
 type OpenDialog = 'logs' | 'reboot' | 'shutdown' | 'updates' | 'remove' | null
 
-export function ServerDetailPanel({ server, onEdit }: { server: Server; onEdit: () => void }) {
+type Props = {
+  server: Server
+  expanded: boolean
+  // Absent when there is no room for the list beside it.
+  onToggleExpanded?: () => void
+  onEdit: () => void
+}
+
+export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }: Props) {
   const status = useServersStore((s) => s.status[server.id])
   const updates = useServersStore((s) => s.updates[server.id])
   const installing = useServersStore((s) =>
@@ -48,94 +58,122 @@ export function ServerDetailPanel({ server, onEdit }: { server: Server; onEdit: 
       .catch((e) => toast.error(`Could not remove ${server.name}`, { description: String(e) }))
   }
 
+  const iconButton = (label: string, icon: ReactNode, onClick: () => void, disabled = false) => (
+    <Button size="icon" variant="ghost" className="size-6" aria-label={label} title={label} disabled={disabled} onClick={onClick}>
+      {icon}
+    </Button>
+  )
+
   return (
     <aside
+      id="server-detail-panel"
+      tabIndex={-1}
       aria-label={server.name}
-      className="flex w-80 max-w-full shrink-0 flex-col border-l border-border bg-card @max-3xl:absolute @max-3xl:inset-y-0 @max-3xl:right-0 @max-3xl:z-20 @max-3xl:shadow-xl"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background outline-none"
     >
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
-        <div className="flex items-start gap-1">
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate text-sm font-semibold" title={server.name}>
-              {server.name}
-            </h2>
-            <p className="mt-0.5 text-xs">
-              <HealthLabel status={status} detailed />
-            </p>
+      <header className="shrink-0 space-y-3 border-b border-border px-4 py-3">
+        <div className="space-y-1">
+          <div className="flex min-w-0 items-center gap-1">
+            <div className="min-w-0 flex-1 truncate text-xs uppercase tracking-wide text-muted-foreground">Server</div>
+            {iconButton('Edit server', <Pencil className="size-3.5" />, onEdit)}
+            {iconButton(
+              'Check again',
+              <RefreshCcw className={checking ? 'size-3.5 animate-spin' : 'size-3.5'} />,
+              () => {
+                setChecking(true)
+                void check(server.id, true).finally(() => setChecking(false))
+              },
+              checking,
+            )}
+            {onToggleExpanded &&
+              iconButton(
+                expanded ? 'Restore split view' : 'Expand server details',
+                expanded ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />,
+                onToggleExpanded,
+              )}
+            {iconButton('Close', <X className="size-4" />, () => select(null))}
           </div>
-          <Button size="icon-xs" variant="ghost" aria-label="Edit server" title="Edit server" onClick={onEdit}>
-            <Pencil />
-          </Button>
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label="Check again"
-            title="Check again"
-            disabled={checking}
-            onClick={() => {
-              setChecking(true)
-              void check(server.id, true).finally(() => setChecking(false))
-            }}
-          >
-            <RefreshCcw className={checking ? 'animate-spin' : ''} />
-          </Button>
-          <Button size="icon-xs" variant="ghost" aria-label="Close" title="Close" onClick={() => select(null)}>
-            <X />
-          </Button>
+          <h2 className="truncate text-sm font-semibold" title={server.name}>
+            {server.name}
+          </h2>
+          <p className="text-xs">
+            <HealthLabel status={status} detailed />
+          </p>
         </div>
-
-        <ConnectionHelp server={server} status={status} />
-
-        <div className="mt-3 grid grid-cols-2 gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
-            size="sm"
+            size="xs"
+            variant="outline"
             disabled={!canOpenShell(status) || readOnly}
             title={readOnly ? 'Off in read-only mode: a shell can change anything' : undefined}
             onClick={() => openSession(server.id)}
           >
+            <SquareTerminal />
             Open SSH
           </Button>
-          <Button size="sm" variant="outline" disabled={!online} onClick={() => setDialog('logs')}>
+          <Button size="xs" variant="outline" disabled={!online} onClick={() => setDialog('logs')}>
+            <ScrollText />
             View logs
           </Button>
           <Button
-            size="sm"
+            size="xs"
             variant="outline"
             disabled={!online || readOnly || count === 0 || installing || status?.platform !== 'linux'}
             title={status?.platform === 'windows' ? 'Windows does not allow installing updates over SSH' : undefined}
             onClick={() => setDialog('updates')}
           >
+            <Download />
             {installing ? 'Installing…' : 'Install updates'}
           </Button>
           <ConnectionButton server={server} />
+          {(['reboot', 'shutdown'] as const).map((id) => (
+            <Button
+              key={id}
+              size="xs"
+              variant="outline"
+              className="text-destructive hover:text-destructive"
+              title="Asks you to type the server name first"
+              disabled={!online || readOnly}
+              onClick={() => setDialog(id)}
+            >
+              {id === 'reboot' ? <RotateCw /> : <Power />}
+              {id === 'reboot' ? 'Reboot' : 'Shut down'}
+            </Button>
+          ))}
+          <Button size="xs" variant="outline" className="text-destructive hover:text-destructive" onClick={() => setDialog('remove')}>
+            <Trash2 />
+            Remove from the list
+          </Button>
         </div>
-
+      </header>
+      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-4">
+        <ConnectionHelp server={server} status={status} />
         {status?.state === 'online' && (
           <>
-            <div className="mt-4 space-y-3">
-              <Meter label="CPU" percent={status.cpuPercent} warnAt={CPU_WARN} note={status.cpus > 0 ? `${status.cpus} cores` : ''} />
-              <Meter
-                label="Memory"
-                percent={status.memPercent}
-                warnAt={MEMORY_WARN}
-                note={status.memTotalBytes > 0 ? `${formatBytes(status.memUsedBytes)} of ${formatBytes(status.memTotalBytes)}` : ''}
-              />
-              {status.disks.map((disk, i) => (
+            <Section title="Usage">
+              <div className="space-y-3">
+                <Meter label="CPU" percent={status.cpuPercent} detail={status.cpus > 0 ? `${status.cpus} cores` : ''} />
                 <Meter
-                  key={`${disk.mount}-${i}`}
-                  label={status.disks.length === 1 ? 'Disk' : `Disk ${disk.mount}`}
-                  percent={disk.percent}
-                  warnAt={DISK_WARN}
-                  note={`${formatBytes(disk.usedBytes)} of ${formatBytes(disk.totalBytes)}`}
-                  detail={`${formatBytes(disk.usedBytes)} used · ${formatBytes(disk.availBytes)} available`}
+                  label="Memory"
+                  percent={status.memPercent}
+                  detail={status.memTotalBytes > 0 ? `${formatBytes(status.memUsedBytes)} of ${formatBytes(status.memTotalBytes)}` : ''}
                 />
-              ))}
-            </div>
-            <Group title="System">
-              <Line label="OS">{status.os || '—'}</Line>
-              <Line label="Kernel">{status.kernel || '—'}</Line>
-              <Line label="Uptime">{formatUptime(status.uptimeSeconds)}</Line>
-              <Line label="Updates">
+                {status.disks.map((disk, i) => (
+                  <Meter
+                    key={`${disk.mount}-${i}`}
+                    label={status.disks.length === 1 ? 'Disk' : `Disk ${disk.mount}`}
+                    percent={disk.percent}
+                    note={`${formatBytes(disk.usedBytes)} of ${formatBytes(disk.totalBytes)}`}
+                    detail={`${formatBytes(disk.usedBytes)} used · ${formatBytes(disk.availBytes)} available`}
+                  />
+                ))}
+              </div>
+            </Section>
+            <Section title="System">
+              <Field label="OS">{status.os || '—'}</Field>
+              <Field label="Kernel">{status.kernel || '—'}</Field>
+              <Field label="Uptime">{formatUptime(status.uptimeSeconds)}</Field>
+              <Field label="Updates">
                 {updates?.data
                   ? updates.data.manager
                     ? count === 0
@@ -145,49 +183,32 @@ export function ServerDetailPanel({ server, onEdit }: { server: Server; onEdit: 
                   : updates?.error
                     ? 'Unknown'
                     : 'Checking…'}
-              </Line>
+              </Field>
               {updates?.data?.rebootRequired && (
-                <Line label="Reboot">
-                  <span className="text-amber-600 dark:text-amber-400">Needed</span>
-                </Line>
+                <Field label="Reboot">
+                  <span className={HEALTH_TEXT.warning}>Needed</span>
+                </Field>
               )}
-            </Group>
-            <ServicesGroup status={status} onShowAll={() => setView('services')} />
+            </Section>
+            <ServicesSection status={status} onShowAll={() => setView('services')} />
           </>
         )}
-        <Group title="Connection">
-          <Line label="Last updated">{formatReadTime(lastRead)}</Line>
-          <Line label="Address">
-            <span className="allow-select font-mono text-xs">
+        <Section title="Connection">
+          <Field label="Last updated">{formatReadTime(lastRead)}</Field>
+          <Field label="Address" mono>
+            <span className="allow-select">
               {server.user}@{server.host}
               {server.port === 22 ? '' : `:${server.port}`}
             </span>
-          </Line>
-          {server.group && <Line label="Group">{server.group}</Line>}
-          {server.role && <Line label="Role">{server.role}</Line>}
-          {server.tags.length > 0 && <Line label="Tags">{server.tags.join(', ')}</Line>}
-        </Group>
-      </div>
-      <div className="shrink-0 border-t border-border p-4">
-        <p className="mb-2 text-xs text-muted-foreground">Asks you to type the server name first</p>
-        <div className="grid grid-cols-2 gap-2">
-          {(['reboot', 'shutdown'] as const).map((id) => (
-            <Button
-              key={id}
-              size="sm"
-              variant="outline"
-              className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
-              disabled={!online || readOnly}
-              onClick={() => setDialog(id)}
-            >
-              {id === 'reboot' ? 'Reboot' : 'Shut down'}
-            </Button>
-          ))}
-        </div>
-        <Button size="xs" variant="ghost" className="mt-2 text-muted-foreground" onClick={() => setDialog('remove')}>
-          <Trash2 />
-          Remove from the list
-        </Button>
+          </Field>
+          {server.group && <Field label="Group">{server.group}</Field>}
+          {server.role && <Field label="Role">{server.role}</Field>}
+          {server.tags.length > 0 && (
+            <Field label="Tags">
+              <Chips items={Object.fromEntries(server.tags.map((tag) => [tag, '']))} />
+            </Field>
+          )}
+        </Section>
       </div>
 
       {dialog === 'logs' && <LogsDialog server={server} onClose={() => setDialog(null)} />}
@@ -296,72 +317,44 @@ function ConnectionHelp({ server, status }: { server: Server; status: ServerStat
 
 function Notice({ children }: { children: ReactNode }) {
   return (
-    <div className="mt-3 space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs">{children}</div>
+    <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs">{children}</div>
   )
 }
 
-type MeterProps = { label: string; percent: number; warnAt: number; note: string; detail?: string }
+type MeterProps = { label: string; percent: number; note?: string; detail?: string }
 
-function Meter({ label, percent, warnAt, note, detail }: MeterProps) {
+function Meter({ label, percent, note, detail }: MeterProps) {
   return (
-    <div title={note || undefined}>
+    <div title={note}>
       <div className="mb-1 flex justify-between gap-2 text-xs">
         <span className="truncate text-muted-foreground">{label}</span>
         <span className="tabular-nums">{percent < 0 ? '–' : `${percent}%`}</span>
       </div>
-      <div
-        role="meter"
-        aria-label={label}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.max(0, percent)}
-        className="h-1.5 overflow-hidden rounded-full bg-muted"
-      >
-        <div
-          className={`h-full rounded-full ${percent >= warnAt ? 'bg-amber-500' : 'bg-primary'}`}
-          style={{ width: `${Math.max(0, percent)}%` }}
-        />
+      <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, percent)}>
+        <UsageBar percent={percent} />
       </div>
       {detail && <p className="mt-1 text-[11px] text-muted-foreground">{detail}</p>}
     </div>
   )
 }
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="mt-4 space-y-2 border-t border-border pt-4 text-xs">
-      <h3 className="text-sm font-semibold">{title}</h3>
-      {children}
-    </section>
-  )
-}
-
-function Line({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex justify-between gap-3">
-      <span className="shrink-0 text-muted-foreground">{label}</span>
-      <span className="min-w-0 text-right break-words">{children}</span>
-    </div>
-  )
-}
-
-function ServicesGroup({ status, onShowAll }: { status: ServerStatus; onShowAll: () => void }) {
+function ServicesSection({ status, onShowAll }: { status: ServerStatus; onShowAll: () => void }) {
   const named = status.services.filter((s) => !status.failed.includes(s.name))
   return (
-    <Group title="Services">
+    <Section title="Services">
       {status.failed.map((name) => (
-        <Line key={name} label={name}>
+        <Field key={name} label={name}>
           <span className={SERVICE_STATE.failed.className}>{SERVICE_STATE.failed.label}</span>
-        </Line>
+        </Field>
       ))}
       {named.map((s) => (
-        <Line key={s.name} label={s.name}>
+        <Field key={s.name} label={s.name}>
           <span className={SERVICE_STATE[s.state]?.className}>{SERVICE_STATE[s.state]?.label ?? s.state}</span>
-        </Line>
+        </Field>
       ))}
-      <button type="button" onClick={onShowAll} className="text-primary underline-offset-4 hover:underline">
+      <button type="button" onClick={onShowAll} className="text-xs text-primary underline-offset-4 hover:underline">
         All services
       </button>
-    </Group>
+    </Section>
   )
 }

@@ -19,7 +19,7 @@ import { ErrorBox } from '@/features/contexts/ErrorBox'
 import { api } from '@/lib/api'
 import { useUIStore } from '@/store/ui'
 import { INSTALL_TITLE, useServersStore, type Runbook } from '@/store/servers'
-import { inGroup, isReachable } from './health'
+import { inGroup, isReachable, listCount } from './health'
 import { ConfirmDialog, LabeledField, ServerPicker, ViewHeader } from './parts'
 import { ServersTable, type Column } from './ServersTable'
 import { TaskList } from './TaskList'
@@ -63,7 +63,7 @@ export function RunbooksView() {
   ]
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      <ViewHeader title="Runbooks">
+      <ViewHeader title="Runbooks" count={listCount(runbooks.length, runbooks.length, 'runbook')}>
         <Button size="sm" onClick={() => setDialog({ kind: 'edit', runbook: NEW })}>
           <Plus />
           New runbook

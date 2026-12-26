@@ -5,6 +5,20 @@ export const MEMORY_WARN = 90
 export const CPU_WARN = 95
 
 export type HealthKind = 'checking' | 'online' | 'warning' | 'offline'
+// The one set of status colors of the Servers workspace, the same as the cluster side's.
+export const HEALTH_TEXT: Record<HealthKind, string> = {
+  checking: 'text-muted-foreground',
+  online: 'text-emerald-600 dark:text-emerald-400',
+  warning: 'text-amber-600 dark:text-amber-400',
+  offline: 'text-destructive',
+}
+export const HEALTH_DOT: Record<HealthKind, string> = {
+  checking: 'bg-muted-foreground/40 animate-pulse',
+  online: 'bg-emerald-500',
+  warning: 'bg-amber-500',
+  offline: 'bg-destructive',
+}
+
 export type Health = { kind: HealthKind; label: string; detail: string }
 
 // One verdict per server, used by the table, the filter chips, the detail
@@ -111,6 +125,13 @@ export function formatBytes(bytes: number): string {
 
 export const percentLabel = (value: number | undefined) =>
   value === undefined || value < 0 ? '–' : `${value}%`
+
+// What a list shows, worded like the resource lists: "2 of 5 servers in Production".
+export function listCount(shown: number, total: number, unit: string, group?: string | null): string {
+  const units = `${total} ${unit}${total === 1 ? '' : 's'}`
+  const scope = group === undefined ? '' : group === null ? ' across all groups' : ` in ${group}`
+  return (shown === total ? units : `${shown} of ${units}`) + scope
+}
 
 export function serverForNode(servers: Server[], node: string, ip: string): Server | undefined {
   return servers.find((s) => s.host === ip || s.host === node)

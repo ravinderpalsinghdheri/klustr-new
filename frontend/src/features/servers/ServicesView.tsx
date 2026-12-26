@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { api, type ServersService } from '@/lib/api'
 import { useUIStore } from '@/store/ui'
 import { serverById, useServersStore, type Server } from '@/store/servers'
-import { inGroup, isReachable } from './health'
+import { inGroup, isReachable, listCount } from './health'
 import { LogsDialog } from './LogsDialog'
 import { OptionSelect } from './OptionSelect'
 import { ConfirmDialog, FilterInput, ViewHeader } from './parts'
@@ -37,6 +37,7 @@ export function ServicesView({ visible }: { visible: boolean }) {
   const [confirm, setConfirm] = useState<(Row & { action: Action }) | null>(null)
   const [logs, setLogs] = useState<Row | null>(null)
 
+  const chosen = serverById(servers, target)
   const scoped = servers.filter((s) => inGroup(s, group) && (target === '' || s.id === target))
   const reachableKey = scoped
     .filter((s) => isReachable(status[s.id]))
@@ -146,6 +147,7 @@ export function ServicesView({ visible }: { visible: boolean }) {
     <div className="flex min-w-0 flex-1 flex-col">
       <ViewHeader
         title="Services"
+        count={loading > 0 && all.length === 0 ? 'Loading services…' : listCount(rows.length, all.length, 'service', chosen ? undefined : group) + (chosen ? ` on ${chosen.name}` : '')}
         below={
           <FilterChips<StateFilter>
             label="Filter by state"
@@ -164,16 +166,16 @@ export function ServicesView({ visible }: { visible: boolean }) {
         <OptionSelect
           label="Server"
           size="sm"
-          className="max-w-56"
+          className="max-w-56 text-xs text-foreground"
           options={[
             { id: '', label: 'All servers' },
             ...servers.filter((s) => inGroup(s, group)).map((s) => ({ id: s.id, label: s.name })),
           ]}
-          value={serverById(servers, target) ? target : ''}
+          value={chosen ? target : ''}
           onChange={setTarget}
         />
-        <Button size="sm" variant="outline" onClick={readAll} disabled={loading > 0}>
-          <RefreshCcw className={loading > 0 ? 'animate-spin' : ''} />
+        <Button size="sm" variant="ghost" className="gap-1.5 text-xs" onClick={readAll} disabled={loading > 0}>
+          <RefreshCcw className={loading > 0 ? 'size-3 animate-spin' : 'size-3'} />
           Refresh
         </Button>
       </ViewHeader>

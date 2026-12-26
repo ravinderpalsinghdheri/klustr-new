@@ -45,11 +45,11 @@ export function ConnectionButton({ server, inTable }: { server: Server; inTable?
     // the row. So would one on the disabled button, which lets it through.
     <span className={inTable ? 'inline-flex' : 'contents'} onClick={(e) => e.stopPropagation()}>
       <Button
-        size={inTable ? 'xs' : 'sm'}
+        size="xs"
         variant="outline"
         className={cn(
           inTable && '@3xl:min-w-28',
-          disconnects && 'border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive',
+          disconnects && 'text-destructive hover:text-destructive',
         )}
         aria-label={`${label} ${server.name}`}
         aria-busy={!!switching}

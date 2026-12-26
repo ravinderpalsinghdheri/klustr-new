@@ -1,4 +1,5 @@
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card'
+import { UsageBar } from '@/features/_shared/UsageBar'
 
 type Props = {
   cpuUsageMC: number
@@ -91,22 +92,9 @@ function MiniBar({ label, value }: { label: string; value: Bar | null }) {
   return (
     <div className="flex items-center gap-1.5">
       <span className="w-3 text-[9px] text-muted-foreground">{label}</span>
-      <div className="relative h-2 flex-1 overflow-hidden rounded-sm bg-muted/40">
-        {value && (
-          <div
-            className={`absolute inset-y-0 left-0 ${usageColor(value)}`}
-            style={{ width: value.usagePct + '%' }}
-          />
-        )}
-      </div>
+      <UsageBar percent={value?.usagePct ?? 0} className="h-2 flex-1" />
     </div>
   )
-}
-
-function usageColor(bar: Bar): string {
-  if (bar.usagePct >= 90) return 'bg-destructive'
-  if (bar.usagePct >= 70) return 'bg-amber-500'
-  return 'bg-emerald-500'
 }
 
 function clampPct(v: number): number {

@@ -1,19 +1,19 @@
+import { UsageBar } from '@/features/_shared/UsageBar'
 import type { Server, ServerStatus, UpdatesState } from '@/store/servers'
-import { percentLabel, updateCount } from './health'
+import { cn } from '@/lib/utils'
+import { HEALTH_TEXT, percentLabel, updateCount } from './health'
 
 export type Row = { server: Server; status: ServerStatus | undefined; updates: UpdatesState | undefined }
 
 export function Percent({ value, warnAt }: { value: number | undefined; warnAt: number }) {
+  if (value === undefined || value < 0) return <span className="text-muted-foreground">{percentLabel(value)}</span>
   return (
-    <span
-      className={
-        value !== undefined && value >= warnAt
-          ? 'font-semibold tabular-nums text-amber-600 dark:text-amber-400'
-          : 'tabular-nums'
-      }
-    >
-      {percentLabel(value)}
-    </span>
+    <div className="flex w-12 flex-col gap-1">
+      <span className={cn('text-xs leading-none tabular-nums', value >= warnAt && `font-semibold ${HEALTH_TEXT.warning}`)}>
+        {percentLabel(value)}
+      </span>
+      <UsageBar percent={value} />
+    </div>
   )
 }
 

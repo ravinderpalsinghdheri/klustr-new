@@ -530,7 +530,32 @@ it('has no page for SSH sessions, which the terminal panel starts itself', async
   useServersStore.setState({ servers: [server('a')], loaded: true, status: { a: reading() }, drawerOpen: true })
   await render(<><ServersSidebar /><SessionDrawer /></>)
   expect([...container.querySelectorAll('nav button')].map((b) => b.querySelector('span')?.textContent)).toEqual([
-    'All servers', 'File manager', 'Services', 'Updates', 'Runbooks', 'Keys and access',
+    'Servers', 'All servers', 'File manager', 'Services', 'Updates', 'Runbooks', 'Keys and access',
   ])
   expect(button('New session').disabled).toBe(false)
+})
+
+it('folds the navigation group and lays the details out like the cluster side', async () => {
+  useUIStore.setState({ sidebarMode: 'full' } as never)
+  useServersStore.setState({
+    servers: [server('web', { tags: ['eu'] }), server('db', { group: 'Live' })],
+    loaded: true, selectedId: 'web', status: { web: reading(), db: reading() },
+  })
+  await render(<><ServersSidebar /><AllServersView /></>)
+  await click(button('Servers'))
+  expect(container.querySelectorAll('nav button')).toHaveLength(1)
+  await click(button('Servers'))
+  expect(container.textContent).toContain('2 servers across all groups')
+  const panel = () => container.querySelector('aside#server-detail-panel')!
+  expect([...panel().querySelectorAll('h3')].map((h) => h.textContent)).toEqual(['Usage', 'System', 'Services', 'Connection'])
+  expect(container.querySelector('[aria-label="Resize server details"]')!.getAttribute('aria-controls')).toBe('server-detail-panel')
+  await click(button('Expand server details'))
+  expect(container.querySelector('[aria-label="Resize server details"]')).toBeNull()
+  await click(button('Restore split view'))
+  await act(async () => void panel().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+  expect(panel()).toBeNull()
+  await type(container.querySelector<HTMLInputElement>('[aria-label="Filter by name, IP or tag"]')!, 'eu')
+  expect(container.textContent).toContain('1 of 2 servers across all groups')
+  await click(button('Clear filter'))
+  expect(container.textContent).toContain('2 servers across all groups')
 })

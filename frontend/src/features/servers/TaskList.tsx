@@ -5,18 +5,20 @@ import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import { formatTimestamp } from '@/lib/time'
 import type { ServerTask } from '@/store/servers'
+import { HEALTH_TEXT } from './health'
+import { SectionHeading } from './parts'
 
 const STATE: Record<string, { label: string; className: string }> = {
-  running: { label: 'Running', className: 'text-amber-600 dark:text-amber-400' },
-  succeeded: { label: 'Succeeded', className: 'text-emerald-600 dark:text-emerald-400' },
-  failed: { label: 'Failed', className: 'text-destructive' },
+  running: { label: 'Running', className: HEALTH_TEXT.warning },
+  succeeded: { label: 'Succeeded', className: HEALTH_TEXT.online },
+  failed: { label: 'Failed', className: HEALTH_TEXT.offline },
 }
 
 export function TaskList({ title, tasks }: { title: string; tasks: ServerTask[] }) {
   if (tasks.length === 0) return null
   return (
     <section aria-label={title} className="max-h-[45%] shrink-0 overflow-y-auto border-t border-border">
-      <h2 className="sticky top-0 bg-background px-4 py-2 text-xs font-medium text-muted-foreground">{title}</h2>
+      <SectionHeading className="sticky top-0 bg-background px-4 py-2">{title}</SectionHeading>
       {tasks.map((task) => (
         <TaskRow key={task.id} task={task} />
       ))}

@@ -8,9 +8,18 @@ type Props = {
   maxWidth: number
   onResize: (width: number) => void
   onCommit: (width: number) => void
+  label?: string
+  controls?: string
 }
 
-export function DetailResizeHandle({ width, maxWidth, onResize, onCommit }: Props) {
+export function DetailResizeHandle({
+  width,
+  maxWidth,
+  onResize,
+  onCommit,
+  label = 'Resize resource details',
+  controls = 'resource-detail-panel',
+}: Props) {
   const drag = useRef<{
     x: number
     width: number
@@ -42,9 +51,9 @@ export function DetailResizeHandle({ width, maxWidth, onResize, onCommit }: Prop
     <div
       role="separator"
       tabIndex={0}
-      aria-label="Resize resource details"
+      aria-label={label}
       aria-orientation="vertical"
-      aria-controls="resource-detail-panel"
+      aria-controls={controls}
       aria-valuemin={DETAIL_WIDTH_MIN}
       aria-valuemax={maxWidth}
       aria-valuenow={Math.round(width)}

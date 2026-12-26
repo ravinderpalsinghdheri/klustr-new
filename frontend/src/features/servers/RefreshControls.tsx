@@ -19,27 +19,28 @@ export function RefreshControls({ serverIds }: { serverIds: string[] }) {
   const [refreshing, setRefreshing] = useState(false)
   const newest = serverIds.map((id) => lastRead[id] ?? '').sort().at(-1) ?? ''
   return (
-    <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-      <span className="tabular-nums">Last updated: {formatReadTime(newest)}</span>
-      <span>Refresh every</span>
+    <div className="ml-auto flex flex-wrap items-center gap-2">
+      <span className="tabular-nums @max-xl:hidden">Last updated: {formatReadTime(newest)}</span>
+      <span className="@max-xl:hidden">Refresh every</span>
       <OptionSelect
         label="Refresh interval"
         size="sm"
-        className="w-28 text-foreground"
+        className="w-28 text-xs text-foreground"
         options={OPTIONS}
         value={String(seconds)}
         onChange={(v) => setSeconds(Number(v))}
       />
       <Button
         size="sm"
-        variant="outline"
+        variant="ghost"
+        className="gap-1.5 text-xs"
         disabled={refreshing || serverIds.length === 0}
         onClick={() => {
           setRefreshing(true)
           void useServersStore.getState().checkAll().finally(() => setRefreshing(false))
         }}
       >
-        <RefreshCcw className={refreshing ? 'animate-spin' : ''} />
+        <RefreshCcw className={refreshing ? 'size-3 animate-spin' : 'size-3'} />
         Refresh Now
       </Button>
     </div>

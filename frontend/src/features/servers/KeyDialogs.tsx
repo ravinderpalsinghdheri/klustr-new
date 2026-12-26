@@ -13,13 +13,14 @@ import { Input } from '@/components/ui/input'
 import { ErrorBox } from '@/features/contexts/ErrorBox'
 import { api, type ServersLocalKey } from '@/lib/api'
 import { useServersStore } from '@/store/servers'
+import { HEALTH_TEXT } from './health'
 import { LabeledField } from './parts'
 
 export function KeyStatus({ localKey }: { localKey: ServersLocalKey }) {
-  if (localKey.missing) return <span className="text-destructive">File not found</span>
+  if (localKey.missing) return <span className={HEALTH_TEXT.offline}>File not found</span>
   if (localKey.inAgent) return <>in the agent</>
-  if (localKey.encrypted) return <span className="text-amber-600 dark:text-amber-400">Needs passphrase</span>
-  return <span className="text-emerald-600 dark:text-emerald-400">Ready</span>
+  if (localKey.encrypted) return <span className={HEALTH_TEXT.warning}>Needs passphrase</span>
+  return <span className={HEALTH_TEXT.online}>Ready</span>
 }
 
 export function KeyDetailsDialog({ localKey, onClose }: { localKey: ServersLocalKey; onClose: () => void }) {

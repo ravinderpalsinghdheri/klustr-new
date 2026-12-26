@@ -286,7 +286,7 @@ it('draws only the visible part of a huge folder', async () => {
   expect(names('Left').length).toBeLessThan(120)
   const grid = panel('Left').querySelector('[role=grid]')!
   await act(async () => {
-    grid.scrollTop = 30 * 2500
+    grid.scrollTop = 33 * 2500
     grid.dispatchEvent(new Event('scroll'))
   })
   expect(names('Left')).toContain('f2500')

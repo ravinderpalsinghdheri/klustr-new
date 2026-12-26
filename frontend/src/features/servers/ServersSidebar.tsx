@@ -1,4 +1,4 @@
-import { Activity, Download, FileCode2, FolderTree, KeyRound, PanelLeftClose, PanelLeftOpen, Server } from 'lucide-react'
+import { Activity, ChevronRight, Download, FileCode2, FolderTree, KeyRound, PanelLeftClose, PanelLeftOpen, Server } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { SidebarResizeHandle } from '@/features/_shared/SidebarResizeHandle'
 import { cn } from '@/lib/utils'
@@ -14,6 +14,9 @@ const ITEMS: { view: ServersView; label: string; icon: typeof Server; countLabel
   { view: 'runbooks', label: 'Runbooks', icon: FileCode2 },
   { view: 'keys', label: 'Keys and access', icon: KeyRound },
 ]
+
+// Its own entry among the collapsed groups, which the cluster sidebar shares.
+const GROUP = 'server-manager'
 
 export function ServersSidebar() {
   const mode = useUIStore((s) => s.sidebarMode)
@@ -33,6 +36,8 @@ export function ServersSidebar() {
     updates: scoped.reduce((n, s) => n + updateCount(updates[s.id]), 0),
   }
   const icons = mode === 'icons'
+  const collapsed = useUIStore((s) => s.collapsedNavGroups.includes(GROUP)) && !icons
+  const toggleGroup = useUIStore((s) => s.toggleNavGroup)
   const ToggleIcon = icons ? PanelLeftOpen : PanelLeftClose
   const toggleLabel = icons ? 'Expand sidebar' : 'Collapse sidebar'
 
@@ -64,36 +69,55 @@ export function ServersSidebar() {
       </Tooltip>
       <nav aria-label="Servers" className={cn('flex flex-1 flex-col overflow-y-auto', icons ? 'items-center gap-1 p-1' : 'p-3')}>
         {!icons && (
-          <div className="px-2 pb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Servers</div>
+          <button
+            type="button"
+            onClick={() => toggleGroup(GROUP)}
+            aria-expanded={!collapsed}
+            className="flex w-full items-center gap-1 px-2 pb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground hover:text-sidebar-foreground"
+          >
+            <ChevronRight className={cn('size-3 shrink-0 transition-transform', !collapsed && 'rotate-90')} />
+            <span>Servers</span>
+          </button>
         )}
-        {ITEMS.map(({ view: id, label, icon: Icon, countLabel }) => {
-          const active = view === id
-          const count = counts[id] ?? 0
-          return (
-            <button
-              key={id}
-              type="button"
-              aria-current={active ? 'page' : undefined}
-              aria-label={icons ? label : undefined}
-              title={icons ? label : undefined}
-              onClick={() => setView(id)}
-              className={cn(
-                'flex items-center rounded text-sm outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-1 focus-visible:ring-ring',
-                icons ? 'size-8 shrink-0 justify-center' : 'gap-2 border-l-2 py-1 pl-2 pr-2 text-left',
-                active ? 'border-primary bg-sidebar-accent text-sidebar-accent-foreground' : 'border-transparent',
-                active && icons && 'text-primary',
-              )}
-            >
-              <Icon className="size-4 shrink-0" aria-hidden />
-              {!icons && <span className="flex-1 truncate">{label}</span>}
-              {!icons && count > 0 && (
-                <span className="text-xs tabular-nums text-muted-foreground" title={`${count} ${countLabel}`}>
-                  {count}
-                </span>
-              )}
-            </button>
-          )
-        })}
+        {!collapsed &&
+          ITEMS.map(({ view: id, label, icon: Icon, countLabel }) => {
+            const active = view === id
+            const count = counts[id] ?? 0
+            const item = (
+              <button
+                key={id}
+                type="button"
+                aria-current={active ? 'page' : undefined}
+                aria-label={icons ? label : undefined}
+                onClick={() => setView(id)}
+                className={cn(
+                  'relative flex items-center rounded text-sm text-sidebar-foreground outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-1 focus-visible:ring-ring',
+                  icons ? 'size-8 shrink-0 justify-center' : 'gap-2 border-l-2 border-transparent py-1 pr-2 pl-2 text-left',
+                  active && (icons ? 'bg-sidebar-accent text-primary hover:text-primary' : 'border-primary bg-sidebar-accent text-sidebar-accent-foreground'),
+                )}
+              >
+                {icons && active && (
+                  <span aria-hidden className="absolute top-1/2 left-0 h-4 w-0.5 -translate-y-1/2 rounded-r-full bg-primary" />
+                )}
+                <Icon className="size-4 shrink-0" aria-hidden />
+                {!icons && <span className="flex-1 truncate">{label}</span>}
+                {!icons && count > 0 && (
+                  <span className="text-xs tabular-nums text-muted-foreground" title={`${count} ${countLabel}`}>
+                    {count}
+                  </span>
+                )}
+              </button>
+            )
+            if (!icons) return item
+            return (
+              <Tooltip key={id}>
+                <TooltipTrigger asChild>{item}</TooltipTrigger>
+                <TooltipContent side="right" sideOffset={6}>
+                  {label}
+                </TooltipContent>
+              </Tooltip>
+            )
+          })}
       </nav>
       {!icons && <SidebarResizeHandle width={width} onResize={setWidth} />}
     </aside>
