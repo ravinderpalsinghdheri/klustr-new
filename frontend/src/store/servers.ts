@@ -16,11 +16,13 @@ export type { Runbook, Server, ServerGroup, ServerStatus, ServerTask, ServerUpda
 
 export type ServersView = 'all' | 'groups' | 'files' | 'services' | 'updates' | 'telnet' | 'runbooks' | 'keys'
 
+export type SessionState = 'connecting' | 'connected' | 'disconnected'
+
 export type SSHSession = {
   id: string
   serverId: string
   startedAt: string
-  closed: boolean
+  state: SessionState
 }
 
 // The mounts of a server's last reading, and those that have gone since.
@@ -89,7 +91,7 @@ type State = {
   openSession: (serverId: string) => void
   closeSession: (id: string) => void
   setActiveSession: (id: string) => void
-  setSessionClosed: (id: string, closed: boolean) => void
+  setSessionState: (id: string, state: SessionState) => void
   setDrawerOpen: (open: boolean) => void
 }
 
@@ -283,7 +285,7 @@ export const useServersStore = create<State>((set, get) => ({
   openSession: (serverId) => {
     const id = `session-${++sessionCounter}`
     set((s) => ({
-      sessions: [...s.sessions, { id, serverId, startedAt: new Date().toISOString(), closed: false }],
+      sessions: [...s.sessions, { id, serverId, startedAt: new Date().toISOString(), state: 'connecting' }],
       activeSessionId: id,
       drawerOpen: true,
     }))
@@ -299,19 +301,19 @@ export const useServersStore = create<State>((set, get) => ({
       }
     }),
   setActiveSession: (activeSessionId) => set({ activeSessionId, drawerOpen: true }),
-  setSessionClosed: (id, closed) =>
+  setSessionState: (id, state) =>
     set((s) =>
-      s.sessions.some((session) => session.id === id && session.closed !== closed)
-        ? { sessions: s.sessions.map((session) => (session.id === id ? { ...session, closed } : session)) }
+      s.sessions.some((session) => session.id === id && session.state !== state)
+        ? { sessions: s.sessions.map((session) => (session.id === id ? { ...session, state } : session)) }
         : s,
     ),
   setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
 }))
 
-export const selectOpenSessions = (s: State) => s.sessions.filter((session) => !session.closed).length
+export const selectOpenSessions = (s: State) => s.sessions.filter((session) => session.state !== 'disconnected').length
 
 export const selectSessionsOn = (serverId: string) => (s: State) =>
-  s.sessions.filter((session) => session.serverId === serverId && !session.closed).length
+  s.sessions.filter((session) => session.serverId === serverId && session.state !== 'disconnected').length
 
 export function serverById(servers: Server[], id: string): Server | undefined {
   return servers.find((s) => s.id === id)

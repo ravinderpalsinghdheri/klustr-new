@@ -6,7 +6,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
 import { model } from '@/test/model'
 import { usePortChecks } from '@/store/portChecks'
-import { useServersStore, type Server, type ServerStatus } from '@/store/servers'
+import { useServersStore, type Server, type ServerStatus, type SessionState } from '@/store/servers'
 import { useTablePrefs } from '@/store/tablePrefs'
 import { useUIStore } from '@/store/ui'
 import { readServerRefresh, SERVER_REFRESH_KEY } from '@/store/ui.persistence'
@@ -128,7 +128,7 @@ it('lists servers and opens one with its warning', async () => {
   expect(document.querySelector('aside')?.textContent).toContain('Disk is 88% full')
   expect(button('Reboot').disabled).toBe(false)
   await act(async () => useUIStore.getState().setGlobalReadOnly(true))
-  for (const label of ['Open SSH', 'Reboot', 'Shut down']) expect(button(label).disabled).toBe(true)
+  for (const label of ['Shell', 'Reboot', 'Shut down']) expect(button(label).disabled).toBe(true)
   expect(button('View logs').disabled).toBe(false)
 })
 
@@ -173,14 +173,14 @@ it('drops a reading that arrives for an edited server', async () => {
 })
 
 it('keeps the other sessions when one closes', () => {
-  const { openSession, closeSession, setSessionClosed } = useServersStore.getState()
+  const { openSession, closeSession, setSessionState } = useServersStore.getState()
   openSession('a')
   openSession('b')
   const [first, second] = useServersStore.getState().sessions
   closeSession(second.id)
   expect(useServersStore.getState()).toMatchObject({ activeSessionId: first.id, drawerOpen: true })
-  setSessionClosed(first.id, true)
-  expect(useServersStore.getState().sessions[0].closed).toBe(true)
+  setSessionState(first.id, 'disconnected')
+  expect(useServersStore.getState().sessions[0].state).toBe('disconnected')
   closeSession(first.id)
   expect(useServersStore.getState()).toMatchObject({ activeSessionId: null, drawerOpen: false })
 })
@@ -376,12 +376,12 @@ it('falls back to 10 seconds without a valid saved interval', () => {
 })
 
 it('disconnects one server, asking first when it has open sessions', async () => {
-  const session = (id: string, serverId: string, closed = false) => ({ id, serverId, startedAt: '', closed })
+  const session = (id: string, serverId: string, state: SessionState = 'connected') => ({ id, serverId, startedAt: '', state })
   useServersStore.setState({
     servers: [server('web'), server('db'), server('off')],
     loaded: true,
     status: { web: reading(), db: reading(), off: reading({ state: 'offline' }) },
-    sessions: [session('1', 'web'), session('2', 'web'), session('3', 'db', true)],
+    sessions: [session('1', 'web'), session('2', 'web'), session('3', 'db', 'disconnected')],
   })
   mocked.checkServer.mockResolvedValue(reading({ state: 'disconnected' }))
   await render(<AllServersView />)

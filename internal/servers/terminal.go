@@ -17,6 +17,9 @@ type terminalSession struct {
 	session  *ssh.Session
 	input    chan string
 	cancel   context.CancelFunc
+	// cutOff is set when the whole server was disconnected, not just this
+	// shell. The server may be connected again by the time the shell is gone.
+	cutOff bool
 }
 
 type terminalManager struct {
@@ -63,6 +66,7 @@ func (t *terminalManager) stopServer(serverID string) {
 	defer t.mu.Unlock()
 	for _, s := range t.sessions {
 		if s.serverID == serverID {
+			s.cutOff = true
 			s.cancel()
 		}
 	}
@@ -76,9 +80,10 @@ func (t *terminalManager) stopAll() {
 	}
 }
 
-// OpenTerminal starts a login shell and copies its output to out, which is
-// closed before onClose runs. It refuses in read-only mode, since a shell can
-// change anything.
+// OpenTerminal starts a login shell on a connection of its own, so ending or
+// losing one leaves the others and the monitoring alone. It copies its output
+// to out, which is closed before onClose runs. It refuses in read-only mode,
+// since a shell can change anything.
 func (m *Manager) OpenTerminal(ctx context.Context, id string, cols, rows uint16, out io.WriteCloser, onClose func(error)) (string, error) {
 	s, err := m.writable(id)
 	if err != nil {
@@ -86,10 +91,23 @@ func (m *Manager) OpenTerminal(ctx context.Context, id string, cols, rows uint16
 	}
 	m.terminals.addOpening(id, 1)
 	defer m.terminals.addOpening(id, -1)
-	client, _, err := m.connect(ctx, s)
+	// The server's shared connection comes first: it settles the host key and
+	// the sign-in, and shows the server as connected.
+	shared := m.conn(id)
+	if _, _, err := m.connect(ctx, s); err != nil {
+		return "", err
+	}
+	own := &conn{}
+	client, err := m.dial(ctx, s, own)
 	if err != nil {
 		return "", err
 	}
+	opened := false
+	defer func() {
+		if !opened {
+			_ = client.Close()
+		}
+	}()
 	openCtx, cancelOpen := context.WithTimeout(ctx, handshakeTimeout)
 	defer cancelOpen()
 	session, err := newSession(openCtx, client)
@@ -111,9 +129,9 @@ func (m *Manager) OpenTerminal(ctx context.Context, id string, cols, rows uint16
 		err = session.Shell()
 	}
 	if err != nil {
-		_ = session.Close()
 		return "", err
 	}
+	opened = true
 
 	ctx, cancel := context.WithCancel(ctx)
 	t := m.terminals
@@ -124,7 +142,16 @@ func (m *Manager) OpenTerminal(ctx context.Context, id string, cols, rows uint16
 	t.mu.Lock()
 	t.sessions[termID] = sess
 	t.mu.Unlock()
+	context.AfterFunc(ctx, func() { _ = client.Close() })
+	// A Disconnect that came while this one was signing in missed it.
+	if shared.ended() {
+		t.stopServer(id)
+	}
 
+	go func() {
+		m.waitGone(client, own.received)
+		_ = client.Close()
+	}()
 	go func() {
 		for {
 			select {
@@ -133,7 +160,6 @@ func (m *Manager) OpenTerminal(ctx context.Context, id string, cols, rows uint16
 					return
 				}
 			case <-ctx.Done():
-				_ = session.Close()
 				return
 			}
 		}
@@ -147,8 +173,8 @@ func (m *Manager) OpenTerminal(ctx context.Context, id string, cols, rows uint16
 		t.mu.Lock()
 		delete(t.sessions, termID)
 		// Under the lock, so a shell opened right now is not cut off.
-		if (stopped || err == nil || errors.As(err, &exit)) && !t.inUse(id) {
-			m.logout(id, client)
+		if (stopped || err == nil || errors.As(err, &exit)) && !sess.cutOff && !t.inUse(id) {
+			m.logout(id)
 		}
 		t.mu.Unlock()
 		_ = out.Close()

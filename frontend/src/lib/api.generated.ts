@@ -416,6 +416,7 @@ export const generatedApi = {
   addServersToGroup: call(bindings.AddServersToGroup),
   applyResourceYAML: call(bindings.ApplyResourceYAML),
   approveCertificateSigningRequest: call(bindings.ApproveCertificateSigningRequest),
+  attachServerTerminal: call(bindings.AttachServerTerminal),
   cancelServerTask: call(bindings.CancelServerTask),
   cancelServerTransfer: call(bindings.CancelServerTransfer),
   cancelTektonPipelineRun: call(bindings.CancelTektonPipelineRun),

@@ -114,6 +114,13 @@ func (c *conn) isLoggedOut() (loggedOut, held bool) {
 	return c.loggedOut, c.held
 }
 
+// ended reports whether the user disconnected, changed or removed the server.
+func (c *conn) ended() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.held || c.closed
+}
+
 func (c *conn) close() {
 	c.mu.Lock()
 	client := c.client
@@ -144,19 +151,20 @@ func (m *Manager) lost(id string, c *conn, client *ssh.Client) {
 	}
 }
 
-// logout closes client because the user ended the last shell on it.
-func (m *Manager) logout(id string, client *ssh.Client) {
+// logout closes the server's own connection because the user ended the last
+// shell on it.
+func (m *Manager) logout(id string) {
 	if _, err := m.server(id); err != nil || m.busy(id) {
 		return
 	}
 	c := m.conn(id)
 	c.mu.Lock()
-	current := c.client == client
-	if current {
+	client := c.client
+	if client != nil {
 		c.client, c.loggedOut = nil, true
 	}
 	c.mu.Unlock()
-	if current {
+	if client != nil {
 		_ = client.Close()
 		m.connectionChanged(id)
 	}
@@ -186,8 +194,15 @@ func (m *Manager) Disconnect(id string) error {
 }
 
 // watch notices a connection that died without a word, such as a server that
-// lost power. One missed answer may only be a slow network.
+// lost power.
 func (m *Manager) watch(id string, c *conn, client *ssh.Client, received *atomic.Int64) {
+	m.waitGone(client, received)
+	m.lost(id, c, client)
+}
+
+// waitGone returns once client is closed or no longer answers. One missed
+// answer may only be a slow network.
+func (m *Manager) waitGone(client *ssh.Client, received *atomic.Int64) {
 	gone := make(chan struct{})
 	go func() {
 		_ = client.Wait()
@@ -198,7 +213,6 @@ func (m *Manager) watch(id string, c *conn, client *ssh.Client, received *atomic
 	for missed := 0; missed < 2; {
 		select {
 		case <-gone:
-			m.lost(id, c, client)
 			return
 		case <-tick.C:
 			if alive(client, received, min(aliveTimeout, m.keepAlive)) {
@@ -208,7 +222,6 @@ func (m *Manager) watch(id string, c *conn, client *ssh.Client, received *atomic
 			}
 		}
 	}
-	m.lost(id, c, client)
 }
 
 // reachable reports whether the SSH port of s takes connections, without
@@ -433,6 +446,7 @@ func (m *Manager) ForgetHostKey(id string) error {
 	client := c.client
 	c.client, c.blocked = nil, nil
 	c.mu.Unlock()
+	m.terminals.stopServer(id)
 	if client != nil {
 		_ = client.Close()
 	}

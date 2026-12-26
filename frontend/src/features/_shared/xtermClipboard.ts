@@ -44,7 +44,7 @@ export function clipboardActionFor(
 // it is tried first: WebKitGTK has no navigator.clipboard.readText at all and
 // WebView2 permission-gates it. navigator.clipboard stays as the fallback for
 // running the frontend in a plain browser.
-async function writeClipboard(text: string): Promise<boolean> {
+export async function writeClipboard(text: string): Promise<boolean> {
   try {
     if (await ClipboardSetText(text)) return true
   } catch {

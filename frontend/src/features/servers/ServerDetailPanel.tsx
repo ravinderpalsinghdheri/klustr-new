@@ -111,7 +111,7 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
             onClick={() => openSession(server.id)}
           >
             <SquareTerminal />
-            Open SSH
+            Shell
           </Button>
           <Button size="xs" variant="outline" disabled={!online} onClick={() => setDialog('logs')}>
             <ScrollText />

@@ -51,6 +51,10 @@ export function ApproveCertificateSigningRequest(contextName: string, name: stri
     return $Call.ByID(992154633, contextName, name, message);
 }
 
+export function AttachServerTerminal(sessionID: string): $CancellablePromise<void> {
+    return $Call.ByID(249840135, sessionID);
+}
+
 export function CancelServerTask(id: string): $CancellablePromise<void> {
     return $Call.ByID(3565722545, id);
 }
@@ -1399,7 +1403,8 @@ export function OpenPodExecInSystemTerminal(contextName: string, $namespace: str
 
 /**
  * OpenServerTerminal streams a login shell over the same events as a local
- * terminal; the two kinds of session id never collide.
+ * terminal; the two kinds of session id never collide. Nothing is sent before
+ * AttachServerTerminal, or the first prompt could come too early to be seen.
  */
 export function OpenServerTerminal(serverID: string, cols: number, rows: number): $CancellablePromise<string> {
     return $Call.ByID(381683858, serverID, cols, rows);

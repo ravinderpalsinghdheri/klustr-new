@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"runtime/debug"
+	"sync"
 	"time"
 
 	"klustr/internal/kube"
@@ -34,6 +35,9 @@ type App struct {
 	// wails is the running application, set in ServiceStartup. Events and
 	// dialogs go through it.
 	wails *application.App
+	// shells holds back the output of a server shell, by its id, until the
+	// frontend listens for it.
+	shells sync.Map
 }
 
 func New() *App {

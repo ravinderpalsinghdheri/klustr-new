@@ -172,6 +172,7 @@ func (m *Manager) Update(s Server) (Server, error) {
 	}
 	m.mu.Unlock()
 	if stale != nil {
+		m.terminals.stopServer(s.ID)
 		stale.close()
 	}
 	return s, nil

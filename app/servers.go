@@ -171,7 +171,8 @@ func (a *App) PickPrivateKeyFile() (string, error) {
 }
 
 // OpenServerTerminal streams a login shell over the same events as a local
-// terminal; the two kinds of session id never collide.
+// terminal; the two kinds of session id never collide. Nothing is sent before
+// AttachServerTerminal, or the first prompt could come too early to be seen.
 func (a *App) OpenServerTerminal(serverID string, cols, rows int) (string, error) {
 	gate := newSessionGate()
 	out := kube.NewStreamCoalescer(func(data string) {
@@ -194,8 +195,18 @@ func (a *App) OpenServerTerminal(serverID string, cols, rows int) (string, error
 		gate.set("")
 		return "", err
 	}
-	gate.set(id)
+	a.shells.Store(id, gate)
 	return id, nil
+}
+
+func (a *App) AttachServerTerminal(sessionID string) {
+	a.openGate(sessionID, sessionID)
+}
+
+func (a *App) openGate(sessionID, id string) {
+	if gate, ok := a.shells.LoadAndDelete(sessionID); ok {
+		gate.(*sessionGate).set(id)
+	}
 }
 
 func (a *App) SendServerTerminalInput(sessionID, data string) {
@@ -208,6 +219,7 @@ func (a *App) ResizeServerTerminal(sessionID string, cols, rows int) {
 
 func (a *App) StopServerTerminal(sessionID string) {
 	a.servers.StopTerminal(sessionID)
+	a.openGate(sessionID, "")
 }
 
 // ListServerFiles reads a folder on a connected server; "" is the user's home.

@@ -10,7 +10,7 @@ import { useServersStore } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
 import { canOpenShell } from './health'
 
-export function NewSessionMenu() {
+export function NewSessionMenu({ onClosed }: { onClosed: () => void }) {
   const servers = useServersStore((s) => s.servers)
   const status = useServersStore((s) => s.status)
   const openSession = useServersStore((s) => s.openSession)
@@ -30,7 +30,15 @@ export function NewSessionMenu() {
           <Plus />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="max-h-80 w-auto">
+      <DropdownMenuContent
+        align="end"
+        className="max-h-80 w-auto"
+        onCloseAutoFocus={(e) => {
+          // Back on the button, the first space typed would open the menu again.
+          e.preventDefault()
+          onClosed()
+        }}
+      >
         {reachable.map((s) => (
           <DropdownMenuItem key={s.id} onSelect={() => openSession(s.id)}>
             {s.name}

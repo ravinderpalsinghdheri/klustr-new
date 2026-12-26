@@ -4,6 +4,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { EventsOff, EventsOn } from '@/lib/runtime'
 import { api } from '@/lib/api'
+import { SHELL_TERMINAL_OPTIONS } from '@/features/_shared/terminalOptions'
 import { xtermThemeFor } from '@/features/_shared/xtermTheme'
 import { installClipboardBindings } from '@/features/_shared/xtermClipboard'
 import { TerminalContextMenu } from '@/features/_shared/TerminalContextMenu'
@@ -11,32 +12,14 @@ import { useUIStore } from '@/store/ui'
 
 type Props = {
   tabId: string
-  // The shell runs on this server over SSH, or locally pinned to a context.
-  serverId?: string
   contextName: string
   active: boolean
-  onClosedChange?: (closed: boolean) => void
-}
-
-const LOCAL_SHELL = {
-  open: api.openLocalTerminal,
-  send: api.sendLocalTerminalInput,
-  resize: api.resizeLocalTerminal,
-  stop: api.stopLocalTerminal,
-}
-
-const SERVER_SHELL = {
-  open: api.openServerTerminal,
-  send: api.sendServerTerminalInput,
-  resize: api.resizeServerTerminal,
-  stop: api.stopServerTerminal,
 }
 
 // One <TerminalTab> per local shell session. The component stays mounted
 // for the lifetime of the tab (visibility toggles via the `active` prop)
 // so the xterm.js scrollback survives tab switches.
-export function TerminalTab({ tabId, serverId, contextName, active, onClosedChange }: Props) {
-  const shell = serverId ? SERVER_SHELL : LOCAL_SHELL
+export function TerminalTab({ tabId, contextName, active }: Props) {
   const themeId = useUIStore((s) => s.themeId)
   const session = useUIStore((s) => s.contextSessions[contextName])
   const hostRef = useRef<HTMLDivElement>(null)
@@ -50,22 +33,7 @@ export function TerminalTab({ tabId, serverId, contextName, active, onClosedChan
   useEffect(() => {
     if (!hostRef.current) return
     const term = new Terminal({
-      cursorBlink: true,
-      convertEol: false,
-      // Front of the stack is Nerd Font families. Powerlevel10k, starship
-      // and most modern prompts emit Private Use Area glyphs (Apple logo,
-      // git branch, ⎈ kubectl, …) that only render in a Nerd Font; we
-      // try the four most common installers in order and fall back to
-      // plain monospace so users without a Nerd Font still get text.
-      fontFamily:
-        '"MesloLGS NF", "MesloLGM NF", "MesloLGL Nerd Font Mono", "MesloLGL Nerd Font", "MesloLGS Nerd Font Mono", "MesloLGS Nerd Font", "JetBrainsMono Nerd Font Mono", "JetBrainsMono Nerd Font", "FiraCode Nerd Font Mono", "FiraCode Nerd Font", "Hack Nerd Font Mono", "Hack Nerd Font", "JetBrains Mono", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
-      fontSize: 12,
-      scrollback: 10_000,
-      // xterm builds its own glyphs for box-drawing / block chars when
-      // the chosen font does not carry them, and rescales the few
-      // Powerline triangles that otherwise spill past the cell width.
-      customGlyphs: true,
-      rescaleOverlappingGlyphs: true,
+      ...SHELL_TERMINAL_OPTIONS,
       theme: xtermThemeFor(themeId),
     })
     const fit = new FitAddon()
@@ -80,7 +48,7 @@ export function TerminalTab({ tabId, serverId, contextName, active, onClosedChan
       try {
         fit.fit()
         if (sessionRef.current) {
-          shell.resize(sessionRef.current, term.cols, term.rows).catch(() => {})
+          api.resizeLocalTerminal(sessionRef.current, term.cols, term.rows).catch(() => {})
         }
       } catch {
         // ignore
@@ -90,7 +58,7 @@ export function TerminalTab({ tabId, serverId, contextName, active, onClosedChan
 
     const dataDisposable = term.onData((data) => {
       if (sessionRef.current) {
-        shell.send(sessionRef.current, data).catch(() => {})
+        api.sendLocalTerminalInput(sessionRef.current, data).catch(() => {})
       }
     })
 
@@ -118,21 +86,17 @@ export function TerminalTab({ tabId, serverId, contextName, active, onClosedChan
     term.clear()
     setClosed(false)
     setError(null)
-    term.writeln(
-      serverId
-        ? `\x1b[2m# connecting to ${contextName}\x1b[0m`
-        : `\x1b[2m# starting shell — context: ${contextName}\x1b[0m`,
-    )
+    term.writeln(`\x1b[2m# starting shell — context: ${contextName}\x1b[0m`)
 
     let cancelled = false
     let unsubOut: (() => void) | null = null
     let unsubClose: (() => void) | null = null
 
-    shell
-      .open(serverId ?? contextName, term.cols, term.rows)
+    api
+      .openLocalTerminal(contextName, term.cols, term.rows)
       .then((id) => {
         if (cancelled) {
-          shell.stop(id).catch(() => {})
+          api.stopLocalTerminal(id).catch(() => {})
           return
         }
         sessionRef.current = id
@@ -148,7 +112,7 @@ export function TerminalTab({ tabId, serverId, contextName, active, onClosedChan
             term.writeln(`\r\n\x1b[2m# shell exited\x1b[0m`)
           }
         })
-        shell.resize(id, term.cols, term.rows).catch(() => {})
+        api.resizeLocalTerminal(id, term.cols, term.rows).catch(() => {})
       })
       .catch((e: unknown) => {
         if (cancelled) return
@@ -162,18 +126,11 @@ export function TerminalTab({ tabId, serverId, contextName, active, onClosedChan
       const id = sessionRef.current
       sessionRef.current = null
       if (id) {
-        shell.stop(id).catch(() => {})
+        api.stopLocalTerminal(id).catch(() => {})
         EventsOff(`term:out:${id}`, `term:close:${id}`)
       }
     }
-    // A renamed server keeps its shell; only the id matters.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serverId ?? contextName, session, nonce])
-
-  const ended = closed || error !== null
-  useEffect(() => {
-    onClosedChange?.(ended)
-  }, [ended, onClosedChange])
+  }, [contextName, session, nonce])
 
   // Refit + focus on activation: switching tabs only changes `active`, which
   // doesn't trigger ResizeObserver, so dimensions can stay stale otherwise.
@@ -186,14 +143,14 @@ export function TerminalTab({ tabId, serverId, contextName, active, onClosedChan
       try {
         fit.fit()
         if (sessionRef.current) {
-          shell.resize(sessionRef.current, term.cols, term.rows).catch(() => {})
+          api.resizeLocalTerminal(sessionRef.current, term.cols, term.rows).catch(() => {})
         }
         term.focus()
       } catch {
         // ignore
       }
     })
-  }, [active, shell])
+  }, [active])
 
   return (
     <div
