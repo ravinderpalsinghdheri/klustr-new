@@ -23,12 +23,16 @@ export function AddHelmRepo(name: string, url: string): $CancellablePromise<void
     return $Call.ByID(1500685000, name, url);
 }
 
+export function AddLocalSSHKey(name: string, path: string, passphrase: string): $CancellablePromise<void> {
+    return $Call.ByID(513546602, name, path, passphrase);
+}
+
 /**
- * AddServers saves new servers. secret is the password or key passphrase for
- * all of them; it stays in memory.
+ * AddServer saves a new server. secret is its password or key passphrase; it
+ * stays in memory.
  */
-export function AddServers(list: servers$0.Server[] | null, secret: string): $CancellablePromise<servers$0.Server[] | null> {
-    return $Call.ByID(1785012752, list, secret);
+export function AddServer(server: servers$0.Server, secret: string): $CancellablePromise<servers$0.Server> {
+    return $Call.ByID(1510465475, server, secret);
 }
 
 export function ApplyResourceYAML(contextName: string, yamlBody: string): $CancellablePromise<void> {
@@ -115,6 +119,13 @@ export function DeleteResource(contextName: string, kind: string, $namespace: st
 
 export function DenyCertificateSigningRequest(contextName: string, name: string, message: string): $CancellablePromise<void> {
     return $Call.ByID(2879080502, contextName, name, message);
+}
+
+/**
+ * DisconnectServer closes the SSH connection to a server and every shell on it.
+ */
+export function DisconnectServer(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1023915148, id);
 }
 
 /**
@@ -1410,6 +1421,10 @@ export function RemoveHelmRepo(name: string): $CancellablePromise<void> {
     return $Call.ByID(810776357, name);
 }
 
+export function RemoveLocalSSHKey(fingerprint: string): $CancellablePromise<void> {
+    return $Call.ByID(4127650069, fingerprint);
+}
+
 export function RemoveRunbook(id: string): $CancellablePromise<void> {
     return $Call.ByID(1762911763, id);
 }
@@ -1420,6 +1435,10 @@ export function RemoveServer(id: string): $CancellablePromise<void> {
 
 export function RenameContext(contextName: string, newName: string): $CancellablePromise<void> {
     return $Call.ByID(1982795846, contextName, newName);
+}
+
+export function RenameLocalSSHKey(fingerprint: string, name: string): $CancellablePromise<void> {
+    return $Call.ByID(2529050875, fingerprint, name);
 }
 
 export function RenewCertificate(contextName: string, $namespace: string, name: string): $CancellablePromise<void> {

@@ -1,25 +1,20 @@
 import { useEffect } from 'react'
-import { ChevronDown, SquareTerminal } from 'lucide-react'
+import { SquareTerminal } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ReadOnlyToggle } from '@/features/_shared/ReadOnlyToggle'
 import { ThemePicker } from '@/features/_shared/ThemePicker'
 import { api } from '@/lib/api'
 import { EventsOn } from '@/lib/runtime'
+import { cn } from '@/lib/utils'
 import { selectOpenSessions, useServersStore, type ServerTask } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
 import { AllServersView } from './AllServersView'
-import { isReachable } from './health'
+import { connectionHealth, isReachable, type HealthKind } from './health'
 import { KeysView } from './KeysView'
+import { OptionSelect } from './OptionSelect'
 import { RunbooksView } from './RunbooksView'
 import { ServersSidebar } from './ServersSidebar'
 import { ServicesView } from './ServicesView'
@@ -27,9 +22,6 @@ import { SessionDrawer } from './SessionDrawer'
 import { SessionsView } from './SessionsView'
 import { UpdatesView } from './UpdatesView'
 import { WorkspaceSwitch } from './WorkspaceSwitch'
-
-// Metrics have nothing to watch, so they are read again while they are visible.
-const CHECK_INTERVAL_MS = 15_000
 
 export function ServersApp() {
   const visible = useUIStore((s) => s.workspace === 'servers')
@@ -47,14 +39,6 @@ export function ServersApp() {
     api.listServerTasks().then(setTasks).catch(() => {})
     return unsubscribe
   }, [])
-
-  useEffect(() => {
-    if (!visible) return
-    const { load, checkAll } = useServersStore.getState()
-    void load().then(checkAll)
-    const timer = window.setInterval(checkAll, CHECK_INTERVAL_MS)
-    return () => window.clearInterval(timer)
-  }, [visible])
 
   useEffect(() => {
     if (!visible) return
@@ -116,28 +100,15 @@ function GroupFilter() {
   const setGroup = useServersStore((s) => s.setGroup)
   const groups = [...new Set(servers.map((s) => s.group).filter(Boolean))].sort((a, b) => a.localeCompare(b))
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" className="text-xs">
-          <span className="max-w-48 truncate">{group ?? 'All server groups'}</span>
-          <ChevronDown />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="max-h-80 w-auto">
-        {/* "g:" keeps a group from ever matching the entry for all of them. */}
-        <DropdownMenuRadioGroup
-          value={group === null ? 'all' : `g:${group}`}
-          onValueChange={(v) => setGroup(v === 'all' ? null : v.slice(2))}
-        >
-          <DropdownMenuRadioItem value="all">All server groups</DropdownMenuRadioItem>
-          {groups.map((g) => (
-            <DropdownMenuRadioItem key={g} value={`g:${g}`}>
-              {g}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <OptionSelect
+      label="Server group"
+      size="sm"
+      className="max-w-56"
+      // "g:" keeps a group from ever matching the entry for all of them.
+      options={[{ id: 'all', label: 'All server groups' }, ...groups.map((g) => ({ id: `g:${g}`, label: g }))]}
+      value={group === null ? 'all' : `g:${group}`}
+      onChange={(v) => setGroup(v === 'all' ? null : v.slice(2))}
+    />
   )
 }
 
@@ -160,7 +131,20 @@ function SessionsButton() {
   )
 }
 
-function ServersStatusBar() {
+const DOT: Record<HealthKind, string> = {
+  checking: 'bg-muted-foreground/40 animate-pulse',
+  online: 'bg-emerald-500',
+  warning: 'bg-amber-500',
+  offline: 'bg-destructive',
+}
+const TEXT: Record<HealthKind, string> = {
+  checking: '',
+  online: 'text-emerald-600 dark:text-emerald-400',
+  warning: 'text-amber-600 dark:text-amber-400',
+  offline: 'text-destructive',
+}
+
+export function ServersStatusBar() {
   const servers = useServersStore((s) => s.servers)
   const status = useServersStore((s) => s.status)
   const sessions = useServersStore(selectOpenSessions)
@@ -168,13 +152,31 @@ function ServersStatusBar() {
   const reachable = servers.filter((s) => isReachable(status[s.id])).length
   return (
     <footer className="flex h-6 shrink-0 items-center gap-3 border-t border-border bg-background px-3 font-mono text-[10px] text-muted-foreground">
-      <span>
+      {servers.length > 0 && (
+        <ul aria-label="Server connections" className="flex min-w-0 items-center gap-3 overflow-x-auto font-sans [scrollbar-width:none]">
+          {servers.map((s) => {
+            const health = connectionHealth(status[s.id])
+            return (
+              <li
+                key={s.id}
+                className="inline-flex shrink-0 items-center gap-1.5"
+                title={health.detail ? `${s.name}: ${health.detail}` : s.name}
+              >
+                <span aria-hidden className={cn('inline-block size-2 rounded-full', DOT[health.kind])} />
+                <span className="max-w-40 truncate font-medium">{s.name}</span>
+                <span className={cn('font-mono', TEXT[health.kind])}>{health.label}</span>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <span className="shrink-0">
         {reachable} of {servers.length} servers reachable
       </span>
-      <span>
+      <span className="shrink-0">
         {sessions} SSH session{sessions === 1 ? '' : 's'} open
       </span>
-      {readOnly && <span className="text-primary">read-only</span>}
+      {readOnly && <span className="shrink-0 text-primary">read-only</span>}
     </footer>
   )
 }

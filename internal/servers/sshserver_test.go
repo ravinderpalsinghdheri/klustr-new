@@ -224,11 +224,11 @@ func testManager(t *testing.T) *Manager {
 func addServer(t *testing.T, m *Manager, ts *testServer, s Server, secret string) Server {
 	t.Helper()
 	s.Host, s.Port = ts.addr.IP.String(), ts.addr.Port
-	added, err := m.Add([]Server{s}, secret)
+	added, err := m.Add(s, secret)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return added[0]
+	return added
 }
 
 func has(t *testing.T, got, want string) {

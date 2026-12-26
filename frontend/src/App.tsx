@@ -121,7 +121,7 @@ import { useMetrics } from '@/store/metrics'
 import { usePortForwards } from '@/store/portForwards'
 import { useTerminalStore } from '@/store/terminals'
 import { useAccessStore } from '@/store/access'
-import { useServersStore } from '@/store/servers'
+import { useServerMonitor } from '@/features/servers/useServerMonitor'
 
 function MainView() {
   const view = useUIStore((s) => s.selectedView)
@@ -308,10 +308,7 @@ function App() {
   useEffect(() => {
     api.setServersReadOnly(globalReadOnly).catch(console.error)
   }, [globalReadOnly])
-  // A cluster node links to its server, so the list is needed on either side.
-  useEffect(() => {
-    void useServersStore.getState().load()
-  }, [])
+  useServerMonitor()
   const [serversOpened, setServersOpened] = useState(workspace === 'servers')
   if (workspace === 'servers' && !serversOpened) setServersOpened(true)
   return (

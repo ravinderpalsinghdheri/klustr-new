@@ -31,7 +31,7 @@ export function NodeDetailBody({
           {detail.hostname && <Field label="Hostname"><Copyable value={detail.hostname} /></Field>}
         </Section>
       </div>
-      <NodeServerSection contextName={contextName} node={detail.name} ip={detail.internalIP} />
+      <NodeServerSection node={detail.name} ip={detail.internalIP} />
       <Section title="System">
         <Field label="Kubelet">{detail.version}</Field>
         <Field label="OS">{detail.osImage}</Field>

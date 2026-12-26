@@ -1,23 +1,16 @@
 import { useEffect, useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Spinner } from '@/components/ui/spinner'
-import { ErrorBox } from '@/features/contexts/ErrorBox'
 import { api, type ServersLocalKey } from '@/lib/api'
 import { ClipboardSetText } from '@/lib/runtime'
 import { useUIStore } from '@/store/ui'
 import { useServersStore, type Server } from '@/store/servers'
+import { AddKeyDialog } from './AddKeyDialog'
 import { inGroup, isReachable } from './health'
-import { ConfirmDialog, ServerPicker, ViewHeader } from './parts'
+import { InstallKeyDialog } from './InstallKeyDialog'
+import { KeyDetailsDialog, KeyStatus, RenameKeyDialog } from './KeyDialogs'
+import { ConfirmDialog, ViewHeader } from './parts'
 import { ServerDialog } from './ServerDialog'
 import { ServersTable, type Column } from './ServersTable'
 import { AUTH_LABELS } from './signIn'
@@ -29,6 +22,11 @@ export function KeysView() {
   const readOnly = useUIStore((s) => s.globalReadOnly)
   const [keys, setKeys] = useState<ServersLocalKey[] | null>(null)
   const [installing, setInstalling] = useState<ServersLocalKey | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [removing, setRemoving] = useState<ServersLocalKey | null>(null)
+  const [details, setDetails] = useState<ServersLocalKey | null>(null)
+  const [renaming, setRenaming] = useState<ServersLocalKey | null>(null)
+  const [reload, setReload] = useState(0)
   const [editing, setEditing] = useState<Server | null>(null)
   const [forgetting, setForgetting] = useState<Server | null>(null)
 
@@ -41,7 +39,13 @@ export function KeysView() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [reload])
+
+  const remove = (key: ServersLocalKey) =>
+    api
+      .removeLocalSSHKey(key.fingerprint)
+      .then(() => setReload((n) => n + 1))
+      .catch((e) => toast.error('The key was not removed', { description: String(e) }))
 
   const forget = (server: Server) =>
     api
@@ -91,7 +95,7 @@ export function KeysView() {
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       <ViewHeader title="Keys and access" />
-      <section aria-label="Keys on this computer" className="max-h-[45%] shrink-0 overflow-y-auto border-b border-border">
+      <section aria-label="Keys on this computer" className="max-h-[45%] shrink-0 overflow-y-auto">
         <h2 className="px-4 pt-3 pb-1 text-xs font-medium text-muted-foreground">Keys on this computer</h2>
         {keys?.length === 0 && (
           <p className="px-4 pb-3 text-xs text-muted-foreground">
@@ -99,14 +103,23 @@ export function KeysView() {
           </p>
         )}
         {keys?.map((key) => (
-          <div key={key.fingerprint} className="flex items-center gap-3 border-t border-border/60 px-4 py-2 text-xs first-of-type:border-t-0">
-            <div className="min-w-0 flex-1">
-              <div className="truncate font-medium">{key.path || key.comment || 'Key in the SSH agent'}</div>
+          <div key={key.fingerprint} className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5 border-t border-border/60 px-4 py-2 text-xs first-of-type:border-t-0">
+            <div className="min-w-64 flex-1">
+              <div className="truncate font-medium">{key.name || key.path || key.comment || 'Key in the SSH agent'}</div>
+              {key.name && (
+                <div className="allow-select truncate font-mono text-[11px] text-muted-foreground" title={key.path}>
+                  {key.path}
+                </div>
+              )}
               <div className="allow-select truncate font-mono text-[11px] text-muted-foreground">
                 {key.type} · {key.fingerprint}
-                {key.inAgent && ' · in the agent'}
+                {' · '}
+                <KeyStatus localKey={key} />
               </div>
             </div>
+            <Button size="xs" variant="outline" onClick={() => setDetails(key)}>
+              Details
+            </Button>
             <Button
               size="xs"
               variant="outline"
@@ -121,9 +134,25 @@ export function KeysView() {
             <Button size="xs" variant="outline" disabled={readOnly} onClick={() => setInstalling(key)}>
               Add to servers
             </Button>
+            {key.added && (
+              <>
+                <Button size="xs" variant="outline" onClick={() => setRenaming(key)}>
+                  Rename
+                </Button>
+                <Button size="xs" variant="outline" onClick={() => setRemoving(key)}>
+                  Remove key
+                </Button>
+              </>
+            )}
           </div>
         ))}
       </section>
+      <div className="shrink-0 border-b border-border px-4 pt-1 pb-3">
+        <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
+          <Plus />
+          Add SSH Key
+        </Button>
+      </div>
       <h2 className="px-4 pt-3 pb-1 text-xs font-medium text-muted-foreground">Access to servers</h2>
       <ServersTable
         label="Access to servers"
@@ -132,6 +161,26 @@ export function KeysView() {
         rowKey={(s) => s.id}
         empty="No servers yet."
       />
+      {adding && <AddKeyDialog onAdded={() => setReload((n) => n + 1)} onClose={() => setAdding(false)} />}
+      {details && <KeyDetailsDialog localKey={details} onClose={() => setDetails(null)} />}
+      {renaming && (
+        <RenameKeyDialog
+          localKey={renaming}
+          onRenamed={() => setReload((n) => n + 1)}
+          onClose={() => setRenaming(null)}
+        />
+      )}
+      {removing && (
+        <ConfirmDialog
+          title={`Remove ${removing.name} from the list?`}
+          action="Remove"
+          destructive
+          onConfirm={() => void remove(removing)}
+          onClose={() => setRemoving(null)}
+        >
+          The key file stays on this computer, and servers that use it keep working.
+        </ConfirmDialog>
+      )}
       {editing && <ServerDialog server={editing} onClose={() => setEditing(null)} />}
       {installing && <InstallKeyDialog localKey={installing} onClose={() => setInstalling(null)} />}
       {forgetting && (
@@ -145,54 +194,5 @@ export function KeysView() {
         </ConfirmDialog>
       )}
     </div>
-  )
-}
-
-function InstallKeyDialog({ localKey, onClose }: { localKey: ServersLocalKey; onClose: () => void }) {
-  const servers = useServersStore((s) => s.servers)
-  const status = useServersStore((s) => s.status)
-  const targets = servers.filter((s) => isReachable(status[s.id]) && status[s.id]?.platform === 'linux')
-  const [picked, setPicked] = useState<string[]>([])
-  const install = useMutation({
-    mutationFn: async () => {
-      const chosen = targets.filter((s) => picked.includes(s.id))
-      const results = await Promise.allSettled(chosen.map((s) => api.installServerKey(s.id, localKey.fingerprint)))
-      const failed = results.flatMap((r, i) => (r.status === 'rejected' ? [`${chosen[i].name}: ${String(r.reason)}`] : []))
-      if (failed.length > 0) throw new Error(failed.join('\n'))
-      return chosen.length
-    },
-    onSuccess: (count) => {
-      toast.success(`Added the key to ${count} server${count === 1 ? '' : 's'}`)
-      onClose()
-    },
-  })
-  return (
-    <Dialog open onOpenChange={(open) => !open && !install.isPending && onClose()}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Add key to servers</DialogTitle>
-          <DialogDescription>
-            Adds the public key to ~/.ssh/authorized_keys of the user each server is signed in with. Whoever holds the
-            private key can then sign in.
-          </DialogDescription>
-        </DialogHeader>
-        <p className="font-mono text-[11px] break-all text-muted-foreground">{localKey.fingerprint}</p>
-        {targets.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No Linux server is online.</p>
-        ) : (
-          <ServerPicker servers={targets} selected={picked} onChange={setPicked} />
-        )}
-        {install.error && <ErrorBox message={install.error.message} />}
-        <DialogFooter>
-          <Button variant="ghost" onClick={onClose} disabled={install.isPending}>
-            Cancel
-          </Button>
-          <Button onClick={() => install.mutate()} disabled={install.isPending || picked.length === 0}>
-            {install.isPending && <Spinner />}
-            Add key
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   )
 }

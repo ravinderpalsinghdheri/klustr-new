@@ -7,8 +7,8 @@ import { serverForNode, updateCount } from './health'
 import { HealthLabel } from './parts'
 
 // The machine behind a node, when it is also saved as a server.
-export function NodeServerSection({ contextName, node, ip }: { contextName: string | null; node: string; ip: string }) {
-  const server = useServersStore((s) => serverForNode(s.servers, contextName ?? '', node, ip))
+export function NodeServerSection({ node, ip }: { node: string; ip: string }) {
+  const server = useServersStore((s) => serverForNode(s.servers, node, ip))
   const status = useServersStore((s) => (server ? s.status[server.id] : undefined))
   const updates = useServersStore((s) => (server ? s.updates[server.id] : undefined))
   const id = server?.id

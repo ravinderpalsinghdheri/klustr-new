@@ -30,7 +30,7 @@ svc node-exporter.service loaded inactive dead Exporter
 	if st.CPUPercent != 50 || st.MemPercent != 69 || st.CPUs != 4 || st.OS != "Ubuntu 24.04 LTS" {
 		t.Errorf("status = %+v", st)
 	}
-	if len(st.Disks) != 2 || st.Disks[0].Mount != "/srv/my data" || st.Disks[0].Percent != 88 || st.Disks[1].Mount != "/" {
+	if len(st.Disks) != 2 || st.Disks[0].Mount != "/srv/my data" || st.Disks[0].Percent != 88 || st.Disks[0].AvailBytes != 120<<10 || st.Disks[1].Mount != "/" {
 		t.Errorf("disks = %+v", st.Disks)
 	}
 	if len(st.Services) != 2 || st.Services[1].State != ServiceStopped || st.Failed[0] != "backup" {
@@ -38,7 +38,7 @@ svc node-exporter.service loaded inactive dead Exporter
 	}
 
 	st = parseProbe("cpupct 12\r\ncpus 8\r\nmemkb 1000 250\r\nuptime 60\r\nos Microsoft Windows Server 2022 Standard\r\ndiskb C: 1000 100\r\nfailed Spooler\r\nwinsvc sshd|Running||OpenSSH SSH Server\r\n")
-	if st.CPUPercent != 12 || st.MemPercent != 75 || st.Disks[0].Percent != 90 || st.Services[0].State != ServiceRunning || st.Failed[0] != "Spooler" {
+	if st.CPUPercent != 12 || st.MemPercent != 75 || st.Disks[0].Percent != 90 || st.Disks[0].AvailBytes != 100 || st.Services[0].State != ServiceRunning || st.Failed[0] != "Spooler" {
 		t.Errorf("windows status = %+v", st)
 	}
 
@@ -106,25 +106,25 @@ func TestPlatformFrom(t *testing.T) {
 
 func TestStore(t *testing.T) {
 	m := testManager(t)
-	base := Server{Name: "db", Host: "db.lan", User: "me", Auth: AuthAgent, Tags: []string{" a ", "a", ""}}
-	added, err := m.Add([]Server{base}, "")
+	base := Server{Name: "db", Host: "db.lan", User: "me", Auth: AuthPassword, Tags: []string{" a ", "a", ""}}
+	added, err := m.Add(base, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := added[0]; s.Port != 22 || len(s.Tags) != 1 || s.ID == "" {
+	if s := added; s.Port != 22 || len(s.Tags) != 1 || s.ID == "" {
 		t.Errorf("saved %+v", s)
 	}
 	for name, s := range map[string]Server{
-		"same name":   {Name: "DB", Host: "other", User: "me", Auth: AuthAgent},
-		"same target": {Name: "db2", Host: "DB.lan", User: "me", Auth: AuthAgent},
-		"no host":     {Name: "x", User: "me", Auth: AuthAgent},
-		"bad host":    {Host: "a b", User: "me", Auth: AuthAgent},
-		"no user":     {Host: "x", Auth: AuthAgent},
-		"no key":      {Host: "x", User: "me", Auth: AuthKey},
-		"bad port":    {Host: "x", User: "me", Auth: AuthAgent, Port: 70000},
+		"same name":    {Name: "DB", Host: "other", User: "me", Auth: AuthPassword},
+		"same target":  {Name: "db2", Host: "DB.lan", User: "me", Auth: AuthPassword},
+		"no host":      {Name: "x", User: "me", Auth: AuthPassword},
+		"bad host":     {Host: "a b", User: "me", Auth: AuthPassword},
+		"no user":      {Host: "x", Auth: AuthPassword},
+		"no key":       {Host: "x", User: "me", Auth: AuthKey},
+		"unknown auth": {Host: "x", User: "me", Auth: "other"},
+		"bad port":     {Host: "x", User: "me", Auth: AuthPassword, Port: 70000},
 	} {
-		// The valid server next to it must not be saved either.
-		if _, err := m.Add([]Server{{Host: "fine", User: "me", Auth: AuthAgent}, s}, ""); err == nil {
+		if _, err := m.Add(s, ""); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}
@@ -135,7 +135,7 @@ func TestStore(t *testing.T) {
 	if list, err := again.List(); err != nil || len(list) != 1 || list[0].Name != "db" || len(again.Runbooks()) != 1 {
 		t.Errorf("after a restart: %+v, %v, %+v", list, err, again.Runbooks())
 	}
-	if err := again.Remove(added[0].ID); err != nil {
+	if err := again.Remove(added.ID); err != nil {
 		t.Fatal(err)
 	}
 	if list, _ := newManagerAt(m.dir).List(); len(list) != 0 {
@@ -147,7 +147,7 @@ func TestStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	broken := newManagerAt(m.dir)
-	if _, err := broken.Add([]Server{base}, ""); err == nil {
+	if _, err := broken.Add(base, ""); err == nil {
 		t.Error("a damaged file was overwritten")
 	}
 	if raw, _ := os.ReadFile(path); string(raw) != "{broken" {

@@ -16,9 +16,10 @@ import {
   updateCount,
   type StatusFilter,
 } from './health'
-import { ImportNodesDialog } from './ImportNodesDialog'
 import { FilterInput, HealthLabel, ViewHeader } from './parts'
 import { ServerDetailPanel } from './ServerDetailPanel'
+import { ConnectionButton } from './ConnectionButton'
+import { RefreshControls } from './RefreshControls'
 import { ServerDialog } from './ServerDialog'
 import { FilterChips, ServersTable, type Column } from './ServersTable'
 
@@ -107,6 +108,7 @@ const COLUMNS: Column<Row>[] = [
       </span>
     ),
   },
+  { id: 'actions', header: 'Actions', className: 'text-right', cell: (r) => <ConnectionButton server={r.server} inTable /> },
 ]
 
 export function AllServersView() {
@@ -119,7 +121,7 @@ export function AllServersView() {
   const select = useServersStore((s) => s.select)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<StatusFilter>('all')
-  const [dialog, setDialog] = useState<'add' | 'edit' | 'import' | null>(null)
+  const [dialog, setDialog] = useState<'add' | 'edit' | null>(null)
 
   const rows = useMemo<Row[]>(
     () =>
@@ -138,24 +140,24 @@ export function AllServersView() {
         <ViewHeader
           title="Servers"
           below={
-            <FilterChips<StatusFilter>
-              label="Filter by status"
-              value={filter}
-              onChange={setFilter}
-              options={[
-                { id: 'all', label: 'All', count: count('all') },
-                { id: 'online', label: 'Online', count: count('online') },
-                { id: 'warning', label: 'Warning', count: count('warning'), className: 'text-amber-600 dark:text-amber-400' },
-                { id: 'offline', label: 'Offline', count: count('offline'), className: 'text-destructive' },
-                { id: 'updates', label: 'Needs updates', count: count('updates') },
-              ]}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <FilterChips<StatusFilter>
+                label="Filter by status"
+                value={filter}
+                onChange={setFilter}
+                options={[
+                  { id: 'all', label: 'All', count: count('all') },
+                  { id: 'online', label: 'Online', count: count('online') },
+                  { id: 'warning', label: 'Warning', count: count('warning'), className: 'text-amber-600 dark:text-amber-400' },
+                  { id: 'offline', label: 'Offline', count: count('offline'), className: 'text-destructive' },
+                  { id: 'updates', label: 'Needs updates', count: count('updates') },
+                ]}
+              />
+              <RefreshControls serverIds={rows.map((r) => r.server.id)} />
+            </div>
           }
         >
           <FilterInput value={query} onChange={setQuery} placeholder="Filter by name, IP or tag" />
-          <Button size="sm" variant="outline" onClick={() => setDialog('import')}>
-            Import nodes
-          </Button>
           <Button size="sm" onClick={() => setDialog('add')}>
             <Plus />
             Add server
@@ -172,7 +174,7 @@ export function AllServersView() {
             !loaded
               ? 'Loading…'
               : servers.length === 0
-                ? 'No servers yet. Add one, or import the nodes of a connected cluster.'
+                ? 'No servers yet. Add one to start.'
                 : 'No servers match.'
           }
         />
@@ -180,7 +182,6 @@ export function AllServersView() {
       {selected && <ServerDetailPanel key={selected.id} server={selected} onEdit={() => setDialog('edit')} />}
       {dialog === 'add' && <ServerDialog server={null} onClose={() => setDialog(null)} />}
       {dialog === 'edit' && selected && <ServerDialog server={selected} onClose={() => setDialog(null)} />}
-      {dialog === 'import' && <ImportNodesDialog onClose={() => setDialog(null)} />}
     </div>
   )
 }

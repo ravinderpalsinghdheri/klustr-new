@@ -14,8 +14,10 @@ export function serverHealth(status: ServerStatus | undefined): Health {
   switch (status.state) {
     case 'offline':
       return { kind: 'offline', label: 'Offline', detail: status.problem }
+    case 'disconnected':
+      return { kind: 'offline', label: 'Offline', detail: status.problem }
     case 'auth':
-      return { kind: 'warning', label: 'Sign-in needed', detail: status.problem }
+      return { kind: 'offline', label: 'Offline', detail: `Reachable, not signed in. ${status.problem}` }
     case 'hostkey':
       return { kind: 'warning', label: 'Confirm key', detail: status.problem }
     case 'hostkey-changed':
@@ -34,6 +36,12 @@ export function serverHealth(status: ServerStatus | undefined): Health {
     : { kind: 'online', label: 'Online', detail: '' }
 }
 
+// The connection alone: a full disk does not make a signed-in server any less online.
+export function connectionHealth(status: ServerStatus | undefined): Health {
+  const health = serverHealth(status)
+  return status?.state === 'online' ? { ...health, kind: 'online', label: 'Online' } : health
+}
+
 export function fullestDisk(status: ServerStatus | undefined) {
   return status?.disks.reduce<ServerStatus['disks'][number] | undefined>(
     (worst, disk) => (!worst || disk.percent > worst.percent ? disk : worst),
@@ -42,6 +50,9 @@ export function fullestDisk(status: ServerStatus | undefined) {
 }
 
 export const isReachable = (status: ServerStatus | undefined) => status?.state === 'online'
+
+// A server the user logged out of is signed in to again by opening a shell.
+export const canOpenShell = (status: ServerStatus | undefined) => isReachable(status) || status?.state === 'disconnected'
 
 export type StatusFilter = 'all' | 'online' | 'warning' | 'offline' | 'updates'
 
@@ -79,6 +90,14 @@ export function formatUptime(seconds: number): string {
   return plural(Math.max(1, Math.floor(seconds / 60)), 'minute')
 }
 
+// The date matters only once a reading is not from today.
+export function formatReadTime(iso: string | undefined, now = new Date()): string {
+  if (!iso) return 'not yet'
+  const at = new Date(iso)
+  const time = at.toLocaleTimeString()
+  return at.toDateString() === now.toDateString() ? time : `${at.toLocaleDateString()}, ${time}`
+}
+
 export function formatBytes(bytes: number): string {
   const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']
   let value = bytes
@@ -93,13 +112,6 @@ export function formatBytes(bytes: number): string {
 export const percentLabel = (value: number | undefined) =>
   value === undefined || value < 0 ? '–' : `${value}%`
 
-export function nodeRole(roles: string): string {
-  return /control-plane|master/.test(roles) ? 'Control plane' : 'Worker'
-}
-
-export function serverForNode(servers: Server[], context: string, node: string, ip: string): Server | undefined {
-  return (
-    servers.find((s) => s.nodeContext === context && s.nodeName === node) ??
-    servers.find((s) => s.host === ip || s.host === node)
-  )
+export function serverForNode(servers: Server[], node: string, ip: string): Server | undefined {
+  return servers.find((s) => s.host === ip || s.host === node)
 }

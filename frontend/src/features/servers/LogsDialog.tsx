@@ -5,7 +5,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { ErrorBox } from '@/features/contexts/ErrorBox'
 import { api } from '@/lib/api'
 import type { Server } from '@/store/servers'
-import { FilterInput, selectClass } from './parts'
+import { OptionSelect } from './OptionSelect'
+import { FilterInput } from './parts'
 
 export function LogsDialog({ server, service = '', onClose }: { server: Server; service?: string; onClose: () => void }) {
   const [result, setResult] = useState<{ request: string; text: string | null; error: string | null } | null>(null)
@@ -49,18 +50,13 @@ export function LogsDialog({ server, service = '', onClose }: { server: Server; 
         </DialogHeader>
         <div className="flex flex-wrap items-center gap-2">
           <FilterInput value={filter} onChange={setFilter} placeholder="Filter lines" />
-          <select
-            aria-label="Number of lines"
-            value={lines}
-            onChange={(e) => setLines(Number(e.target.value))}
-            className={`${selectClass} !h-7 !w-auto`}
-          >
-            {[200, 500, 2000].map((n) => (
-              <option key={n} value={n}>
-                {n} lines
-              </option>
-            ))}
-          </select>
+          <OptionSelect
+            label="Number of lines"
+            size="sm"
+            options={[200, 500, 2000].map((n) => ({ id: String(n), label: `${n} lines` }))}
+            value={String(lines)}
+            onChange={(n) => setLines(Number(n))}
+          />
           <Button size="sm" variant="outline" onClick={() => setReload((n) => n + 1)} disabled={loading}>
             <RefreshCcw className={loading ? 'animate-spin' : ''} />
             Refresh

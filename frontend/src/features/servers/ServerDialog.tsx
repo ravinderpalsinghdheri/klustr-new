@@ -17,6 +17,7 @@ import { useServersStore, type Server } from '@/store/servers'
 import { LabeledField } from './parts'
 import { EMPTY_SIGN_IN, type SignIn } from './signIn'
 import { SignInFields } from './SignInFields'
+import { SuggestInput } from './SuggestInput'
 
 const ROLES = ['Web server', 'Database', 'Load balancer', 'CI runner', 'Backup', 'Control plane', 'Worker']
 
@@ -46,20 +47,20 @@ export function ServerDialog({ server, onClose }: { server: Server | null; onClo
         group,
         role,
         tags: tags.split(','),
-        nodeContext: server?.nodeContext ?? '',
-        nodeName: server?.nodeName ?? '',
       }
-      if (!server) return (await api.addServers([next], signIn.secret))[0]
+      if (!server) return api.addServer(next, signIn.secret)
       const saved = await api.updateServer(next)
       if (signIn.secret) await api.setServerSecret(saved.id, signIn.secret)
       return saved
     },
     onSuccess: async (saved) => {
       const store = useServersStore.getState()
+      // Editing the name or tags of a disconnected server does not connect to it.
+      const disconnected = store.status[saved.id]?.state === 'disconnected'
       if (server) store.forgetReadings(saved.id)
       await store.load()
       store.select(saved.id)
-      void store.check(saved.id, true)
+      void store.check(saved.id, !disconnected)
       onClose()
     },
   })
@@ -97,22 +98,19 @@ export function ServerDialog({ server, onClose }: { server: Server | null; onClo
             <SignInFields value={signIn} onChange={setSignIn} disabled={pending} />
             <div className="grid grid-cols-2 gap-3">
               <LabeledField label="Group">
-                <Input value={group} onChange={(e) => setGroup(e.target.value)} list="server-groups" placeholder="Production" disabled={pending} />
+                <SuggestInput
+                  label="Group"
+                  options={[...new Set(servers.map((s) => s.group).filter(Boolean))]}
+                  value={group}
+                  onChange={setGroup}
+                  placeholder="Production"
+                  disabled={pending}
+                />
               </LabeledField>
               <LabeledField label="Role">
-                <Input value={role} onChange={(e) => setRole(e.target.value)} list="server-roles" placeholder="Database" disabled={pending} />
+                <SuggestInput label="Role" options={ROLES} value={role} onChange={setRole} placeholder="Database" disabled={pending} />
               </LabeledField>
             </div>
-            <datalist id="server-groups">
-              {[...new Set(servers.map((s) => s.group).filter(Boolean))].map((g) => (
-                <option key={g} value={g} />
-              ))}
-            </datalist>
-            <datalist id="server-roles">
-              {ROLES.map((r) => (
-                <option key={r} value={r} />
-              ))}
-            </datalist>
             <LabeledField label="Tags, separated by commas">
               <Input value={tags} onChange={(e) => setTags(e.target.value)} disabled={pending} />
             </LabeledField>
@@ -122,7 +120,9 @@ export function ServerDialog({ server, onClose }: { server: Server | null; onClo
             <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
               Cancel
             </Button>
-            <Button type="submit" disabled={pending || !host.trim() || !signIn.user.trim()}>
+            <Button type="submit" disabled={
+                pending || !host.trim() || !signIn.user.trim() || (signIn.auth === 'key' && !signIn.keyPath)
+              }>
               {pending && <Spinner />}
               {server ? 'Save' : 'Add server'}
             </Button>

@@ -90,9 +90,6 @@ export function LabeledField({ label, note, children }: { label: string; note?: 
   )
 }
 
-export const selectClass =
-  'h-8 w-full min-w-0 rounded-lg border border-input bg-background px-2 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50'
-
 export function ServerPicker({
   servers,
   selected,
@@ -153,7 +150,7 @@ export function ConfirmDialog({
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            className={destructive ? 'bg-destructive text-white hover:bg-destructive/90' : undefined}
+            variant={destructive ? 'destructive' : 'default'}
             onClick={onConfirm}
           >
             {action}

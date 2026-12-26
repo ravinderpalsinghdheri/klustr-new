@@ -5,9 +5,9 @@ import { formatBytes, formatUptime, matchesFilter, matchesQuery, percentLabel, s
 
 const online = (over: Partial<ServerStatus> = {}) =>
   model<ServerStatus>({ state: 'online', problem: '', cpuPercent: 10, memPercent: 20, disks: [], failed: [], ...over })
-const disk = (mount: string, percent: number) => ({ mount, percent, totalBytes: 1, usedBytes: 1 })
+const disk = (mount: string, percent: number) => ({ mount, percent, totalBytes: 1, usedBytes: 1, availBytes: 0 })
 const server = (over: Partial<Server>) =>
-  model<Server>({ id: 'x', name: 'x', host: '', role: '', group: '', tags: [], nodeContext: '', nodeName: '', ...over })
+  model<Server>({ id: 'x', name: 'x', host: '', role: '', group: '', tags: [], ...over })
 
 describe('serverHealth', () => {
   it('warns from the fullest disk, memory and CPU', () => {
@@ -19,10 +19,15 @@ describe('serverHealth', () => {
     })
     expect(serverHealth(online({ disks: [disk('/', 85)], memPercent: 95 })).detail).toBe('Disk is 85% full · Memory is 95% used')
   })
-  it('tells unreachable servers from ones that wait for the user', () => {
+  it('is online only when signed in', () => {
     expect(serverHealth(undefined).kind).toBe('checking')
     expect(serverHealth(online({ state: 'offline', problem: 'refused' }))).toMatchObject({ kind: 'offline', detail: 'refused' })
-    for (const state of ['auth', 'hostkey', 'hostkey-changed']) {
+    expect(serverHealth(online({ state: 'disconnected' })).kind).toBe('offline')
+    expect(serverHealth(online({ state: 'auth', problem: 'refused' }))).toMatchObject({
+      kind: 'offline',
+      detail: 'Reachable, not signed in. refused',
+    })
+    for (const state of ['hostkey', 'hostkey-changed']) {
       expect(serverHealth(online({ state })).kind).toBe('warning')
     }
     expect(serverHealth(online({ problem: 'no /proc' })).kind).toBe('warning')
@@ -39,12 +44,11 @@ it('filters by state, updates and text', () => {
   expect(matchesQuery(db, 'web')).toBe(false)
 })
 
-it('finds the server behind a node by its import, then by address', () => {
-  const imported = server({ id: 'a', host: '1.1.1.1', nodeContext: 'prod', nodeName: 'n1' })
-  const byHand = server({ id: 'b', host: '10.0.0.5' })
-  expect(serverForNode([byHand, imported], 'prod', 'n1', '10.0.0.5')?.id).toBe('a')
-  expect(serverForNode([byHand, imported], 'other', 'n1', '10.0.0.5')?.id).toBe('b')
-  expect(serverForNode([byHand, imported], 'other', 'n1', '9.9.9.9')).toBeUndefined()
+it('finds the server behind a node by its address or name', () => {
+  const servers = [server({ id: 'a', host: '10.0.0.5' }), server({ id: 'b', host: 'n2' })]
+  expect(serverForNode(servers, 'n1', '10.0.0.5')?.id).toBe('a')
+  expect(serverForNode(servers, 'n2', '10.0.0.6')?.id).toBe('b')
+  expect(serverForNode(servers, 'n3', '9.9.9.9')).toBeUndefined()
 })
 
 it('formats readings', () => {

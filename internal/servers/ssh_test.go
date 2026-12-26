@@ -2,12 +2,16 @@ package servers
 
 import (
 	"bytes"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
 )
 
 func TestCheckReadsMetrics(t *testing.T) {
@@ -142,11 +146,11 @@ func TestSecretsStayOffDisk(t *testing.T) {
 func TestOfflineServer(t *testing.T) {
 	m := testManager(t)
 	// Port 1 on loopback refuses at once.
-	added, err := m.Add([]Server{{Host: "127.0.0.1", Port: 1, User: "me", Auth: AuthPassword}}, "x")
+	added, err := m.Add(Server{Host: "127.0.0.1", Port: 1, User: "me", Auth: AuthPassword}, "x")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st, _ := m.Check(t.Context(), added[0].ID, false); st.State != StateOffline || st.Problem == "" {
+	if st, _ := m.Check(t.Context(), added.ID, false); st.State != StateOffline || st.Problem == "" {
 		t.Errorf("status = %+v", st)
 	}
 }
@@ -208,5 +212,64 @@ func TestTerminal(t *testing.T) {
 	case <-closed:
 	case <-time.After(10 * time.Second):
 		t.Fatal("stopping did not end the shell")
+	}
+}
+
+func TestAgent(t *testing.T) {
+	ts := newTestServer(t)
+	m := testManager(t)
+	path, public := writeKey(t, "")
+	ts.key = public
+	s := addServer(t, m, ts, Server{User: "me", Auth: AuthAgent}, "")
+	if st, _ := m.Check(t.Context(), s.ID, false); st.State != StateAuth || !strings.Contains(st.Problem, "SSH agent") {
+		t.Errorf("without an agent: %+v", st)
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	private, err := ssh.ParseRawPrivateKey(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ring := agent.NewKeyring()
+	if err := ring.Add(agent.AddedKey{PrivateKey: private, Comment: "held"}); err != nil {
+		t.Fatal(err)
+	}
+	// Not t.TempDir: a socket path has to stay short.
+	dir, err := os.MkdirTemp("", "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "s")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() { _ = agent.ServeAgent(ring, c); _ = c.Close() }()
+		}
+	}()
+	t.Setenv("SSH_AUTH_SOCK", sock)
+	if keys := m.LocalKeys(); len(keys) != 1 || !keys[0].InAgent || keys[0].Comment != "held" {
+		t.Errorf("keys = %+v", keys)
+	}
+	st, err := m.Check(t.Context(), s.ID, true)
+	if err != nil || st.State != StateHostKey {
+		t.Fatalf("status = %+v, %v", st, err)
+	}
+	if err := m.TrustHostKey(s.ID, st.HostKey.Fingerprint); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := m.Check(t.Context(), s.ID, true); st.State != StateOnline {
+		t.Errorf("status = %+v", st)
 	}
 }

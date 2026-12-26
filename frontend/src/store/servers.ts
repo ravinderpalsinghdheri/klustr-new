@@ -32,6 +32,10 @@ type State = {
   loaded: boolean
   loadError: string | null
   status: Record<string, ServerStatus>
+  // Set while the user's Connect or Disconnect is under way.
+  switching: Record<string, 'connect' | 'disconnect'>
+  // When each server's metrics were last read, kept while it is away.
+  lastRead: Record<string, string>
   updates: Record<string, UpdatesState>
   tasks: ServerTask[]
   runbooks: Runbook[]
@@ -46,7 +50,12 @@ type State = {
   load: () => Promise<void>
   loadRunbooks: () => Promise<void>
   check: (id: string, retry?: boolean) => Promise<void>
-  checkAll: () => void
+  checkAll: () => Promise<void>
+  // Both do nothing while either is under way for the server.
+  connect: (id: string) => Promise<ServerStatus | undefined>
+  disconnect: (id: string) => Promise<boolean>
+  // Checks the servers whose last check is older than the interval for their state.
+  checkDue: (onlineMs: number, offlineMs: number) => void
   checkUpdates: (id: string, refresh?: boolean) => Promise<void>
   // Drops what was read under a server's old address.
   forgetReadings: (id: string) => void
@@ -63,6 +72,9 @@ type State = {
 }
 
 const checks = new Map<string, Promise<void>>()
+const checkedAt = new Map<string, number>()
+// A slow server gets this long to itself before it is asked again.
+const REST_MS = 5_000
 let sessionCounter = 0
 
 const without = <T>(map: Record<string, T>, id: string) =>
@@ -73,6 +85,8 @@ export const useServersStore = create<State>((set, get) => ({
   loaded: false,
   loadError: null,
   status: {},
+  lastRead: {},
+  switching: {},
   updates: {},
   tasks: [],
   runbooks: [],
@@ -94,6 +108,7 @@ export const useServersStore = create<State>((set, get) => ({
         loaded: true,
         loadError: null,
         status: keep(s.status),
+        lastRead: keep(s.lastRead),
         updates: keep(s.updates),
         sessions: s.sessions.filter((session) => ids.has(session.serverId)),
         selectedId: s.selectedId && ids.has(s.selectedId) ? s.selectedId : null,
@@ -113,24 +128,67 @@ export const useServersStore = create<State>((set, get) => ({
     const before = get().servers.find((s) => s.id === id)
     if (!before) return Promise.resolve()
     const current = () => get().servers.find((s) => s.id === id) === before
+    const started = Date.now()
+    checkedAt.set(id, started)
     const run = api
       .checkServer(id, retry)
       .then((status) => {
         if (!current()) return
-        set((s) => ({ status: { ...s.status, [id]: status } }))
+        const read = status.state === 'online' && !status.problem
+        set((s) => ({
+          status: { ...s.status, [id]: status },
+          lastRead: read ? { ...s.lastRead, [id]: status.checkedAt } : s.lastRead,
+        }))
         if (status.state !== 'online') return
         const updates = get().updates[id]
         const age = Date.now() - new Date(updates?.data?.checkedAt ?? 0).getTime()
         if (!updates || (updates.data && age > UPDATES_MAX_AGE_MS)) void get().checkUpdates(id)
       })
       .catch(() => {})
-      .finally(() => checks.delete(id))
+      .finally(() => {
+        checks.delete(id)
+        checkedAt.set(id, Math.max(started, Date.now() - REST_MS))
+      })
     checks.set(id, run)
     return run
   },
 
-  checkAll: () => {
-    for (const server of get().servers) void get().check(server.id)
+  checkAll: async () => {
+    await Promise.all(get().servers.map((server) => get().check(server.id)))
+  },
+
+  connect: async (id) => {
+    if (get().switching[id]) return
+    set((s) => ({ switching: { ...s.switching, [id]: 'connect' } }))
+    try {
+      await get().check(id, true)
+      return get().status[id]
+    } finally {
+      set((s) => ({ switching: without(s.switching, id) }))
+    }
+  },
+
+  disconnect: async (id) => {
+    if (get().switching[id]) return false
+    set((s) => ({ switching: { ...s.switching, [id]: 'disconnect' } }))
+    try {
+      await api.disconnectServer(id)
+      // A check that began before the disconnect may still say online.
+      await checks.get(id)
+      await get().check(id)
+      return true
+    } finally {
+      set((s) => ({ switching: without(s.switching, id) }))
+    }
+  },
+
+  checkDue: (onlineMs, offlineMs) => {
+    const { servers, status, check } = get()
+    for (const { id } of servers) {
+      if (checks.has(id)) continue
+      const wait = status[id]?.state === 'online' ? onlineMs : offlineMs
+      if (!status[id] || Date.now() - (checkedAt.get(id) ?? 0) >= wait) void check(id)
+    }
   },
 
   checkUpdates: async (id, refresh = false) => {
@@ -155,7 +213,7 @@ export const useServersStore = create<State>((set, get) => ({
   },
 
   forgetReadings: (id) =>
-    set((s) => ({ status: without(s.status, id), updates: without(s.updates, id) })),
+    set((s) => ({ status: without(s.status, id), lastRead: without(s.lastRead, id), updates: without(s.updates, id) })),
 
   applyTask: (task) => {
     set((s) => ({
@@ -202,6 +260,9 @@ export const useServersStore = create<State>((set, get) => ({
 }))
 
 export const selectOpenSessions = (s: State) => s.sessions.filter((session) => !session.closed).length
+
+export const selectSessionsOn = (serverId: string) => (s: State) =>
+  s.sessions.filter((session) => session.serverId === serverId && !session.closed).length
 
 export function serverById(servers: Server[], id: string): Server | undefined {
   return servers.find((s) => s.id === id)

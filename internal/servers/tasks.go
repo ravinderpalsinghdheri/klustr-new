@@ -170,6 +170,11 @@ func (m *Manager) start(ctx context.Context, s Server, title string, canCancel b
 	return info
 }
 
+// busy reports a task that still needs the connection to a server.
+func (m *Manager) busy(serverID string) bool {
+	return slices.ContainsFunc(m.Tasks(), func(t Task) bool { return t.ServerID == serverID && t.State == TaskRunning })
+}
+
 // running reports a task that must not run twice at once on a server.
 func (m *Manager) running(serverID, title string) bool {
 	return slices.ContainsFunc(m.Tasks(), func(t Task) bool {

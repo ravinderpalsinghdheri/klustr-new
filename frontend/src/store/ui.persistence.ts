@@ -46,6 +46,7 @@ export const CONTEXT_GROUPS_KEY = 'klustr-context-groups'
 export const LAST_SESSION_KEY = 'klustr-last-session'
 export const LOG_WRAP_KEY = 'klustr-log-wrap'
 export const WORKSPACE_KEY = 'klustr-workspace'
+export const SERVER_REFRESH_KEY = 'klustr-server-refresh-seconds'
 
 // Panel widths: whole pixels within bounds, with unreadable values falling
 // back to the default.
@@ -410,4 +411,16 @@ export function readWorkspace(): Workspace {
 
 export function persistWorkspace(value: Workspace): void {
   localStorage.setItem(WORKSPACE_KEY, value)
+}
+
+// Seconds between two readings of a server's metrics.
+export const SERVER_REFRESH_SECONDS = [10, 25, 60, 300, 600]
+
+export function readServerRefresh(): number {
+  const saved = Number(localStorage.getItem(SERVER_REFRESH_KEY))
+  return SERVER_REFRESH_SECONDS.includes(saved) ? saved : SERVER_REFRESH_SECONDS[0]
+}
+
+export function persistServerRefresh(seconds: number): void {
+  localStorage.setItem(SERVER_REFRESH_KEY, String(seconds))
 }

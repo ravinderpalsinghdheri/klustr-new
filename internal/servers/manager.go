@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // errReadOnly mirrors the guard internal/kube applies to a context: an
@@ -26,6 +27,9 @@ type Manager struct {
 	readOnly bool
 	tasks    []*task
 	onTask   func(Task)
+	onConn   func(serverID string)
+
+	keepAlive time.Duration
 
 	terminals *terminalManager
 }
@@ -38,6 +42,7 @@ func newManagerAt(dir string) *Manager {
 		conns:     map[string]*conn{},
 		secrets:   map[string]string{},
 		terminals: newTerminalManager(),
+		keepAlive: keepAlive,
 	}
 	if dir == "" {
 		m.loadErr = errors.New("no configuration directory for this user")
@@ -100,34 +105,28 @@ func clash(list []Server, s Server) error {
 	return nil
 }
 
-// Add saves new servers, all or none. secret, when set, is the password or
-// key passphrase for each of them; it is kept in memory only.
-func (m *Manager) Add(list []Server, secret string) ([]Server, error) {
+// Add saves a new server. secret, when set, is its password or key passphrase;
+// it is kept in memory only.
+func (m *Manager) Add(s Server, secret string) (Server, error) {
+	s, err := normalizeServer(s)
+	if err != nil {
+		return s, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	next := fileData{Servers: slices.Clone(m.data.Servers), Runbooks: m.data.Runbooks}
-	added := []Server{}
-	for _, s := range list {
-		s, err := normalizeServer(s)
-		if err != nil {
-			return []Server{}, err
-		}
-		s.ID = newID()
-		if err := clash(next.Servers, s); err != nil {
-			return []Server{}, err
-		}
-		next.Servers = append(next.Servers, s)
-		added = append(added, s)
+	s.ID = newID()
+	if err := clash(m.data.Servers, s); err != nil {
+		return s, err
 	}
+	next := m.data
+	next.Servers = append(slices.Clone(m.data.Servers), s)
 	if err := m.saveLocked(next); err != nil {
-		return []Server{}, err
+		return s, err
 	}
 	if secret != "" {
-		for _, s := range added {
-			m.secrets[s.ID] = secret
-		}
+		m.secrets[s.ID] = secret
 	}
-	return added, nil
+	return s, nil
 }
 
 func (m *Manager) Update(s Server) (Server, error) {
@@ -146,7 +145,8 @@ func (m *Manager) Update(s Server) (Server, error) {
 		return s, err
 	}
 	old := m.data.Servers[i]
-	next := fileData{Servers: slices.Clone(m.data.Servers), Runbooks: m.data.Runbooks}
+	next := m.data
+	next.Servers = slices.Clone(m.data.Servers)
 	next.Servers[i] = s
 	if err := m.saveLocked(next); err != nil {
 		m.mu.Unlock()
@@ -169,7 +169,8 @@ func (m *Manager) Update(s Server) (Server, error) {
 // Remove forgets a server. The machine itself is not touched.
 func (m *Manager) Remove(id string) error {
 	m.mu.Lock()
-	next := fileData{Runbooks: m.data.Runbooks}
+	next := m.data
+	next.Servers = nil
 	for _, s := range m.data.Servers {
 		if s.ID != id {
 			next.Servers = append(next.Servers, s)
@@ -204,7 +205,8 @@ func (m *Manager) SaveRunbook(r Runbook) (Runbook, error) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	next := fileData{Servers: m.data.Servers, Runbooks: slices.Clone(m.data.Runbooks)}
+	next := m.data
+	next.Runbooks = slices.Clone(m.data.Runbooks)
 	if i := slices.IndexFunc(next.Runbooks, func(o Runbook) bool { return o.ID == r.ID }); r.ID != "" && i >= 0 {
 		next.Runbooks[i] = r
 	} else {
@@ -217,7 +219,8 @@ func (m *Manager) SaveRunbook(r Runbook) (Runbook, error) {
 func (m *Manager) RemoveRunbook(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	next := fileData{Servers: m.data.Servers}
+	next := m.data
+	next.Runbooks = nil
 	for _, r := range m.data.Runbooks {
 		if r.ID != id {
 			next.Runbooks = append(next.Runbooks, r)
@@ -290,6 +293,23 @@ func (m *Manager) Shutdown() {
 	}
 	for _, c := range conns {
 		c.close()
+	}
+}
+
+// SetConnectionCallback registers cb to hear that a server was signed in to,
+// logged out of or lost. cb must not block.
+func (m *Manager) SetConnectionCallback(cb func(serverID string)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onConn = cb
+}
+
+func (m *Manager) connectionChanged(id string) {
+	m.mu.Lock()
+	cb := m.onConn
+	m.mu.Unlock()
+	if cb != nil {
+		cb(id)
 	}
 }
 

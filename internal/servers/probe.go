@@ -12,6 +12,7 @@ import (
 const (
 	StateOnline         = "online"
 	StateOffline        = "offline"
+	StateDisconnected   = "disconnected"
 	StateAuth           = "auth"
 	StateHostKey        = "hostkey"
 	StateHostKeyChanged = "hostkey-changed"
@@ -25,7 +26,9 @@ type Disk struct {
 	Mount      string `json:"mount"`
 	TotalBytes int64  `json:"totalBytes"`
 	UsedBytes  int64  `json:"usedBytes"`
-	Percent    int    `json:"percent"`
+	// AvailBytes leaves out what the filesystem reserves for root.
+	AvailBytes int64 `json:"availBytes"`
+	Percent    int   `json:"percent"`
 }
 
 // Status is one reading of a server. Percentages are -1 when unknown.
@@ -137,17 +140,29 @@ func (m *Manager) Check(ctx context.Context, id string, retry bool) (Status, err
 	if retry {
 		m.conn(id).unblock()
 	}
-	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	ctx, cancel := context.WithTimeout(context.WithValue(ctx, background{}, true), probeTimeout)
 	defer cancel()
+	if out, _ := m.conn(id).isLoggedOut(); out {
+		return m.loggedOutStatus(ctx, s), nil
+	}
 	res, err := m.run(ctx, s, scripts{linux: linuxProbe, windows: windowsProbe}.build)
 	if err == nil && res.exit != 0 {
 		err = res.problem()
+	}
+	// The user may have logged out while the metrics were being read.
+	if out, _ := m.conn(id).isLoggedOut(); out {
+		return m.loggedOutStatus(ctx, s), nil
 	}
 	if err != nil {
 		status := blankStatus(StateOffline)
 		status.Problem = err.Error()
 		var fatal *connectError
 		if errors.As(err, &fatal) {
+			// Not signed in is not the same as not there.
+			if err := reachable(ctx, s); err != nil {
+				status.Problem = err.Error()
+				return status, nil
+			}
 			status.State, status.Needs, status.HostKey = fatal.state, fatal.needs, fatal.hostKey
 		} else if platform, ok := m.livePlatform(id); ok {
 			// Signed in, but the metrics could not be read.
@@ -162,6 +177,22 @@ func (m *Manager) Check(ctx context.Context, id string, retry bool) (Status, err
 	status.HostKey = HostKey{Fingerprint: c.fingerprint}
 	c.mu.Unlock()
 	return status, nil
+}
+
+// loggedOutStatus leaves a server the user logged out of alone while it is up.
+// Once it has been away, the next check signs in again.
+func (m *Manager) loggedOutStatus(ctx context.Context, s Server) Status {
+	status := blankStatus(StateDisconnected)
+	status.Problem = "Logged out"
+	if _, held := m.conn(s.ID).isLoggedOut(); held {
+		status.Problem = "Disconnected"
+		return status
+	}
+	if err := reachable(ctx, s); err != nil && ctx.Err() == nil {
+		status.State, status.Problem = StateOffline, err.Error()
+		m.conn(s.ID).unblock()
+	}
+	return status
 }
 
 func (m *Manager) livePlatform(id string) (string, bool) {
@@ -239,14 +270,15 @@ func parseProbe(out string) Status {
 			}
 			devices[f[0]] = true
 			st.Disks = append(st.Disks, Disk{
-				Mount: mount, TotalBytes: atoi64(f[2]) << 10, UsedBytes: atoi64(f[3]) << 10,
+				Mount: mount, TotalBytes: atoi64(f[2]) << 10, UsedBytes: atoi64(f[3]) << 10, AvailBytes: atoi64(f[4]) << 10,
 				Percent: int(atoi64(strings.TrimSuffix(f[5], "%"))),
 			})
 		case "diskb":
 			if len(f) == 3 {
 				total := atoi64(f[1])
-				used := total - atoi64(f[2])
-				st.Disks = append(st.Disks, Disk{Mount: f[0], TotalBytes: total, UsedBytes: used, Percent: percent(used, total)})
+				free := atoi64(f[2])
+				used := total - free
+				st.Disks = append(st.Disks, Disk{Mount: f[0], TotalBytes: total, UsedBytes: used, AvailBytes: free, Percent: percent(used, total)})
 			}
 		case "failed":
 			st.Failed = append(st.Failed, strings.TrimSuffix(rest, ".service"))

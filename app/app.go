@@ -102,6 +102,9 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 	a.servers.SetTaskCallback(func(t servers.Task) {
 		a.emit("servers:task", t)
 	})
+	a.servers.SetConnectionCallback(func(id string) {
+		a.emit("servers:connection", id)
+	})
 	return nil
 }
 

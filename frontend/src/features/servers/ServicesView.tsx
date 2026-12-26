@@ -8,7 +8,8 @@ import { useUIStore } from '@/store/ui'
 import { serverById, useServersStore, type Server } from '@/store/servers'
 import { inGroup, isReachable } from './health'
 import { LogsDialog } from './LogsDialog'
-import { ConfirmDialog, FilterInput, selectClass, ViewHeader } from './parts'
+import { OptionSelect } from './OptionSelect'
+import { ConfirmDialog, FilterInput, ViewHeader } from './parts'
 import { SERVICE_STATE } from './serviceState'
 import { FilterChips, ServersTable, type Column } from './ServersTable'
 
@@ -160,19 +161,17 @@ export function ServicesView({ visible }: { visible: boolean }) {
         }
       >
         <FilterInput value={query} onChange={setQuery} placeholder="Filter services" />
-        <select
-          aria-label="Server"
+        <OptionSelect
+          label="Server"
+          size="sm"
+          className="max-w-56"
+          options={[
+            { id: '', label: 'All servers' },
+            ...servers.filter((s) => inGroup(s, group)).map((s) => ({ id: s.id, label: s.name })),
+          ]}
           value={serverById(servers, target) ? target : ''}
-          onChange={(e) => setTarget(e.target.value)}
-          className={`${selectClass} !h-7 !w-auto`}
-        >
-          <option value="">All servers</option>
-          {servers.filter((s) => inGroup(s, group)).map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
+          onChange={setTarget}
+        />
         <Button size="sm" variant="outline" onClick={readAll} disabled={loading > 0}>
           <RefreshCcw className={loading > 0 ? 'animate-spin' : ''} />
           Refresh

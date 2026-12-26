@@ -11,10 +11,10 @@ func (a *App) ListServers() ([]servers.Server, error) {
 	return a.servers.List()
 }
 
-// AddServers saves new servers. secret is the password or key passphrase for
-// all of them; it stays in memory.
-func (a *App) AddServers(list []servers.Server, secret string) ([]servers.Server, error) {
-	return a.servers.Add(list, secret)
+// AddServer saves a new server. secret is its password or key passphrase; it
+// stays in memory.
+func (a *App) AddServer(server servers.Server, secret string) (servers.Server, error) {
+	return a.servers.Add(server, secret)
 }
 
 func (a *App) UpdateServer(server servers.Server) (servers.Server, error) {
@@ -35,6 +35,11 @@ func (a *App) SetServersReadOnly(readOnly bool) {
 
 func (a *App) CheckServer(id string, retry bool) (servers.Status, error) {
 	return a.servers.Check(a.ctx, id, retry)
+}
+
+// DisconnectServer closes the SSH connection to a server and every shell on it.
+func (a *App) DisconnectServer(id string) error {
+	return a.servers.Disconnect(id)
 }
 
 func (a *App) TrustServerHostKey(id, fingerprint string) error {
@@ -100,6 +105,18 @@ func (a *App) CancelServerTask(id string) error {
 
 func (a *App) ListLocalSSHKeys() []servers.LocalKey {
 	return a.servers.LocalKeys()
+}
+
+func (a *App) AddLocalSSHKey(name, path, passphrase string) error {
+	return a.servers.AddKey(name, path, passphrase)
+}
+
+func (a *App) RenameLocalSSHKey(fingerprint, name string) error {
+	return a.servers.RenameKey(fingerprint, name)
+}
+
+func (a *App) RemoveLocalSSHKey(fingerprint string) error {
+	return a.servers.RemoveKey(fingerprint)
 }
 
 func (a *App) InstallServerKey(id, fingerprint string) error {

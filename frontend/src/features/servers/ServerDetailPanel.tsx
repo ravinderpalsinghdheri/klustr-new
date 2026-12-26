@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Pencil, RefreshCcw, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -6,13 +6,12 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { ErrorBox } from '@/features/contexts/ErrorBox'
-import { DrainNodeButton } from '@/features/nodes/DrainNodeButton'
-import { api, type NodeDetail } from '@/lib/api'
-import { onKubeChange } from '@/lib/events'
-import { useActiveContexts, useUIStore } from '@/store/ui'
+import { api } from '@/lib/api'
+import { useUIStore } from '@/store/ui'
 import { INSTALL_TITLE, useServersStore, type Server, type ServerStatus } from '@/store/servers'
-import { DISK_WARN, formatBytes, formatUptime, isReachable, MEMORY_WARN, CPU_WARN, updateCount } from './health'
+import { canOpenShell, DISK_WARN, formatBytes, formatReadTime, formatUptime, isReachable, MEMORY_WARN, CPU_WARN, updateCount } from './health'
 import { ConfirmDialog, HealthLabel } from './parts'
+import { ConnectionButton } from './ConnectionButton'
 import { LogsDialog } from './LogsDialog'
 import { PowerDialog } from './PowerDialog'
 import { SERVICE_STATE } from './serviceState'
@@ -25,6 +24,7 @@ export function ServerDetailPanel({ server, onEdit }: { server: Server; onEdit: 
   const installing = useServersStore((s) =>
     s.tasks.some((t) => t.serverId === server.id && t.title === INSTALL_TITLE && t.state === 'running'),
   )
+  const lastRead = useServersStore((s) => s.lastRead[server.id])
   const readOnly = useUIStore((s) => s.globalReadOnly)
   const { select, check, load, openSession, setView } = useServersStore.getState()
   const [dialog, setDialog] = useState<OpenDialog>(null)
@@ -89,7 +89,7 @@ export function ServerDetailPanel({ server, onEdit }: { server: Server; onEdit: 
         <div className="mt-3 grid grid-cols-2 gap-2">
           <Button
             size="sm"
-            disabled={!online || readOnly}
+            disabled={!canOpenShell(status) || readOnly}
             title={readOnly ? 'Off in read-only mode: a shell can change anything' : undefined}
             onClick={() => openSession(server.id)}
           >
@@ -107,7 +107,7 @@ export function ServerDetailPanel({ server, onEdit }: { server: Server; onEdit: 
           >
             {installing ? 'Installing…' : 'Install updates'}
           </Button>
-          <NodeDrain server={server} />
+          <ConnectionButton server={server} />
         </div>
 
         {status?.state === 'online' && (
@@ -127,6 +127,7 @@ export function ServerDetailPanel({ server, onEdit }: { server: Server; onEdit: 
                   percent={disk.percent}
                   warnAt={DISK_WARN}
                   note={`${formatBytes(disk.usedBytes)} of ${formatBytes(disk.totalBytes)}`}
+                  detail={`${formatBytes(disk.usedBytes)} used · ${formatBytes(disk.availBytes)} available`}
                 />
               ))}
             </div>
@@ -150,12 +151,12 @@ export function ServerDetailPanel({ server, onEdit }: { server: Server; onEdit: 
                   <span className="text-amber-600 dark:text-amber-400">Needed</span>
                 </Line>
               )}
-              <NodeLine server={server} />
             </Group>
             <ServicesGroup status={status} onShowAll={() => setView('services')} />
           </>
         )}
         <Group title="Connection">
+          <Line label="Last updated">{formatReadTime(lastRead)}</Line>
           <Line label="Address">
             <span className="allow-select font-mono text-xs">
               {server.user}@{server.host}
@@ -299,7 +300,9 @@ function Notice({ children }: { children: ReactNode }) {
   )
 }
 
-function Meter({ label, percent, warnAt, note }: { label: string; percent: number; warnAt: number; note: string }) {
+type MeterProps = { label: string; percent: number; warnAt: number; note: string; detail?: string }
+
+function Meter({ label, percent, warnAt, note, detail }: MeterProps) {
   return (
     <div title={note || undefined}>
       <div className="mb-1 flex justify-between gap-2 text-xs">
@@ -319,6 +322,7 @@ function Meter({ label, percent, warnAt, note }: { label: string; percent: numbe
           style={{ width: `${Math.max(0, percent)}%` }}
         />
       </div>
+      {detail && <p className="mt-1 text-[11px] text-muted-foreground">{detail}</p>}
     </div>
   )
 }
@@ -359,70 +363,5 @@ function ServicesGroup({ status, onShowAll }: { status: ServerStatus; onShowAll:
         All services
       </button>
     </Group>
-  )
-}
-
-// A server imported from a cluster links back to its node, while that cluster
-// is connected.
-function useClusterNode(server: Server): { node: NodeDetail | null; connected: boolean } {
-  const connected = useActiveContexts().includes(server.nodeContext)
-  const [node, setNode] = useState<NodeDetail | null>(null)
-  useEffect(() => {
-    if (!connected) return
-    let cancelled = false
-    const read = () =>
-      api
-        .getNode(server.nodeContext, server.nodeName)
-        .then((n) => !cancelled && setNode(n))
-        .catch(() => {})
-    const unsubscribe = onKubeChange('Node', (context) => {
-      if (context === server.nodeContext) void read()
-    })
-    void read()
-    return () => {
-      cancelled = true
-      unsubscribe()
-    }
-  }, [connected, server.nodeContext, server.nodeName])
-  return { node: connected ? node : null, connected }
-}
-
-function NodeLine({ server }: { server: Server }) {
-  const { node, connected } = useClusterNode(server)
-  if (!server.nodeName) return null
-  return (
-    <Line label="Cluster node">
-      {connected ? (
-        <button
-          type="button"
-          className="text-primary underline underline-offset-4"
-          onClick={() => {
-            const ui = useUIStore.getState()
-            ui.setWorkspace('cluster')
-            ui.openResourceInView('nodes', { kind: 'Node', namespace: '', name: server.nodeName, context: server.nodeContext })
-          }}
-        >
-          {node?.status ?? server.nodeName}
-        </button>
-      ) : (
-        <span className="text-muted-foreground" title={`Connect to ${server.nodeContext} to see it`}>
-          Cluster not connected
-        </span>
-      )}
-    </Line>
-  )
-}
-
-function NodeDrain({ server }: { server: Server }) {
-  const connected = useActiveContexts().includes(server.nodeContext)
-  const readOnly = useUIStore((s) => s.globalReadOnly)
-  if (!server.nodeName || !connected || readOnly) return null
-  return (
-    <div className="[&>button]:h-7 [&>button]:w-full [&>button]:text-[0.8rem]">
-      <DrainNodeButton
-        contextName={server.nodeContext}
-        resource={{ kind: 'Node', namespace: '', name: server.nodeName, context: server.nodeContext }}
-      />
-    </div>
   )
 }

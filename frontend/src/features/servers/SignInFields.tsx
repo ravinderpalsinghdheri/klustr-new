@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react'
-import { FolderOpen } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { api, type ServersLocalKey } from '@/lib/api'
-import { LabeledField, selectClass } from './parts'
-import { AUTH_LABELS, type SignIn } from './signIn'
+import { OptionSelect } from './OptionSelect'
+import { LabeledField } from './parts'
+import { AUTH_OPTIONS, type SignIn } from './signIn'
 
 export function SignInFields({
   value,
@@ -15,23 +14,24 @@ export function SignInFields({
   onChange: (value: SignIn) => void
   disabled?: boolean
 }) {
-  const [keys, setKeys] = useState<ServersLocalKey[]>([])
+  const [keys, setKeys] = useState<ServersLocalKey[] | null>(null)
   const patch = (next: Partial<SignIn>) => onChange({ ...value, ...next })
   useEffect(() => {
     let cancelled = false
     api
       .listLocalSSHKeys()
-      .then((list) => !cancelled && setKeys(list.filter((k) => k.path)))
-      .catch(() => {})
+      .then((list) => !cancelled && setKeys(list.filter((k) => k.added)))
+      .catch(() => !cancelled && setKeys([]))
     return () => {
       cancelled = true
     }
   }, [])
-  const browse = () =>
-    api
-      .pickPrivateKeyFile()
-      .then((path) => path && patch({ keyPath: path }))
-      .catch(() => {})
+  // A server can use a key that is not, or no longer, in the saved list.
+  const selected = keys?.find((k) => k.path === value.keyPath)
+  const unlisted = keys !== null && value.keyPath !== '' && !selected
+  const options = (keys ?? []).map((k) => ({ id: k.path, label: k.missing ? `${k.name} (file not found)` : k.name }))
+  if (unlisted) options.push({ id: value.keyPath, label: 'Current key, not in the saved list' })
+  const asksSecret = value.auth === 'password' || (value.auth === 'key' && (unlisted || selected?.encrypted))
 
   return (
     <>
@@ -58,46 +58,34 @@ export function SignInFields({
         </LabeledField>
       </div>
       <LabeledField label="Sign in with">
-        <select
+        <OptionSelect
+          label="Sign in with"
+          className="w-full"
+          options={AUTH_OPTIONS}
           value={value.auth}
-          onChange={(e) => patch({ auth: e.target.value, secret: '' })}
+          onChange={(auth) => patch({ auth, secret: '' })}
           disabled={disabled}
-          className={selectClass}
-        >
-          {Object.entries(AUTH_LABELS).map(([id, label]) => (
-            <option key={id} value={id}>
-              {label}
-            </option>
-          ))}
-        </select>
+        />
       </LabeledField>
-      {value.auth === 'key' && (
-        <div className="flex items-end gap-2">
-          <div className="flex-1">
-            <LabeledField label="Private key">
-              <Input
-                value={value.keyPath}
-                onChange={(e) => patch({ keyPath: e.target.value })}
-                list="local-ssh-keys"
-                placeholder="~/.ssh/id_ed25519"
-                spellCheck={false}
-                disabled={disabled}
-                className="font-mono text-xs md:text-xs"
-              />
-            </LabeledField>
-            <datalist id="local-ssh-keys">
-              {keys.map((k) => (
-                <option key={k.path} value={k.path} />
-              ))}
-            </datalist>
-          </div>
-          <Button type="button" variant="outline" onClick={browse} disabled={disabled}>
-            <FolderOpen />
-            Browse
-          </Button>
-        </div>
-      )}
-      {value.auth !== 'agent' && (
+      {value.auth === 'key' &&
+        (keys?.length === 0 && !unlisted ? (
+          <p className="text-xs text-muted-foreground">
+            No saved SSH keys available. Please add a key from Keys and access.
+          </p>
+        ) : (
+          <LabeledField label="Saved key">
+            <OptionSelect
+              label="Saved key"
+              className="w-full"
+              options={options}
+              value={value.keyPath}
+              placeholder={keys ? 'Choose a saved key' : 'Loading…'}
+              onChange={(keyPath) => patch({ keyPath, secret: '' })}
+              disabled={disabled || !keys}
+            />
+          </LabeledField>
+        ))}
+      {asksSecret && (
         <LabeledField
           label={value.auth === 'password' ? 'Password' : 'Key passphrase, if it has one'}
           note="Kept in memory until you quit. It is never saved to disk."

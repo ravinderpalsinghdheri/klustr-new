@@ -41,6 +41,8 @@ import {
   readGlobalReadOnly,
   persistGlobalReadOnly,
   readLogWrap,
+  readServerRefresh,
+  persistServerRefresh,
   readWorkspace,
   persistWorkspace,
   persistLogWrap,
@@ -84,6 +86,8 @@ export type {
 type UIState = {
   workspace: Workspace
   setWorkspace: (workspace: Workspace) => void
+  serverRefreshSeconds: number
+  setServerRefreshSeconds: (seconds: number) => void
   contextHealth: Record<string, ContextHealth>
   setContextHealth: (update: (previous: Record<string, ContextHealth>) => Record<string, ContextHealth>) => void
   selectedContext: string | null
@@ -409,6 +413,11 @@ export const useUIStore = create<UIState>((set, get) => {
   }
 
   return {
+    serverRefreshSeconds: readServerRefresh(),
+    setServerRefreshSeconds: (serverRefreshSeconds) => {
+      persistServerRefresh(serverRefreshSeconds)
+      set({ serverRefreshSeconds })
+    },
     workspace: readWorkspace(),
     setWorkspace: (workspace) => {
       persistWorkspace(workspace)

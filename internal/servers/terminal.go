@@ -22,17 +22,40 @@ type terminalSession struct {
 type terminalManager struct {
 	mu       sync.Mutex
 	sessions map[string]*terminalSession
-	counter  atomic.Uint64
+	// opening counts the shells being opened, by server.
+	opening map[string]int
+	counter atomic.Uint64
 }
 
 func newTerminalManager() *terminalManager {
-	return &terminalManager{sessions: map[string]*terminalSession{}}
+	return &terminalManager{sessions: map[string]*terminalSession{}, opening: map[string]int{}}
 }
 
 func (t *terminalManager) get(id string) *terminalSession {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.sessions[id]
+}
+
+// inUse must be called with t.mu held.
+func (t *terminalManager) inUse(serverID string) bool {
+	if t.opening[serverID] > 0 {
+		return true
+	}
+	for _, s := range t.sessions {
+		if s.serverID == serverID {
+			return true
+		}
+	}
+	return false
+}
+
+func (t *terminalManager) addOpening(serverID string, n int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.opening[serverID] += n; t.opening[serverID] == 0 {
+		delete(t.opening, serverID)
+	}
 }
 
 func (t *terminalManager) stopServer(serverID string) {
@@ -61,6 +84,8 @@ func (m *Manager) OpenTerminal(ctx context.Context, id string, cols, rows uint16
 	if err != nil {
 		return "", err
 	}
+	m.terminals.addOpening(id, 1)
+	defer m.terminals.addOpening(id, -1)
 	client, _, err := m.connect(ctx, s)
 	if err != nil {
 		return "", err
@@ -117,12 +142,16 @@ func (m *Manager) OpenTerminal(ctx context.Context, id string, cols, rows uint16
 		err := session.Wait()
 		stopped := ctx.Err() != nil
 		cancel()
-		t.mu.Lock()
-		delete(t.sessions, termID)
-		t.mu.Unlock()
-		_ = out.Close()
 		var exit *ssh.ExitError
 		var missing *ssh.ExitMissingError
+		t.mu.Lock()
+		delete(t.sessions, termID)
+		// Under the lock, so a shell opened right now is not cut off.
+		if (stopped || err == nil || errors.As(err, &exit)) && !t.inUse(id) {
+			m.logout(id, client)
+		}
+		t.mu.Unlock()
+		_ = out.Close()
 		switch {
 		// A shell that ends is not an error, whatever its last command returned.
 		case stopped, errors.As(err, &exit):

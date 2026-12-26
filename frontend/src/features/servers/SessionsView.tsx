@@ -9,7 +9,7 @@ import {
 import { formatTimestamp } from '@/lib/time'
 import { serverById, useServersStore, type SSHSession } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
-import { isReachable } from './health'
+import { canOpenShell } from './health'
 import { ViewHeader } from './parts'
 import { ServersTable, type Column } from './ServersTable'
 
@@ -73,7 +73,7 @@ export function NewSessionMenu({ compact }: { compact?: boolean }) {
   const status = useServersStore((s) => s.status)
   const openSession = useServersStore((s) => s.openSession)
   const readOnly = useUIStore((s) => s.globalReadOnly)
-  const reachable = servers.filter((s) => isReachable(status[s.id]))
+  const reachable = servers.filter((s) => canOpenShell(status[s.id]))
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

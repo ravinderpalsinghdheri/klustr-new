@@ -23,6 +23,7 @@ const (
 	dialTimeout      = 10 * time.Second
 	handshakeTimeout = 20 * time.Second
 	aliveTimeout     = 5 * time.Second
+	keepAlive        = 10 * time.Second
 	maxOutput        = 4 << 20
 
 	platformLinux   = "linux"
@@ -59,12 +60,30 @@ type conn struct {
 	blocked     *connectError
 	pendingKey  ssh.PublicKey
 	closed      bool
+	// loggedOut is set when the user ends the last shell, and keeps the
+	// background checks from signing straight back in.
+	loggedOut bool
+	// held is set by Disconnect: nothing touches the server until the user
+	// connects again. It implies loggedOut.
+	held bool
 }
+
+// background marks a call the user did not ask for, which must not sign in to
+// a server they logged out of.
+type background struct{}
+
+var errLoggedOut = errors.New("logged out")
 
 func (c *conn) unblock() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.blocked = nil
+	c.blocked, c.loggedOut, c.held = nil, false, false
+}
+
+func (c *conn) isLoggedOut() (loggedOut, held bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.loggedOut, c.held
 }
 
 func (c *conn) close() {
@@ -79,13 +98,100 @@ func (c *conn) close() {
 }
 
 // drop forgets client if it is still the current one, so the next call dials.
-func (c *conn) drop(client *ssh.Client) {
+func (c *conn) drop(client *ssh.Client) bool {
 	c.mu.Lock()
-	if c.client == client {
+	current := c.client == client
+	if current {
 		c.client = nil
 	}
 	c.mu.Unlock()
 	_ = client.Close()
+	return current
+}
+
+// lost drops a connection that no longer answers.
+func (m *Manager) lost(id string, c *conn, client *ssh.Client) {
+	if c.drop(client) {
+		m.connectionChanged(id)
+	}
+}
+
+// logout closes client because the user ended the last shell on it.
+func (m *Manager) logout(id string, client *ssh.Client) {
+	if _, err := m.server(id); err != nil || m.busy(id) {
+		return
+	}
+	c := m.conn(id)
+	c.mu.Lock()
+	current := c.client == client
+	if current {
+		c.client, c.loggedOut = nil, true
+	}
+	c.mu.Unlock()
+	if current {
+		_ = client.Close()
+		m.connectionChanged(id)
+	}
+}
+
+// Disconnect ends every shell on a server and closes its connection. The saved
+// server, its key and its password for this run stay, so it can be connected
+// to again.
+func (m *Manager) Disconnect(id string) error {
+	if _, err := m.server(id); err != nil {
+		return err
+	}
+	if m.busy(id) {
+		return errors.New("a task is still running on this server; wait for it to finish or cancel it first")
+	}
+	c := m.conn(id)
+	c.mu.Lock()
+	client := c.client
+	c.client, c.loggedOut, c.held = nil, true, true
+	c.mu.Unlock()
+	m.terminals.stopServer(id)
+	if client != nil {
+		_ = client.Close()
+	}
+	m.connectionChanged(id)
+	return nil
+}
+
+// watch notices a connection that died without a word, such as a server that
+// lost power. One missed answer may only be a slow network.
+func (m *Manager) watch(id string, c *conn, client *ssh.Client) {
+	gone := make(chan struct{})
+	go func() {
+		_ = client.Wait()
+		close(gone)
+	}()
+	tick := time.NewTicker(m.keepAlive)
+	defer tick.Stop()
+	for missed := 0; missed < 2; {
+		select {
+		case <-gone:
+			m.lost(id, c, client)
+			return
+		case <-tick.C:
+			if alive(client, min(aliveTimeout, m.keepAlive)) {
+				missed = 0
+			} else {
+				missed++
+			}
+		}
+	}
+	m.lost(id, c, client)
+}
+
+// reachable reports whether the SSH port of s takes connections, without
+// signing in.
+func reachable(ctx context.Context, s Server) error {
+	dialer := net.Dialer{Timeout: aliveTimeout}
+	raw, err := dialer.DialContext(ctx, "tcp", address(s))
+	if err != nil {
+		return fmt.Errorf("no connection to %s: %w", address(s), err)
+	}
+	return raw.Close()
 }
 
 func address(s Server) string { return net.JoinHostPort(s.Host, strconv.Itoa(s.Port)) }
@@ -175,6 +281,9 @@ func (m *Manager) connect(ctx context.Context, s Server) (*ssh.Client, string, e
 	if c.client != nil {
 		return c.client, c.platform, nil
 	}
+	if c.loggedOut && ctx.Value(background{}) != nil {
+		return nil, "", errLoggedOut
+	}
 	if c.blocked != nil {
 		return nil, "", c.blocked
 	}
@@ -191,11 +300,9 @@ func (m *Manager) connect(ctx context.Context, s Server) (*ssh.Client, string, e
 		_ = client.Close()
 		return nil, "", err
 	}
-	c.client, c.platform = client, platform
-	go func() {
-		_ = client.Wait()
-		c.drop(client)
-	}()
+	c.client, c.platform, c.loggedOut, c.held = client, platform, false, false
+	go m.watch(s.ID, c, client)
+	m.connectionChanged(s.ID)
 	return client, platform, nil
 }
 
@@ -393,7 +500,7 @@ func runOn(ctx context.Context, client *ssh.Client, command, stdin string, stdou
 	return 0, err
 }
 
-func alive(client *ssh.Client) bool {
+func alive(client *ssh.Client, timeout time.Duration) bool {
 	ch := make(chan error, 1)
 	go func() {
 		_, _, err := client.SendRequest("keepalive@openssh.com", true, nil)
@@ -402,7 +509,7 @@ func alive(client *ssh.Client) bool {
 	select {
 	case err := <-ch:
 		return err == nil
-	case <-time.After(aliveTimeout):
+	case <-time.After(timeout):
 		return false
 	}
 }
@@ -420,8 +527,8 @@ func (m *Manager) stream(ctx context.Context, s Server, build func(platform stri
 	exit, err := runOn(ctx, client, command, stdin, stdout, stderr)
 	// A slow command and a dead connection both end in a timeout. Only the
 	// second may take the connection, and the shells on it, down.
-	if err != nil && !alive(client) {
-		m.conn(s.ID).drop(client)
+	if err != nil && !alive(client, aliveTimeout) {
+		m.lost(s.ID, m.conn(s.ID), client)
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		err = errors.New("the server took too long to answer")

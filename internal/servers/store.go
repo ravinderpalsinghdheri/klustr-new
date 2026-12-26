@@ -36,9 +36,6 @@ type Server struct {
 	Group   string   `json:"group"`
 	Role    string   `json:"role"`
 	Tags    []string `json:"tags"`
-	// NodeContext and NodeName are set for a server imported from a cluster.
-	NodeContext string `json:"nodeContext"`
-	NodeName    string `json:"nodeName"`
 }
 
 // Runbook is a saved script that can be run on any number of servers.
@@ -51,9 +48,19 @@ type Runbook struct {
 	Elevated bool `json:"elevated"`
 }
 
+// savedKey points at a private key file outside ~/.ssh. The file stays where
+// it is: only its public half is stored.
+type savedKey struct {
+	Name      string `json:"name"`
+	Path      string `json:"path"`
+	PublicKey string `json:"publicKey"`
+	Encrypted bool   `json:"encrypted"`
+}
+
 type fileData struct {
-	Servers  []Server  `json:"servers"`
-	Runbooks []Runbook `json:"runbooks"`
+	Servers  []Server   `json:"servers"`
+	Runbooks []Runbook  `json:"runbooks"`
+	Keys     []savedKey `json:"keys,omitempty"`
 }
 
 func defaultDir() string {

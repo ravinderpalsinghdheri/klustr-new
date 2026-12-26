@@ -5,6 +5,11 @@ export interface Disk {
     "mount": string;
     "totalBytes": number;
     "usedBytes": number;
+
+    /**
+     * AvailBytes leaves out what the filesystem reserves for root.
+     */
+    "availBytes": number;
     "percent": number;
 }
 
@@ -29,6 +34,22 @@ export interface LocalKey {
     "comment": string;
     "publicKey": string;
     "inAgent": boolean;
+
+    /**
+     * Name is what the user called the key; only an added key has one.
+     */
+    "name": string;
+    "added": boolean;
+
+    /**
+     * Missing is set when the file of an added key is gone.
+     */
+    "missing": boolean;
+
+    /**
+     * Encrypted is known for added keys only: the others are not opened.
+     */
+    "encrypted": boolean;
 }
 
 export interface Package {
@@ -67,12 +88,6 @@ export interface Server {
     "group": string;
     "role": string;
     "tags": string[] | null;
-
-    /**
-     * NodeContext and NodeName are set for a server imported from a cluster.
-     */
-    "nodeContext": string;
-    "nodeName": string;
 }
 
 export interface Service {
