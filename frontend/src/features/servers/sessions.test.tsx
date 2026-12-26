@@ -307,8 +307,11 @@ it('reorders tabs by dragging and leaves their shells alone', async () => {
   expect(container.querySelector<HTMLElement>('[data-drop-slot]')!.style.left).toBe('0px')
   expect(tab('web').style.transform).toBe('translateX(104px)')
   expect(tabs()).toEqual(['web', 'db', 'web (2)'])
-  await send(window, 'pointerup', 20, 0)
-  await act(async () => tab('web (2)').querySelector('button')!.click())
+  // The browser sends the click right behind the release.
+  await act(async () => {
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 20 }))
+    tab('web (2)').querySelector('button')!.click()
+  })
   expect(tabs()).toEqual(['web (2)', 'web', 'db'])
   expect(container.querySelector('[data-drop-slot]')).toBeNull()
   // Dropping a tab does not select it.
