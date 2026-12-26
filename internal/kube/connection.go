@@ -9,8 +9,11 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -121,6 +124,67 @@ func checkReachability(ctx context.Context, cfg *rest.Config) ConnectionResult {
 	}
 	_ = conn.Close()
 	return ConnectionResult{Status: ConnectionConnected, Message: "TCP connection to " + addr + " succeeded."}
+}
+
+// ClusterEndpoint is where a context's API server listens. It holds nothing
+// else of the kubeconfig.
+type ClusterEndpoint struct {
+	Context string `json:"context"`
+	Cluster string `json:"cluster"`
+	Host    string `json:"host"`
+	Port    int    `json:"port"`
+	// Proxy marks a cluster kubectl reaches through a proxy, which a direct
+	// connection says little about.
+	Proxy bool `json:"proxy"`
+	// Problem says why there is no host.
+	Problem string `json:"problem"`
+}
+
+// ClusterEndpoints lists the API server of every visible context, by name.
+func (m *ClientManager) ClusterEndpoints() ([]ClusterEndpoint, error) {
+	raw, err := loadVisibleConfig(m.loadingRules(), m.clustersDir)
+	if err != nil {
+		return nil, err
+	}
+	endpoints := make([]ClusterEndpoint, 0, len(raw.Contexts))
+	for _, name := range slices.Sorted(maps.Keys(raw.Contexts)) {
+		kctx := raw.Contexts[name]
+		endpoint := ClusterEndpoint{Context: name, Cluster: kctx.Cluster}
+		if id := addedClusterID(m.clustersDir, kctx.LocationOfOrigin); id != "" {
+			endpoint.Cluster = unscopedEntryName(kctx.Cluster, id)
+		}
+		if cluster := raw.Clusters[kctx.Cluster]; cluster == nil || cluster.Server == "" {
+			endpoint.Problem = "The kubeconfig names no API server."
+		} else {
+			endpoint.Proxy = cluster.ProxyURL != ""
+			host, port, err := apiServerHostPort(cluster)
+			if err != nil {
+				// The error may quote a URL with a password in it.
+				endpoint.Problem = "The API server address in the kubeconfig is not valid."
+			}
+			endpoint.Host, endpoint.Port = host, port
+		}
+		endpoints = append(endpoints, endpoint)
+	}
+	return endpoints, nil
+}
+
+func apiServerHostPort(cluster *clientcmdapi.Cluster) (string, int, error) {
+	addr, err := apiServerAddress(&rest.Config{Host: cluster.Server, TLSClientConfig: rest.TLSClientConfig{
+		CAFile: cluster.CertificateAuthority, CAData: cluster.CertificateAuthorityData, Insecure: cluster.InsecureSkipTLSVerify,
+	}})
+	if err != nil {
+		return "", 0, err
+	}
+	host, portText, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "", 0, err
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		return "", 0, err
+	}
+	return host, port, nil
 }
 
 // apiServerAddress returns the host:port of the API server, with the scheme's

@@ -62,6 +62,7 @@ export type {
     CiliumResourceDetail,
     CiliumResourceInfo,
     CiliumTable,
+    ClusterEndpoint,
     ClusterOverview,
     ClusterPods,
     ClusterResource,

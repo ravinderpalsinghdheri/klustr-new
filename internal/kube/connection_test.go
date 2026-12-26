@@ -181,3 +181,39 @@ func TestReachabilityReadsTheKubeconfig(t *testing.T) {
 		t.Errorf("pasted: %+v, %v", got, err)
 	}
 }
+
+func TestClusterEndpoints(t *testing.T) {
+	m, _ := newClustersManager(t, `
+apiVersion: v1
+kind: Config
+clusters:
+- {name: prod, cluster: {server: "https://api.prod.test:6443"}}
+- {name: plain, cluster: {server: "https://rancher.test/k8s/clusters/c", proxy-url: "http://proxy.test:3128"}}
+- {name: broken, cluster: {server: "https://admin:hunter2@api.test:port"}}
+contexts:
+- {name: b, context: {cluster: prod, user: admin}}
+- {name: a, context: {cluster: plain, user: admin}}
+- {name: c, context: {cluster: broken, user: admin}}
+- {name: d, context: {cluster: missing, user: admin}}
+users:
+- {name: admin, user: {token: s3cret}}
+`)
+	got, err := m.ClusterEndpoints()
+	if err != nil || len(got) != 4 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	if want := (ClusterEndpoint{Context: "a", Cluster: "plain", Host: "rancher.test", Port: 443, Proxy: true}); got[0] != want {
+		t.Errorf("got %+v, want %+v", got[0], want)
+	}
+	if want := (ClusterEndpoint{Context: "b", Cluster: "prod", Host: "api.prod.test", Port: 6443}); got[1] != want {
+		t.Errorf("got %+v, want %+v", got[1], want)
+	}
+	for _, e := range got[2:] {
+		if e.Host != "" || e.Problem == "" {
+			t.Errorf("no usable address: %+v", e)
+		}
+	}
+	if text := fmt.Sprintf("%+v", got); strings.Contains(text, "s3cret") || strings.Contains(text, "hunter2") {
+		t.Errorf("a credential leaked: %s", text)
+	}
+}

@@ -9,6 +9,7 @@ export type {
     HostKey,
     LocalKey,
     Package,
+    PortCheck,
     Runbook,
     Server,
     Service,

@@ -162,6 +162,10 @@ func (a *App) TestReachability(contextName string) kube.ConnectionResult {
 	return a.clients.TestReachability(a.ctx, contextName)
 }
 
+func (a *App) ListClusterEndpoints() ([]kube.ClusterEndpoint, error) {
+	return a.clients.ClusterEndpoints()
+}
+
 func (a *App) TestKubeconfigReachability(source kube.KubeconfigSource, contextName string) (*kube.ConnectionResult, error) {
 	return a.clients.TestKubeconfigReachability(a.ctx, source, contextName)
 }

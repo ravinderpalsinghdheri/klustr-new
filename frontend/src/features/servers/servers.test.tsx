@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
 import { model } from '@/test/model'
+import { usePortChecks } from '@/store/portChecks'
 import { useServersStore, type Server, type ServerStatus } from '@/store/servers'
 import { useTablePrefs } from '@/store/tablePrefs'
 import { useUIStore } from '@/store/ui'
@@ -17,6 +18,7 @@ import { ServerDialog } from './ServerDialog'
 import { ServersApp, ServersStatusBar } from './ServersApp'
 import { ServersSidebar } from './ServersSidebar'
 import { SessionDrawer } from './SessionDrawer'
+import { TelnetView } from './TelnetView'
 import { WorkspaceSwitch } from './WorkspaceSwitch'
 
 vi.mock('@/lib/api', () => {
@@ -419,7 +421,7 @@ it('connects once from the panel, and never from a table row', async () => {
   await render(<AllServersView />)
   const buttons = (name = 'web') => [...container.querySelectorAll<HTMLButtonElement>(`[aria-label$="onnect ${name}"]`)]
   const labels = () => buttons().map((b) => b.textContent)
-  expect(container.querySelector('tbody button')).toBeNull()
+  expect(container.querySelector('tbody button:not([title="Copy IP"])')).toBeNull()
   expect(labels()).toEqual(['Connect'])
 
   await click(buttons()[0])
@@ -537,7 +539,7 @@ it('has no page for SSH sessions, which the terminal panel starts itself', async
   useServersStore.setState({ servers: [server('a')], loaded: true, status: { a: reading() }, drawerOpen: true })
   await render(<><ServersSidebar /><SessionDrawer /></>)
   expect([...container.querySelectorAll('nav button')].map((b) => b.querySelector('span')?.textContent)).toEqual([
-    'Servers', 'All servers', 'Server Groups', 'File manager', 'Services', 'Updates', 'Runbooks', 'Keys and access',
+    'Servers', 'All servers', 'Server Groups', 'File manager', 'Services', 'Updates', 'Telnet', 'Runbooks', 'Keys and access',
   ])
   expect(button('New session').disabled).toBe(false)
 })
@@ -821,6 +823,106 @@ it('copies the address, client address, port and LAN address each on its own', a
   writeText.mockClear()
   for (const copy of copies()) await click(copy)
   expect(writeText.mock.calls.flat()).toEqual(['me@10.0.0.3:2222', '2222'])
+})
+
+it('copies the IP of a row without opening its server', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  useServersStore.setState({ servers: [server('web'), server('db', { host: '10.9.9.9' })], loaded: true, selectedId: null, status: {} })
+  await render(<AllServersView />)
+  const copies = [...container.querySelectorAll<HTMLButtonElement>('tbody button[title="Copy IP"]')]
+  expect(copies.map((b) => b.getAttribute('aria-label'))).toEqual(['Copy IP of web', 'Copy IP of db'])
+  await click(copies[1])
+  expect(writeText.mock.calls).toEqual([['10.9.9.9']])
+  await click(copies[0])
+  expect(writeText).toHaveBeenLastCalledWith(server('web').host)
+  expect(useServersStore.getState().selectedId).toBeNull()
+  await click(container.querySelector<HTMLElement>('tbody tr')!)
+  expect(useServersStore.getState().selectedId).toBe('web')
+})
+
+const answer = { host: 'db.test', port: 5432, address: '10.0.0.8', result: 'open', message: '', millis: 12.34, checkedAt: '2026-01-02T03:04:05Z' }
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve)))
+
+it('checks a port, and tells the ways it can fail apart', async () => {
+  usePortChecks.setState({ results: {}, running: {} })
+  await render(<TelnetView visible />)
+  expect(button('Servers').getAttribute('aria-pressed')).toBe('true')
+  const [host, port] = container.querySelectorAll('input')
+  const check = button('Check Connectivity')
+  expect(check.disabled).toBe(true)
+  await type(host, ' db.test ')
+  await type(port, '54a32')
+  expect(port.value).toBe('5432')
+  const run = async (reply: object) => {
+    mocked.checkPort.mockResolvedValue({ ...answer, ...reply })
+    await click(check)
+    await settle()
+    return container.querySelector('[role=status]')!
+  }
+  let result = await run({})
+  expect(mocked.checkPort).toHaveBeenCalledWith('db.test', 5432, 5)
+  expect(result.textContent).toContain('db.test (10.0.0.8)Port Number5432Connection StatusConnection SuccessfulResponse Time12.3 ms')
+  expect(result.querySelector('.text-emerald-600')).not.toBeNull()
+  result = await run({ result: 'refused', message: 'The host refused the connection.' })
+  expect(result.textContent).toMatch(/Connection Failed.*The host refused/)
+  expect(result.querySelector('.text-destructive')).not.toBeNull()
+  result = await run({ result: 'timeout' })
+  expect(result.textContent).toContain('Connection Timeout')
+  result = await run({ result: 'dns', address: '', millis: -1 })
+  expect(result.textContent).toMatch(/Connection Failed.*Response Time—/)
+  await type(port, '70000')
+  expect(check.disabled).toBe(true)
+})
+
+it('checks every server on its own, and none twice at once', async () => {
+  usePortChecks.setState({ results: {}, running: {} })
+  const servers = [server('web', { host: 'web.test' }), server('db', { host: 'db.test', port: 2222 }), server('ci', { host: 'ci.test', port: 0 })]
+  useServersStore.setState({ servers, loaded: true })
+  const done: Record<string, (reply: object) => void> = {}
+  mocked.checkPort.mockImplementation((host: string, port: number) =>
+    new Promise((resolve) => { done[host] = (reply) => resolve({ ...answer, host, port, ...reply }) }))
+  await render(<TelnetView visible />)
+  const cells = () => [...container.querySelectorAll('tbody tr')].map((r) => [...r.querySelectorAll('td')].slice(0, 6).map((d) => d.textContent))
+  expect(cells()[1]).toEqual(['2', 'db', 'db.test', '2222', 'Not checked', '—'])
+
+  await click(button('Check All Servers'))
+  expect(mocked.checkPort.mock.calls).toEqual([['web.test', 22, 5], ['db.test', 2222, 5], ['ci.test', 22, 5]])
+  await act(async () => done['db.test']({ result: 'timeout', millis: 5000 }))
+  await act(async () => done['web.test']({}))
+  await settle()
+  expect(cells().map((c) => c.slice(4))).toEqual([['Reachable', '12.3 ms'], ['UnreachableTimed out', '5000.0 ms'], ['Checking…', '—']])
+  const again = () => [...container.querySelectorAll<HTMLButtonElement>('tbody button')]
+  expect(again().map((b) => b.disabled)).toEqual([false, false, true])
+
+  await click(again()[1])
+  void usePortChecks.getState().run('DB.test', 2222, 5)
+  expect(mocked.checkPort).toHaveBeenCalledTimes(4)
+  await act(async () => { done['db.test']({}); done['ci.test']({ result: 'refused' }) })
+  await settle()
+  expect(cells().map((c) => c[4])).toEqual(['Reachable', 'Reachable', 'UnreachableConnection refused'])
+  expect(useServersStore.getState().servers).toBe(servers)
+  expect(mocked.checkServer).not.toHaveBeenCalled()
+})
+
+it('checks the API server of every cluster context', async () => {
+  usePortChecks.setState({ results: {}, running: {} })
+  const endpoint = (context: string, over = {}) => ({ context, cluster: `${context}-cluster`, host: `${context}.test`, port: 6443, proxy: false, problem: '', ...over })
+  mocked.listClusterEndpoints.mockResolvedValue([endpoint('prod'), endpoint('stage', { proxy: true }), endpoint('bad', { host: '', port: 0, problem: 'The kubeconfig names no API server.' })])
+  mocked.checkPort.mockImplementation(async (host: string, port: number) => ({ ...answer, host, port }))
+  await render(<TelnetView visible />)
+  await click(button('Cluster'))
+  await settle()
+  expect(container.textContent).toContain('prod.test:6443')
+  await click(button('Check Connectivity'))
+  await settle()
+  expect(container.querySelector('[role=status]')!.textContent).toContain('Cluster Nameprod-clusterContextprodHost / IP Addressprod.test')
+  mocked.checkPort.mockClear()
+  await click(button('Check All Clusters'))
+  await settle()
+  expect(mocked.checkPort.mock.calls).toEqual([['prod.test', 6443, 5], ['stage.test', 6443, 5]])
+  const status = [...container.querySelectorAll('tbody tr')].map((r) => r.querySelectorAll('td')[5].textContent)
+  expect(status).toEqual(['Reachable', 'ReachableUses a proxy, which this direct test skips.', 'The kubeconfig names no API server.'])
 })
 
 it('lists updates again once the packages of a server changed, or after a failure', async () => {

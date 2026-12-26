@@ -69,6 +69,11 @@ func (a *App) CheckServer(id string, retry bool) (servers.Status, error) {
 	return a.servers.Check(a.ctx, id, retry)
 }
 
+// CheckPort tests a TCP connection from this computer, to any host.
+func (a *App) CheckPort(host string, port, timeoutSeconds int) (servers.PortCheck, error) {
+	return servers.CheckPort(a.ctx, host, port, timeoutSeconds)
+}
+
 // DisconnectServer closes the SSH connection to a server and every shell on it.
 func (a *App) DisconnectServer(id string) error {
 	return a.servers.Disconnect(id)

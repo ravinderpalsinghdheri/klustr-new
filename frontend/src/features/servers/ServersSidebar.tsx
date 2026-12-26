@@ -1,4 +1,4 @@
-import { Activity, ChevronRight, Download, FileCode2, Folders, FolderTree, KeyRound, PanelLeftClose, PanelLeftOpen, Server } from 'lucide-react'
+import { Activity, ChevronRight, Download, EthernetPort, FileCode2, Folders, FolderTree, KeyRound, PanelLeftClose, PanelLeftOpen, Server } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { SidebarResizeHandle } from '@/features/_shared/SidebarResizeHandle'
 import { cn } from '@/lib/utils'
@@ -12,6 +12,7 @@ const ITEMS: { view: ServersView; label: string; icon: typeof Server; countLabel
   { view: 'files', label: 'File manager', icon: FolderTree },
   { view: 'services', label: 'Services', icon: Activity, countLabel: 'failed services' },
   { view: 'updates', label: 'Updates', icon: Download, countLabel: 'updates waiting' },
+  { view: 'telnet', label: 'Telnet', icon: EthernetPort },
   { view: 'runbooks', label: 'Runbooks', icon: FileCode2 },
   { view: 'keys', label: 'Keys and access', icon: KeyRound },
 ]

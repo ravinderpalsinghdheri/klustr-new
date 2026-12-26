@@ -65,6 +65,7 @@ export type CiliumReference = Strict<kube.CiliumReference>
 export type CiliumResourceDetail = Strict<kube.CiliumResourceDetail>
 export type CiliumResourceInfo = Strict<kube.CiliumResourceInfo>
 export type CiliumTable = Strict<kube.CiliumTable>
+export type ClusterEndpoint = Strict<kube.ClusterEndpoint>
 export type ClusterOverview = Strict<kube.ClusterOverview>
 export type ClusterPods = Strict<kube.ClusterPods>
 export type ClusterResource = Strict<kube.ClusterResource>
@@ -395,6 +396,7 @@ export type ServersGroup = Strict<servers.Group>
 export type ServersHostKey = Strict<servers.HostKey>
 export type ServersLocalKey = Strict<servers.LocalKey>
 export type ServersPackage = Strict<servers.Package>
+export type ServersPortCheck = Strict<servers.PortCheck>
 export type ServersRunbook = Strict<servers.Runbook>
 export type ServersServer = Strict<servers.Server>
 export type ServersService = Strict<servers.Service>
@@ -423,6 +425,7 @@ export const generatedApi = {
   certManagerChallengesFor: call(bindings.CertManagerChallengesFor),
   certManagerOrdersFor: call(bindings.CertManagerOrdersFor),
   checkForUpdate: call(bindings.CheckForUpdate),
+  checkPort: call(bindings.CheckPort),
   checkServer: call(bindings.CheckServer),
   checkServerTransfer: call(bindings.CheckServerTransfer),
   checkServerUpdates: call(bindings.CheckServerUpdates),
@@ -601,6 +604,7 @@ export const generatedApi = {
   listCertManagerOrders: call(bindings.ListCertManagerOrders),
   listCertificateSigningRequests: call(bindings.ListCertificateSigningRequests),
   listCiliumResources: call(bindings.ListCiliumResources),
+  listClusterEndpoints: call(bindings.ListClusterEndpoints),
   listClusterPolicyReports: call(bindings.ListClusterPolicyReports),
   listClusterRoleBindings: call(bindings.ListClusterRoleBindings),
   listClusterRoles: call(bindings.ListClusterRoles),

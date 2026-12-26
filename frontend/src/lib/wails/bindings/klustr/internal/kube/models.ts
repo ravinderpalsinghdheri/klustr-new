@@ -799,6 +799,28 @@ export interface CiliumTable {
     "rows": (string[] | null)[] | null;
 }
 
+/**
+ * ClusterEndpoint is where a context's API server listens. It holds nothing
+ * else of the kubeconfig.
+ */
+export interface ClusterEndpoint {
+    "context": string;
+    "cluster": string;
+    "host": string;
+    "port": number;
+
+    /**
+     * Proxy marks a cluster kubectl reaches through a proxy, which a direct
+     * connection says little about.
+     */
+    "proxy": boolean;
+
+    /**
+     * Problem says why there is no host.
+     */
+    "problem": string;
+}
+
 export interface ClusterOverview {
     "cpu": ClusterResource;
     "memory": ClusterResource;

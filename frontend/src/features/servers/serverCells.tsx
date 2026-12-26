@@ -1,3 +1,4 @@
+import { CopyButton } from '@/features/_shared/Copyable'
 import { UsageBar } from '@/features/_shared/UsageBar'
 import type { Server, ServerStatus, UpdatesState } from '@/store/servers'
 import { HEALTH_TEXT, updateCount } from './health'
@@ -13,7 +14,18 @@ export function ServerCell({ server, status, showAddress }: Pick<Row, 'server' |
       <div className="truncate font-medium">{server.name}</div>
       <div className="flex items-center gap-2 text-[11px] whitespace-nowrap">
         <HealthLabel status={status} />
-        {showAddress && <span className="truncate font-mono text-muted-foreground">{server.host}</span>}
+        {showAddress && (
+          <span className="inline-flex min-w-0 items-center gap-1">
+            <span className="truncate font-mono text-muted-foreground">{server.host}</span>
+            <CopyButton
+              value={server.host}
+              ariaLabel={`Copy IP of ${server.name}`}
+              title="Copy IP"
+              // Never makes the row taller than its text.
+              className="-my-1 shrink-0 opacity-50 transition-opacity in-[tr:hover]:opacity-100 focus-visible:opacity-100"
+            />
+          </span>
+        )}
       </div>
     </div>
   )

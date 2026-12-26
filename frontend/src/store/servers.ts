@@ -14,7 +14,7 @@ export type { Runbook, Server, ServerGroup, ServerStatus, ServerTask, ServerUpda
 // Live data and view state of the Servers workspace. It has a store of its own
 // so nothing here is mixed with, or reset along with, the cluster stores.
 
-export type ServersView = 'all' | 'groups' | 'files' | 'services' | 'updates' | 'runbooks' | 'keys'
+export type ServersView = 'all' | 'groups' | 'files' | 'services' | 'updates' | 'telnet' | 'runbooks' | 'keys'
 
 export type SSHSession = {
   id: string

@@ -23,6 +23,7 @@ import { RunbooksView } from './RunbooksView'
 import { ServersSidebar } from './ServersSidebar'
 import { ServicesView } from './ServicesView'
 import { SessionDrawer } from './SessionDrawer'
+import { TelnetView } from './TelnetView'
 import { UpdatesView } from './UpdatesView'
 import { WorkspaceSwitch } from './WorkspaceSwitch'
 
@@ -92,6 +93,7 @@ export function ServersApp() {
               {view === 'files' && <FilesView />}
               {view === 'services' && <ServicesView visible={visible} />}
               {view === 'updates' && <UpdatesView />}
+              {view === 'telnet' && <TelnetView visible={visible} />}
               {view === 'runbooks' && <RunbooksView />}
               {view === 'keys' && <KeysView />}
             </main>

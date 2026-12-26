@@ -115,6 +115,33 @@ export interface Package {
 }
 
 /**
+ * PortCheck is what a TCP connection from this computer to a port came to. It
+ * says nothing about the application behind the port.
+ */
+export interface PortCheck {
+    "host": string;
+    "port": number;
+
+    /**
+     * Address is the IP address tried last, "" when the name has none.
+     */
+    "address": string;
+    "result": string;
+
+    /**
+     * Message says why the connection failed.
+     */
+    "message": string;
+
+    /**
+     * Millis is how long the connection took to open or fail, without the name
+     * lookup. -1 when none was tried.
+     */
+    "millis": number;
+    "checkedAt": string;
+}
+
+/**
  * Runbook is a saved script that can be run on any number of servers.
  */
 export interface Runbook {

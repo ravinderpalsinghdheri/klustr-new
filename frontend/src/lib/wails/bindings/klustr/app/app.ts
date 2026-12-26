@@ -91,6 +91,13 @@ export function CheckForUpdate(): $CancellablePromise<update$0.Result> {
     return $Call.ByID(2069368719);
 }
 
+/**
+ * CheckPort tests a TCP connection from this computer, to any host.
+ */
+export function CheckPort(host: string, port: number, timeoutSeconds: number): $CancellablePromise<servers$0.PortCheck> {
+    return $Call.ByID(1512104476, host, port, timeoutSeconds);
+}
+
 export function CheckServer(id: string, retry: boolean): $CancellablePromise<servers$0.Status> {
     return $Call.ByID(2113914624, id, retry);
 }
@@ -821,6 +828,10 @@ export function ListCertificateSigningRequests(name: string): $CancellablePromis
 
 export function ListCiliumResources(contextName: string, resource: string, $namespace: string): $CancellablePromise<kube$0.CiliumResourceInfo[] | null> {
     return $Call.ByID(1045494781, contextName, resource, $namespace);
+}
+
+export function ListClusterEndpoints(): $CancellablePromise<kube$0.ClusterEndpoint[] | null> {
+    return $Call.ByID(604582029);
 }
 
 export function ListClusterPolicyReports(contextName: string): $CancellablePromise<kube$0.PolicyReportInfo[] | null> {
