@@ -100,6 +100,7 @@ import { PortForwardIndicator } from '@/features/portforward/PortForwardIndicato
 import { TerminalButton } from '@/features/terminal/TerminalButton'
 import { TerminalDrawer } from '@/features/terminal/TerminalDrawer'
 import { ServersApp } from '@/features/servers/ServersApp'
+import { DedicatedShellButton } from '@/features/shell/DedicatedShellButton'
 import { WorkspaceSwitch } from '@/features/servers/WorkspaceSwitch'
 import { Toaster } from '@/components/ui/sonner'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -605,6 +606,7 @@ function ClusterApp() {
           </div>
           <div className="flex items-center gap-1">
             {/* Cluster session tools */}
+            <DedicatedShellButton />
             <TerminalButton />
             <PortForwardIndicator />
             <ReadOnlyToggle />

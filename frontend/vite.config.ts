@@ -22,6 +22,8 @@ export default defineConfig({
     // first editor; every other chunk is well under 1 MB.
     chunkSizeWarningLimit: 4096,
     rolldownOptions: {
+      // shell.html is the page of the Dedicated Shell windows.
+      input: ['index.html', 'shell.html'].map((page) => path.resolve(import.meta.dirname, page)),
       output: {
         manualChunks(id: string) {
           if (id.includes('/node_modules/')) {

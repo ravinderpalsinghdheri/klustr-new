@@ -2,6 +2,7 @@
 import * as bindings from '@/lib/wails/bindings/klustr/app/app'
 import type * as kube from '@/lib/wails/bindings/klustr/internal/kube/models'
 import type * as servers from '@/lib/wails/bindings/klustr/internal/servers/models'
+import type * as shell from '@/lib/wails/bindings/klustr/internal/shell/models'
 import type * as update from '@/lib/wails/bindings/klustr/internal/update/models'
 import { call, type Strict } from '@/lib/wailsCall'
 
@@ -406,6 +407,8 @@ export type ServersTextFile = Strict<servers.TextFile>
 export type ServersTransfer = Strict<servers.Transfer>
 export type ServersTransferRequest = Strict<servers.TransferRequest>
 export type ServersUpdates = Strict<servers.Updates>
+export type ShellInfo = Strict<shell.Info>
+export type ShellState = Strict<shell.State>
 export type UpdateResult = Strict<update.Result>
 
 export const generatedApi = {

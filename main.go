@@ -27,13 +27,14 @@ func main() {
 	}
 
 	a := app.New()
+	shells := app.NewDedicatedShell(a, startURL()+"shell.html")
 	wailsApp := application.New(application.Options{
 		Name:     "Klustr",
-		Services: []application.Service{application.NewService(a)},
+		Services: []application.Service{application.NewService(a), application.NewService(shells)},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(dist),
 		},
-		// Klustr is a single-window app: closing it quits, as it did on v2.
+		// Closing the last window quits.
 		Mac: application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
 	})
 
@@ -50,6 +51,7 @@ func main() {
 	})
 
 	app.WatchFileDrops(a, window)
+	app.ReleaseWithMainWindow(a, shells, window)
 
 	if runtime.GOOS == "darwin" {
 		wailsApp.Menu.SetApplicationMenu(macMenu())

@@ -7,6 +7,7 @@ import { AppVersionLink } from '@/features/_shared/AppVersionLink'
 import { ReadOnlyToggle } from '@/features/_shared/ReadOnlyToggle'
 import { TerminalToggle } from '@/features/_shared/TerminalToggle'
 import { ThemePicker } from '@/features/_shared/ThemePicker'
+import { DedicatedShellButton } from '@/features/shell/DedicatedShellButton'
 import { api } from '@/lib/api'
 import { EventsOn } from '@/lib/runtime'
 import { cn } from '@/lib/utils'
@@ -73,6 +74,7 @@ export function ServersApp() {
             <WorkspaceSwitch />
           </div>
           <div className="flex items-center gap-1">
+            <DedicatedShellButton />
             <SessionsButton />
             <ReadOnlyToggle />
             <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
