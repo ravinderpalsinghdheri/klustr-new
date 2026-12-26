@@ -7,7 +7,9 @@ const ROW_GAP = 44
 
 export type Placed = { node: ClusterNode; x: number; y: number }
 
-// Rows from the top: sentinels, what nothing feeds, then what those feed.
+const watches = (n: ClusterNode) => n.role === 'sentinel' || n.role === 'router'
+
+// Rows from the top: sentinels and routers, what nothing feeds, then what those feed.
 export function layout(nodes: ClusterNode[], width: number): { placed: Placed[]; height: number; width: number } {
   const byId = new Map(nodes.map((n) => [n.id, n]))
   const depth = (n: ClusterNode) => {
@@ -19,9 +21,9 @@ export function layout(nodes: ClusterNode[], width: number): { placed: Placed[];
     }
     return d
   }
-  const sentinels = nodes.filter((n) => n.role === 'sentinel')
-  const rest = nodes.filter((n) => n.role !== 'sentinel')
-  const levels: ClusterNode[][] = sentinels.length ? [sentinels] : []
+  const watchers = nodes.filter((n) => watches(n))
+  const rest = nodes.filter((n) => !watches(n))
+  const levels: ClusterNode[][] = watchers.length ? [watchers] : []
   const order = new Map<string, number>()
   for (let d = 0, left = rest.length; left > 0; d++) {
     const level = rest.filter((n) => depth(n) === d)

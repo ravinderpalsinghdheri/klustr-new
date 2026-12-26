@@ -289,7 +289,7 @@ function SignInStep({ form, set, password, setPassword, saved }: Fields & { pass
   return (
     <>
       <div className="grid grid-cols-2 gap-3">
-        <LabeledField label={form.engine === 'redis' ? 'User (optional)' : 'User'}>
+        <LabeledField label={form.engine === 'redis' || form.engine === 'mongodb' ? 'User (optional)' : 'User'}>
           <Input value={form.user} onChange={(e) => set({ user: e.target.value })} placeholder={form.engine === 'clickhouse' ? 'default' : 'db_monitor'} autoComplete="off" spellCheck={false} autoFocus />
         </LabeledField>
         <LabeledField label="Password" note="Kept in the system keyring. Without one it stays in memory until the application closes.">
@@ -297,8 +297,8 @@ function SignInStep({ form, set, password, setPassword, saved }: Fields & { pass
         </LabeledField>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <LabeledField label={form.engine === 'redis' ? 'Database number (optional)' : 'Database (optional)'}>
-          <Input value={form.database} onChange={(e) => set({ database: e.target.value })} placeholder={{ postgresql: 'postgres', redis: '0', clickhouse: 'default' }[form.engine] ?? ''} spellCheck={false} />
+        <LabeledField label={{ redis: 'Database number (optional)', mongodb: 'Sign-in database (optional)' }[form.engine] ?? 'Database (optional)'}>
+          <Input value={form.database} onChange={(e) => set({ database: e.target.value })} placeholder={{ postgresql: 'postgres', redis: '0', clickhouse: 'default', mongodb: 'admin' }[form.engine] ?? ''} spellCheck={false} />
         </LabeledField>
         <Labeled label="Encryption">
           <OptionSelect

@@ -22,6 +22,11 @@ GRANT SHOW VIEW ON *.* TO 'db_monitor'@'%';`
     case 'clickhouse':
       return `CREATE USER db_monitor IDENTIFIED BY ${PASSWORD} SETTINGS readonly = 1;
 GRANT SELECT ON system.* TO db_monitor;`
+    case 'mongodb':
+      return `// In mongosh, on the primary. For a sharded cluster on a mongos, and once more on
+// each shard that is monitored directly. It asks for the password.
+use admin
+db.createUser({ user: "db_monitor", pwd: passwordPrompt(), roles: ["clusterMonitor"] })`
     default:
       return `ACL SETUSER db_monitor on >choose-a-password ~* -@all +ping +info +client|list +client|info +client|setname +slowlog|get +config|get +cluster|info +cluster|nodes`
   }

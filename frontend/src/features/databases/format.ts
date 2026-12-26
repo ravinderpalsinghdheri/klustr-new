@@ -7,6 +7,7 @@ export const ENGINES = [
   { id: 'mariadb', label: 'MariaDB', port: 3306 },
   { id: 'clickhouse', label: 'ClickHouse', port: 8123 },
   { id: 'redis', label: 'Redis', port: 6379 },
+  { id: 'mongodb', label: 'MongoDB', port: 27017 },
 ]
 export const engineLabel = (engine: string) => ENGINES.find((e) => e.id === engine)?.label ?? engine
 
@@ -56,7 +57,7 @@ export const METRICS: Record<string, { label: string; unit: Unit }> = {
   rows_read_ps: { label: 'Rows read', unit: 'rate' },
   rows_written_ps: { label: 'Rows written', unit: 'rate' },
   size_bytes: { label: 'Database size', unit: 'bytes' },
-  wal_bytes: { label: 'WAL or binary log', unit: 'bytes' },
+  wal_bytes: { label: 'WAL, binary log or oplog', unit: 'bytes' },
   wal_bps: { label: 'WAL written', unit: 'bps' },
   temp_bytes: { label: 'Temporary files', unit: 'bytes' },
   databases: { label: 'Databases', unit: 'number' },
@@ -237,6 +238,8 @@ export function roles(c: Cluster): string {
     n('primary') && `${n('primary')} primary`,
     n('replica') && `${n('replica')} replica${n('replica') === 1 ? '' : 's'}`,
     n('sentinel') && `${n('sentinel')} sentinel${n('sentinel') === 1 ? '' : 's'}`,
+    n('router') && `${n('router')} router${n('router') === 1 ? '' : 's'}`,
+    n('arbiter') && `${n('arbiter')} arbiter${n('arbiter') === 1 ? '' : 's'}`,
     n('node') && `${n('node')} equal node${n('node') === 1 ? '' : 's'}`,
   ].filter(Boolean)
   return parts.join(', ') || 'N/A'

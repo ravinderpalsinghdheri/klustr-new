@@ -36,7 +36,9 @@ export function ClusterDetail({ cluster: c }: { cluster: Cluster }) {
         ? ['engine_mem_bytes', 'connections', 'cluster_slots']
         : c.kind === 'Galera Cluster'
           ? ['galera_nodes', 'galera_flow_control']
-          : ['wal_bytes', 'wal_bps']
+          : c.engine === 'mongodb'
+            ? ['wal_bytes', 'connections', 'size_bytes']
+            : ['wal_bytes', 'wal_bps']
   return (
     <Panel title={`${c.name} · ${c.kind || engineLabel(c.engine)}`} action={<HealthLabel health={c.health} />}>
       <div className="space-y-4 p-3">
@@ -81,6 +83,7 @@ const LABELS: Record<string, string> = {
   cluster_slots: 'Slots served',
   galera_nodes: 'Nodes in the component',
   galera_flow_control: 'Paused by flow control',
-  wal_bytes: 'WAL or binary log',
+  wal_bytes: 'WAL, binary log or oplog',
   wal_bps: 'WAL written',
+  size_bytes: 'Database size',
 }

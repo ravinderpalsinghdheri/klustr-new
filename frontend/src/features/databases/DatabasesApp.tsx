@@ -98,7 +98,7 @@ function FirstDatabase() {
       <Database aria-hidden className="size-8 text-muted-foreground" />
       <h1 className="text-sm font-medium">No databases yet</h1>
       <p className="max-w-md text-xs text-muted-foreground">
-        Add a PostgreSQL, MySQL, MariaDB, ClickHouse or Redis server to monitor it. Monitoring only reads. Nothing is installed or changed on the server.
+        Add a PostgreSQL, MySQL, MariaDB, ClickHouse, Redis or MongoDB server to monitor it. Monitoring only reads. Nothing is installed or changed on the server.
       </p>
       <Button size="sm" onClick={() => setAdding(true)}>
         <Plus /> Add database

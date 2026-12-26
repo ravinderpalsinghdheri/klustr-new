@@ -96,6 +96,9 @@ func parseJSON(line string) (LogLine, bool) {
 }
 
 func parseLine(line, engine string) LogLine {
+	if engine == MongoDB {
+		return parseMongoLine(line)
+	}
 	if l, ok := parseJSON(line); ok {
 		return l
 	}

@@ -67,7 +67,7 @@ export function StorageView() {
     { id: 'dir', header: 'Database Directory', cell: (i) => (status[i.id]?.dataDir ? <span className="font-mono text-xs break-all">{status[i.id].dataDir}</span> : <NotAvailable why="The account may not see it, or the database keeps nothing on disk." />) },
     ...(['size_bytes', 'wal_bytes', 'disk_free_bytes'] as const).map((m, n) => ({
       id: m,
-      header: ['Database Size', 'WAL Or Binary Log', 'Available Capacity'][n],
+      header: ['Database Size', 'WAL, Binary Log Or Oplog', 'Available Capacity'][n],
       cell: (i: Instance) => <MetricValue status={status[i.id]} metric={m} />,
       sort: (i: Instance) => status[i.id]?.metrics?.[m] ?? -1,
     })),

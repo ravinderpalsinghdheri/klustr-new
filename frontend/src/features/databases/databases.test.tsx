@@ -111,7 +111,7 @@ it('checks every step of the wizard', () => {
 })
 
 it('suggests accounts that cannot write', () => {
-  for (const engine of ['postgresql', 'mysql', 'mariadb', 'clickhouse', 'redis']) {
+  for (const engine of ['postgresql', 'mysql', 'mariadb', 'clickhouse', 'redis', 'mongodb']) {
     expect(monitoringAccount(engine)).not.toMatch(/\b(ALL|SUPER|SUPERUSER|INSERT|UPDATE|DELETE|DROP)\b|\+@all/)
   }
 })

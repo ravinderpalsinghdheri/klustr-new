@@ -133,11 +133,19 @@ func groupClusters(members []member) []Cluster {
 		if ra.Key != "" && ra.Key == rb.Key || ra.Operated != "" && ra.Operated == rb.Operated {
 			return true
 		}
-		// A sentinel watches Redis servers that do not know of it.
-		if rb.Role == "sentinel" {
+		// An arbiter has no accounts, so it cannot tell the id of its set.
+		knows := func(r Replication, m member) bool {
+			return slices.ContainsFunc(r.Peers, func(p Peer) bool { return m.is(p.Addr) == 2 })
+		}
+		if ra.Kind == mongoSet && rb.Kind == mongoSet && (ra.Key == "" || rb.Key == "") && knows(ra, b) && knows(rb, a) {
+			return true
+		}
+		// A sentinel watches Redis servers that do not know of it, as a mongos
+		// does the shards.
+		if watches(rb.Role) {
 			a, b, ra, rb = b, a, rb, ra
 		}
-		return ra.Role == "sentinel" && b.in.Engine == Redis && slices.ContainsFunc(ra.Peers, func(p Peer) bool { return b.is(p.Addr) == 2 })
+		return watches(ra.Role) && b.in.Engine == a.in.Engine && knows(ra, b)
 	}
 	for i := range members {
 		for j := range i {
@@ -170,10 +178,10 @@ func buildCluster(members []member) Cluster {
 	for _, m := range members {
 		rep := m.st.Replication
 		c.Name, c.Phase = cmp.Or(c.Name, m.in.Cluster), cmp.Or(c.Phase, rep.Phase)
-		if c.Kind == "" || rep.Kind == "Redis Sentinel" || rep.Kind == "CloudNativePG" {
+		if c.Kind == "" || rep.Kind == "Redis Sentinel" || rep.Kind == mongoSharded || rep.Kind == "CloudNativePG" {
 			c.Kind = cmp.Or(rep.Kind, c.Kind)
 		}
-		if rep.Role != "replica" && rep.Kind != "ClickHouse cluster" {
+		if (rep.Role != "replica" || rep.Kind == mongoSet) && rep.Kind != "ClickHouse cluster" {
 			c.Mode = cmp.Or(c.Mode, rep.Mode)
 		}
 		// The smallest, so that the order in which databases answer plays no part.
@@ -185,7 +193,7 @@ func buildCluster(members []member) Cluster {
 		if rep.Kind == "ClickHouse cluster" {
 			n.Detail, c.Mode = rep.Mode, "asynchronous"
 		}
-		if v, ok := m.st.Metrics["replication_lag_s"]; ok && rep.Role != "primary" && rep.Role != "sentinel" {
+		if v, ok := m.st.Metrics["replication_lag_s"]; ok && rep.Role != "primary" && holdsData(rep.Role) {
 			n.LagSeconds = limit(v)
 		}
 		if rep.Problem != "" {
@@ -271,7 +279,7 @@ func buildCluster(members []member) Cluster {
 				sentinelPrimary = i
 			case rep.Role == "sentinel" && p.Role == "replica" && sentinelPrimary >= 0:
 				n.Upstream = cmp.Or(n.Upstream, c.Nodes[sentinelPrimary].ID)
-			case rep.Role == "primary" && p.Role == "replica" && rep.Kind != "Redis Cluster":
+			case rep.Role == "primary" && p.Role == "replica" && rep.Kind != "Redis Cluster" && !strings.HasPrefix(p.Detail, "replica of "):
 				n.Upstream = c.Nodes[own].ID
 			case strings.HasPrefix(p.Detail, "replica of "):
 				if addr := strings.TrimPrefix(p.Detail, "replica of "); addr != "" {
@@ -324,6 +332,11 @@ func buildCluster(members []member) Cluster {
 	return c
 }
 
+// watches tells the roles that know of servers that do not know of them.
+func watches(role string) bool { return role == "sentinel" || role == "router" }
+
+func holdsData(role string) bool { return !watches(role) && role != "arbiter" }
+
 func judgeCluster(c *Cluster) {
 	up := func(n ClusterNode) bool { return n.Health != HealthOffline && n.Health != HealthUnknown }
 	var primaries, primariesUp, down, unknown, ready, replicas, data, dataUp int
@@ -334,7 +347,7 @@ func judgeCluster(c *Cluster) {
 		case n.Health == HealthUnknown:
 			unknown++
 		}
-		if n.Role != "sentinel" {
+		if holdsData(n.Role) {
 			data++
 			if up(n) {
 				dataUp++
@@ -391,6 +404,45 @@ func judgeCluster(c *Cluster) {
 		for _, shard := range slices.Sorted(maps.Keys(shards)) {
 			if shards[shard] < 2 {
 				c.FailoverReady, c.Failover = false, strings.ToUpper(shard[:min(1, len(shard))])+shard[min(1, len(shard)):]+" has no other replica"
+				break
+			}
+		}
+	case mongoSet:
+		voters, votersUp := 0, 0
+		for _, n := range c.Nodes {
+			voters++
+			if up(n) {
+				votersUp++
+			}
+		}
+		c.FailoverReady = ready > 0 && votersUp-1 > voters/2
+		c.Failover = fmt.Sprintf("%d of %d replicas could take over", ready, replicas)
+		switch {
+		case replicas == 0:
+			c.Failover = "There is no replica"
+		case ready > 0 && !c.FailoverReady:
+			c.Failover = fmt.Sprintf("%d of %d members up; losing one more leaves no majority to choose a primary", votersUp, voters)
+		}
+	case mongoSharded:
+		c.FailoverReady, c.Failover = primaries > 0, "Every shard could choose a new primary"
+		for _, p := range c.Nodes {
+			if p.Role != "primary" {
+				continue
+			}
+			known, knownUp := 0, 0
+			for _, n := range c.Nodes {
+				if n.ID == p.ID || n.Upstream == p.ID {
+					known++
+					if up(n) {
+						knownUp++
+					}
+				}
+			}
+			if knownUp-1 <= known/2 {
+				c.FailoverReady, c.Failover = false, "Too few known members around "+p.Name+" to choose a new primary"
+				if known == 1 {
+					c.Failover = p.Name + " has no replica"
+				}
 				break
 			}
 		}

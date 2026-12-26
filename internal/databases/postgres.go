@@ -29,6 +29,8 @@ func newEngine(in Instance, secret string, dial dialFunc) (engine, error) {
 		return newRedis(in, secret, dial), nil
 	case ClickHouse:
 		return newClickHouse(in, secret, dial), nil
+	case MongoDB:
+		return newMongoDB(in, secret, dial)
 	default:
 		return nil, fmt.Errorf("unknown engine %q", in.Engine)
 	}

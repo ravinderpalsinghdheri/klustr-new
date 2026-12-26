@@ -22,6 +22,7 @@ const (
 	MariaDB    = "mariadb"
 	ClickHouse = "clickhouse"
 	Redis      = "redis"
+	MongoDB    = "mongodb"
 
 	RouteDirect     = "direct"
 	RouteSSH        = "ssh"
@@ -45,7 +46,7 @@ const (
 	maxNameLen      = 128
 )
 
-var defaultPorts = map[string]int{Postgres: 5432, MySQL: 3306, MariaDB: 3306, ClickHouse: 8123, Redis: 6379}
+var defaultPorts = map[string]int{Postgres: 5432, MySQL: 3306, MariaDB: 3306, ClickHouse: 8123, Redis: 6379, MongoDB: 27017}
 
 // Instance is one saved database server. It never holds a secret.
 type Instance struct {

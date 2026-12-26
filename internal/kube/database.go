@@ -71,6 +71,7 @@ func databaseEngine(port int32, images string) string {
 		{"mariadb", []string{"mariadb"}, 3306},
 		{"mysql", []string{"mysql", "percona"}, 3306},
 		{"redis", []string{"redis", "valkey"}, 6379},
+		{"mongodb", []string{"mongo"}, 27017},
 		{"postgresql", []string{"postgres", "timescale", "spilo", "cloudnative-pg"}, 5432},
 	} {
 		for _, word := range e.words {
@@ -79,7 +80,7 @@ func databaseEngine(port int32, images string) string {
 			}
 		}
 	}
-	return map[int32]string{5432: "postgresql", 3306: "mysql", 6379: "redis", 8123: "clickhouse"}[port]
+	return map[int32]string{5432: "postgresql", 3306: "mysql", 6379: "redis", 8123: "clickhouse", 27017: "mongodb"}[port]
 }
 
 // DatabaseServices lists the Services of a cluster that look like databases.

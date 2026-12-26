@@ -1,4 +1,4 @@
-// Package databases monitors PostgreSQL, MySQL, MariaDB, ClickHouse and Redis.
+// Package databases monitors PostgreSQL, MySQL, MariaDB, ClickHouse, Redis and MongoDB.
 //
 // Every saved database has a collector of its own with its own connection, so
 // one that hangs holds up no other. It works without internal/kube and without
