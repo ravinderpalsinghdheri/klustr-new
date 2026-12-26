@@ -376,7 +376,7 @@ it('falls back to 10 seconds without a valid saved interval', () => {
 })
 
 it('disconnects one server, asking first when it has open sessions', async () => {
-  const session = (id: string, serverId: string, state: SessionState = 'connected') => ({ id, serverId, startedAt: '', state })
+  const session = (id: string, serverId: string, state: SessionState = 'connected') => ({ id, serverId, number: 1, startedAt: '', state })
   useServersStore.setState({
     servers: [server('web'), server('db'), server('off')],
     loaded: true,
@@ -536,12 +536,13 @@ it('hides, shows, reorders and resets the server columns', async () => {
 
 it('has no page for SSH sessions, which the terminal panel starts itself', async () => {
   useUIStore.setState({ sidebarMode: 'full' } as never)
-  useServersStore.setState({ servers: [server('a')], loaded: true, status: { a: reading() }, drawerOpen: true })
+  useServersStore.setState({ servers: [server('a')], loaded: true, status: { a: reading() } })
   await render(<><ServersSidebar /><SessionDrawer /></>)
   expect([...container.querySelectorAll('nav button')].map((b) => b.querySelector('span')?.textContent)).toEqual([
     'Servers', 'All servers', 'Server Groups', 'File manager', 'Services', 'Updates', 'Telnet', 'Runbooks', 'Keys and access',
   ])
-  expect(button('New session').disabled).toBe(false)
+  act(() => useServersStore.getState().setDrawerOpen(true))
+  expect(useServersStore.getState().drawerOpen).toBe(false)
 })
 
 it('folds the navigation group and lays the details out like the cluster side', async () => {

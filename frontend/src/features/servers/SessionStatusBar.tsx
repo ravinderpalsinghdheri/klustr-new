@@ -36,7 +36,7 @@ export function SessionStatusBar({ server, state, readOnly, onDisconnect, onReco
       {state === 'disconnected' ? (
         <Button size="xs" variant="outline" className="shrink-0" disabled={readOnly} onClick={onReconnect}>
           <Plug />
-          Connect
+          Reconnect
         </Button>
       ) : (
         <Button

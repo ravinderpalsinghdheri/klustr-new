@@ -7,9 +7,14 @@ import (
 	"io"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 )
+
+// closeTimeout is how long a server gets to end a shell it was told to close
+// before the connection is cut.
+const closeTimeout = 5 * time.Second
 
 // terminalSession is an interactive login shell on a server.
 type terminalSession struct {
@@ -17,9 +22,6 @@ type terminalSession struct {
 	session  *ssh.Session
 	input    chan string
 	cancel   context.CancelFunc
-	// cutOff is set when the whole server was disconnected, not just this
-	// shell. The server may be connected again by the time the shell is gone.
-	cutOff bool
 }
 
 type terminalManager struct {
@@ -66,7 +68,6 @@ func (t *terminalManager) stopServer(serverID string) {
 	defer t.mu.Unlock()
 	for _, s := range t.sessions {
 		if s.serverID == serverID {
-			s.cutOff = true
 			s.cancel()
 		}
 	}
@@ -142,7 +143,15 @@ func (m *Manager) OpenTerminal(ctx context.Context, id string, cols, rows uint16
 	t.mu.Lock()
 	t.sessions[termID] = sess
 	t.mu.Unlock()
-	context.AfterFunc(ctx, func() { _ = client.Close() })
+	ended := make(chan struct{})
+	context.AfterFunc(ctx, func() {
+		// Set first: on a stalled connection even the request to close blocks.
+		force := time.AfterFunc(closeTimeout, func() { _ = client.Close() })
+		defer force.Stop()
+		_ = session.Close()
+		<-ended
+		_ = client.Close()
+	})
 	// A Disconnect that came while this one was signing in missed it.
 	if shared.ended() {
 		t.stopServer(id)
@@ -166,14 +175,17 @@ func (m *Manager) OpenTerminal(ctx context.Context, id string, cols, rows uint16
 	}()
 	go func() {
 		err := session.Wait()
+		close(ended)
 		stopped := ctx.Err() != nil
 		cancel()
 		var exit *ssh.ExitError
 		var missing *ssh.ExitMissingError
 		t.mu.Lock()
 		delete(t.sessions, termID)
-		// Under the lock, so a shell opened right now is not cut off.
-		if (stopped || err == nil || errors.As(err, &exit)) && !sess.cutOff && !t.inUse(id) {
+		// Leaving the last shell with exit logs out of the server. Closing its tab
+		// only ends the shell. Under the lock, so a shell opened right now is not
+		// cut off.
+		if !stopped && (err == nil || errors.As(err, &exit)) && !t.inUse(id) {
 			m.logout(id)
 		}
 		t.mu.Unlock()

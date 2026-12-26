@@ -65,3 +65,40 @@ func TestForgettingTheHostKeyEndsTheShells(t *testing.T) {
 		t.Fatal("the shell goes on")
 	}
 }
+
+func TestClosingTheLastShellKeepsTheServerOnline(t *testing.T) {
+	ts := newTestServer(t)
+	m, id := connected(t, ts)
+	wantState(t, m, id, StateOnline)
+	shared := m.conn(id).client
+	term, closed := openShell(t, m, id)
+	m.StopTerminal(term)
+	m.StopTerminal(term)
+	if err := <-closed; err != nil {
+		t.Errorf("a closed shell reports %v", err)
+	}
+	m.StopTerminal(term)
+	wantState(t, m, id, StateOnline)
+	if m.conn(id).client != shared {
+		t.Error("the monitoring connection was replaced")
+	}
+}
+
+func TestAShellThatDoesNotCloseIsCutOff(t *testing.T) {
+	_, g, m, id := behindGateway(t)
+	term, closed := openShell(t, m, id)
+	g.frozen.Store(true)
+	start := time.Now()
+	m.StopTerminal(term)
+	select {
+	case err := <-closed:
+		if err != nil {
+			t.Errorf("reports %v", err)
+		}
+		if took := time.Since(start); took < closeTimeout {
+			t.Errorf("cut off after %v", took)
+		}
+	case <-time.After(2 * closeTimeout):
+		t.Fatal("the shell goes on")
+	}
+}

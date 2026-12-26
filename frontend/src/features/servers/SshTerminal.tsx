@@ -26,6 +26,8 @@ type Props = {
   sessionId: string
   serverId: string
   active: boolean
+  // The panel is on screen, not hidden.
+  visible: boolean
   ref?: Ref<SshTerminalHandle>
 }
 
@@ -178,7 +180,7 @@ function createEngine(host: HTMLElement, sessionId: string, serverId: string): E
 
 // One SSH connection and its screen. It stays mounted as long as its tab, so
 // switching tabs loses nothing.
-export function SshTerminal({ sessionId, serverId, active, ref }: Props) {
+export function SshTerminal({ sessionId, serverId, active, visible, ref }: Props) {
   const themeId = useUIStore((s) => s.themeId)
   const hostRef = useRef<HTMLDivElement>(null)
   const engine = useRef<Engine | null>(null)
@@ -196,13 +198,13 @@ export function SshTerminal({ sessionId, serverId, active, ref }: Props) {
   useEffect(() => engine.current?.recolor(), [themeId])
 
   useEffect(() => {
-    if (!active) return
+    if (!active || !visible) return
     const frame = requestAnimationFrame(() => {
       engine.current?.fit()
       engine.current?.focus()
     })
     return () => cancelAnimationFrame(frame)
-  }, [active])
+  }, [active, visible])
 
   useImperativeHandle(ref, () => ({
     focus: () => engine.current?.focus(),

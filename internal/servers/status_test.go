@@ -216,7 +216,7 @@ func TestStatusFollowsTheNetwork(t *testing.T) {
 
 	// A server the user logged out of comes back after it has been away.
 	term, closed := openShell(t, m, id)
-	m.StopTerminal(term)
+	m.TerminalInput(term, "exit\n")
 	<-closed
 	wantState(t, m, id, StateDisconnected)
 	g.down()

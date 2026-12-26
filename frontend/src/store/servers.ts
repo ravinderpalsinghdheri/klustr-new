@@ -22,6 +22,8 @@ export type SSHSession = {
   id: string
   serverId: string
   startedAt: string
+  // Tells the tabs of one server apart.
+  number: number
   state: SessionState
 }
 
@@ -90,6 +92,7 @@ type State = {
   select: (id: string | null) => void
   openSession: (serverId: string) => void
   closeSession: (id: string) => void
+  closeAllSessions: () => void
   setActiveSession: (id: string) => void
   setSessionState: (id: string, state: SessionState) => void
   setDrawerOpen: (open: boolean) => void
@@ -284,22 +287,29 @@ export const useServersStore = create<State>((set, get) => ({
 
   openSession: (serverId) => {
     const id = `session-${++sessionCounter}`
-    set((s) => ({
-      sessions: [...s.sessions, { id, serverId, startedAt: new Date().toISOString(), state: 'connecting' }],
-      activeSessionId: id,
-      drawerOpen: true,
-    }))
+    set((s) => {
+      const taken = new Set(s.sessions.filter((session) => session.serverId === serverId).map((session) => session.number))
+      let number = 1
+      while (taken.has(number)) number++
+      return {
+        sessions: [...s.sessions, { id, serverId, number, startedAt: new Date().toISOString(), state: 'connecting' }],
+        activeSessionId: id,
+        drawerOpen: true,
+      }
+    })
   },
   closeSession: (id) =>
     set((s) => {
+      const index = s.sessions.findIndex((session) => session.id === id)
       const sessions = s.sessions.filter((session) => session.id !== id)
       return {
         sessions,
         activeSessionId:
-          s.activeSessionId === id ? (sessions[sessions.length - 1]?.id ?? null) : s.activeSessionId,
+          s.activeSessionId === id ? ((sessions[index] ?? sessions[index - 1])?.id ?? null) : s.activeSessionId,
         drawerOpen: sessions.length > 0 && s.drawerOpen,
       }
     }),
+  closeAllSessions: () => set({ sessions: [], activeSessionId: null, drawerOpen: false }),
   setActiveSession: (activeSessionId) => set({ activeSessionId, drawerOpen: true }),
   setSessionState: (id, state) =>
     set((s) =>
@@ -307,7 +317,7 @@ export const useServersStore = create<State>((set, get) => ({
         ? { sessions: s.sessions.map((session) => (session.id === id ? { ...session, state } : session)) }
         : s,
     ),
-  setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
+  setDrawerOpen: (open) => set((s) => ({ drawerOpen: open && s.sessions.length > 0 })),
 }))
 
 export const selectOpenSessions = (s: State) => s.sessions.filter((session) => session.state !== 'disconnected').length

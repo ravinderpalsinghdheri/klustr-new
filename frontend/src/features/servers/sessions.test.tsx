@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { api } from '@/lib/api'
 import { ClipboardSetText } from '@/lib/runtime'
 import { model } from '@/test/model'
-import { useServersStore, type Server, type ServerStatus } from '@/store/servers'
+import { selectOpenSessions, useServersStore, type Server, type ServerStatus } from '@/store/servers'
 import { SessionDrawer } from './SessionDrawer'
 import { highlightShell, spansOf } from './shellHighlight'
 // Loaded up front: the panel's own lazy import is slow on a busy machine.
@@ -69,7 +69,10 @@ const settle = () => act(async () => void (await new Promise((done) => setTimeou
 const open = async (id: string) => {
   await act(async () => useServersStore.getState().openSession(id))
   await settle()
-  await vi.waitFor(() => expect(container.querySelectorAll('.xterm').length).toBe(useServersStore.getState().sessions.length), 4000)
+  // The panel loads the terminal lazily, which takes a while on a busy machine.
+  const loaded = () => container.querySelectorAll('.xterm').length === useServersStore.getState().sessions.length
+  for (let i = 0; i < 100 && !loaded(); i++) await settle()
+  expect(loaded()).toBe(true)
   await settle()
 }
 const emit = async (name: string, data: string) => {
@@ -100,7 +103,7 @@ it('gives each tab its own shell and shows how the connection really is', async 
   await emit('term:close:ssh-2', '')
   expect(dots()).toEqual(['Connected', 'Disconnected'])
 
-  await press('Connect')
+  await press('Reconnect')
   expect(mocked.openServerTerminal).toHaveBeenCalledTimes(3)
   expect(dots()).toEqual(['Connected', 'Connected'])
   await emit('term:close:ssh-1', 'connection lost')
@@ -131,7 +134,7 @@ it('reports a connection that fails, and stops one that was cancelled', async ()
 
   let answer = (_: string) => {}
   mocked.openServerTerminal.mockReturnValueOnce(new Promise<string>((done) => (answer = done)))
-  await press('Connect')
+  await press('Reconnect')
   expect(dots()).toEqual(['Connecting…'])
   await press('Disconnect')
   expect(dots()).toEqual(['Disconnected'])
@@ -146,13 +149,77 @@ it('fills the window above the status bar and goes back', async () => {
   const height = drawer.style.height
   await press('Fullscreen')
   expect(drawer.className).toContain('fixed')
-  expect(drawer.style.height).toBe('')
+  expect(drawer.style.height).toContain('100vh')
   expect(document.activeElement?.className).toBe('xterm-helper-textarea')
   await press('Exit fullscreen')
   expect(drawer.className).not.toContain('fixed')
   expect(drawer.style.height).toBe(height)
-  await press('Close session')
-  expect(mocked.stopServerTerminal).toHaveBeenCalledWith('ssh-1')
+})
+
+const dialog = () => document.querySelector('[role=alertdialog]')
+const answer = async (label: string) => {
+  await act(async () => [...dialog()!.querySelectorAll('button')].find((b) => b.textContent === label)!.click())
+  await settle()
+}
+const tabs = () => [...container.querySelectorAll('[aria-current]')].map((t) => t.textContent)
+const store = () => useServersStore.getState()
+
+it('hides the panel without ending anything, and shows the same output again', async () => {
+  await open('web')
+  await press('Hide panel (sessions keep running)')
+  const drawer = container.firstElementChild as HTMLElement
+  expect(drawer.style.height).toBe('0px')
+  expect(drawer.hasAttribute('inert')).toBe(true)
+  await emit('term:out:ssh-1', 'while hidden\r\n')
+  expect(selectOpenSessions(store())).toBe(1)
+  expect(mocked.stopServerTerminal).not.toHaveBeenCalled()
+  await act(async () => store().setDrawerOpen(true))
+  await press('Copy output')
+  expect(vi.mocked(ClipboardSetText).mock.lastCall![0]).toContain('while hidden')
+  expect(mocked.openServerTerminal).toHaveBeenCalledTimes(1)
+})
+
+it('closes one session after asking, and goes to the tab next to it', async () => {
+  await open('web')
+  await open('web')
+  await open('db')
+  expect(tabs()).toEqual(['web', 'web (2)', 'db'])
+  await act(async () => store().setActiveSession(store().sessions[1].id))
+  const second = () => container.querySelectorAll<HTMLElement>('[aria-label="Close session"]')[1]
+  await act(async () => second().click())
+  expect(dialog()!.textContent).toContain('This will disconnect from web. Any running command may stop.')
+  await answer('Cancel')
+  expect(dialog()).toBeNull()
+  expect(mocked.stopServerTerminal).not.toHaveBeenCalled()
+  expect(document.activeElement?.className).toBe('xterm-helper-textarea')
+
+  await act(async () => second().click())
+  await answer('Close session')
+  expect(mocked.stopServerTerminal.mock.calls).toEqual([['ssh-2']])
+  expect(tabs()).toEqual(['web', 'db'])
+  expect(listeners.has('term:out:ssh-2')).toBe(false)
+  expect(store().activeSessionId).toBe(store().sessions[1].id)
+  await open('web')
+  expect(tabs()).toEqual(['web', 'db', 'web (2)'])
+})
+
+it('closes every session with the panel, asking only when one is connected', async () => {
+  await open('web')
+  await open('db')
+  await press('Close all sessions')
+  expect(dialog()!.textContent).toContain('This will disconnect 2 sessions. Any running commands may stop.')
+  await answer('Close all')
+  expect(mocked.stopServerTerminal.mock.calls.map((c) => c[0]).sort()).toEqual(['ssh-1', 'ssh-2'])
+  expect(store()).toMatchObject({ sessions: [], activeSessionId: null, drawerOpen: false })
+
+  await open('web')
+  await press('Close all sessions')
+  expect(dialog()!.textContent).toContain('This will disconnect 1 session. ')
+  await answer('Cancel')
+  await emit('term:close:ssh-3', '')
+  await press('Close all sessions')
+  expect(dialog()).toBeNull()
+  expect(store().sessions).toEqual([])
 })
 
 it('tells prompts, failures and successes by their wording', () => {
