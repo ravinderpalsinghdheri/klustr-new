@@ -769,15 +769,30 @@ it('shows updates and a due reboot in the details, not as a filter', async () =>
     )
   useServersStore.setState({ servers: [server('web')], loaded: true, selectedId: 'web', status: { web: reading() } })
   await render(<AllServersView />)
-  expect(system().textContent).toContain('UpdatesChecking…RebootChecking…')
+  expect(system().textContent).toContain('System UpdatesChecking…Security UpdatesChecking…RebootChecking…')
   await show({})
-  expect(system().textContent).toContain('UpdatesCurrentRebootNot needed')
-  expect(system().querySelector('.text-emerald-600')!.textContent).toBe('Current')
-  await show({ packages: [{}, {}], rebootRequired: true })
-  expect(system().textContent).toContain('Updates2 waitingRebootNeeded')
-  expect(system().querySelector('.text-amber-600')!.textContent).toBe('Needed')
+  expect(system().textContent).toContain('System UpdatesUp to dateSecurity UpdatesUp to dateRebootNot needed')
+  expect(system().querySelectorAll('.text-emerald-600')).toHaveLength(2)
+  await show({ packages: [{ security: true }, {}, {}], rebootRequired: true })
+  expect(system().textContent).toContain('System Updates2 Packages PendingSecurity Updates1 Security Update PendingRebootNeeded')
+  expect([...system().querySelectorAll('.text-amber-600')].map((x) => x.textContent)).toEqual(['2 Packages Pending', 'Needed'])
+  expect(system().querySelector('.text-destructive')!.textContent).toBe('1 Security Update Pending')
+  await show({ packages: [{ security: true }, { security: true }] })
+  expect(system().textContent).toContain('System UpdatesUp to dateSecurity Updates2 Security Updates Pending')
+  // dnf tells neither.
   await show({ manager: 'dnf' })
-  expect(system().textContent).toContain('UpdatesCurrentRebootUnknown')
+  expect(system().textContent).toContain('System UpdatesUp to dateSecurity UpdatesUnable to checkRebootUnable to check')
+
+  const unable = 'System UpdatesUnable to checkSecurity UpdatesUnable to checkRebootUnable to check'
+  await show({ manager: '' })
+  expect(system().textContent).toContain(unable)
+  // An earlier reading does not outlive a failure to read again.
+  await show({})
+  await act(async () => useServersStore.setState((s) => ({ updates: { web: { ...s.updates.web, error: 'apt could not list the updates' } } })))
+  expect(system().textContent).toContain(unable)
+  await show({})
+  await act(async () => useServersStore.setState({ status: { web: reading({ state: 'offline', problem: 'timeout' }) } }))
+  expect(system().textContent).toContain(unable)
   expect(container.textContent).not.toContain('Needs Updates')
 })
 
@@ -788,4 +803,24 @@ it('shows the saved SSH port between the client address and the LAN address', as
   expect(connection()).toMatch(/Connected From.*SSH Port22Local System LAN IP/)
   await act(async () => useServersStore.setState({ servers: [server('web', { port: 2222 })] }))
   expect(connection()).toContain('SSH Port2222Local System LAN IP')
+})
+
+it('lists updates again once the packages of a server changed, or after a failure', async () => {
+  useServersStore.setState({ servers: [server('web')], loaded: true })
+  const check = async (packageState: string) => {
+    mocked.checkServer.mockResolvedValue(reading({ packageState, checkedAt: '' }))
+    await act(async () => useServersStore.getState().check('web'))
+    return mocked.checkServerUpdates.mock.calls.length
+  }
+  const read = { manager: 'apt', packages: [], rebootRequired: false, checkedAt: new Date().toISOString(), note: '' }
+  mocked.checkServerUpdates.mockResolvedValue(read)
+  expect(await check('1')).toBe(1)
+  expect(await check('1')).toBe(1)
+  mocked.checkServerUpdates.mockRejectedValue('apt could not list the updates')
+  expect(await check('2')).toBe(2)
+  expect(useServersStore.getState().updates.web.error).toBe('apt could not list the updates')
+  mocked.checkServerUpdates.mockResolvedValue(read)
+  expect(await check('2')).toBe(3)
+  expect(useServersStore.getState().updates.web.error).toBeNull()
+  expect(await check('2')).toBe(3)
 })

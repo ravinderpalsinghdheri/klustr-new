@@ -52,6 +52,9 @@ type Status struct {
 	// LANIP is this computer's own IPv4 address on its Ethernet or Wi-Fi
 	// network, "" when it has none.
 	LANIP string `json:"lanIP"`
+	// PackageState changes whenever apt or dpkg did something, or the server
+	// restarted, so updates are listed again only then. "" without apt.
+	PackageState string `json:"packageState"`
 }
 
 const (
@@ -89,6 +92,7 @@ echo "kernel $(uname -sr)"
 echo "host $(uname -n)"
 echo "client ${SSH_CONNECTION:-$SSH_CLIENT}"
 (. /etc/os-release 2>/dev/null; echo "os ${PRETTY_NAME:-Linux}")
+[ -f /var/lib/dpkg/status ] && echo "packages $(stat -c %Y.%i.%s /var/lib/dpkg/status /var/lib/apt/lists /var/run/reboot-required 2>/dev/null | tr '\n' ' ')$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"
 ` + linuxDisks + `if command -v systemctl >/dev/null 2>&1; then
 systemctl list-units --type=service --state=failed --plain --no-legend --no-pager 2>/dev/null | awk '{print "failed", $1}'
 systemctl list-units --type=service --all --plain --no-legend --no-pager ` + linuxNotable() + ` 2>/dev/null | sed 's/^/svc /'
@@ -260,6 +264,8 @@ func parseProbe(out string) Status {
 			st.ConnectedFrom = clientAddress(rest)
 		case "os":
 			st.OS = rest
+		case "packages":
+			st.PackageState = rest
 		case "disk", "dferr", "netmount", "diskb":
 			disks.read(key, rest)
 		case "failed":

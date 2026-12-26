@@ -37,7 +37,8 @@ export function trackDisks(before: DiskHistory | undefined, mounted: string[], a
   return { mounted, gone: [...known, ...lost.map((mount) => ({ mount, since: at }))] }
 }
 
-export type UpdatesState = { data: ServerUpdates | null; error: string | null; checking: boolean }
+// packageState is the state the server's packages were in for this reading.
+export type UpdatesState = { data: ServerUpdates | null; error: string | null; checking: boolean; packageState?: string }
 
 export const INSTALL_TITLE = 'Install updates'
 const UPDATES_MAX_AGE_MS = 30 * 60_000
@@ -176,7 +177,8 @@ export const useServersStore = create<State>((set, get) => ({
         if (status.state !== 'online') return
         const updates = get().updates[id]
         const age = Date.now() - new Date(updates?.data?.checkedAt ?? 0).getTime()
-        if (!updates || (updates.data && age > UPDATES_MAX_AGE_MS)) void get().checkUpdates(id)
+        const changed = updates?.packageState !== undefined && updates.packageState !== status.packageState
+        if (!updates || updates.error || changed || age > UPDATES_MAX_AGE_MS) void get().checkUpdates(id)
       })
       .catch(() => {})
       .finally(() => {
@@ -238,9 +240,10 @@ export const useServersStore = create<State>((set, get) => ({
             }
           : s,
       )
+    const packageState = get().status[id]?.packageState
     put({ checking: true })
     try {
-      put({ data: await api.checkServerUpdates(id, refresh), error: null, checking: false })
+      put({ data: await api.checkServerUpdates(id, refresh), error: null, checking: false, packageState })
     } catch (e) {
       put({ error: String(e), checking: false })
     }

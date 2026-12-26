@@ -84,6 +84,12 @@ export function rebootNeeded(updates: ServerUpdates): boolean | null {
   return updates.manager === 'apt' || updates.manager === 'windows' ? false : null
 }
 
+// How many of the updates fix security, or null where the system does not say.
+export function securityCount(updates: ServerUpdates): number | null {
+  if (updates.manager !== 'apt' && updates.manager !== 'windows') return null
+  return updates.packages.filter((p) => p.security).length
+}
+
 export function matchesFilter(filter: StatusFilter, status: ServerStatus | undefined): boolean {
   return filter === 'all' || serverHealth(status).kind === filter
 }

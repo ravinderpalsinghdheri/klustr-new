@@ -11,8 +11,8 @@ import { UsageBar } from '@/features/_shared/UsageBar'
 import { ErrorBox } from '@/features/contexts/ErrorBox'
 import { api } from '@/lib/api'
 import { useUIStore } from '@/store/ui'
-import { INSTALL_TITLE, useServersStore, type Server, type ServerStatus } from '@/store/servers'
-import { canOpenShell, formatBytes, formatReadTime, formatUptime, HEALTH_TEXT, isReachable, rebootNeeded, updateCount } from './health'
+import { INSTALL_TITLE, useServersStore, type Server, type ServerStatus, type UpdatesState } from '@/store/servers'
+import { canOpenShell, formatBytes, formatReadTime, formatUptime, HEALTH_TEXT, isReachable, rebootNeeded, securityCount, updateCount } from './health'
 import { ConfirmDialog, HealthLabel } from './parts'
 import { ConnectionButton } from './ConnectionButton'
 import { LogsDialog } from './LogsDialog'
@@ -43,8 +43,6 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
   const [checking, setChecking] = useState(false)
   const online = isReachable(status)
   const count = updateCount(updates)
-  const reboot = updates?.data ? rebootNeeded(updates.data) : null
-  const unread = updates?.error ? 'Unknown' : 'Checking…'
 
   const install = () => {
     api
@@ -182,36 +180,11 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
                 ))}
               </div>
             </Section>
-            <Section title="System">
-              <Field label="OS">{status.os || '—'}</Field>
-              <Field label="Kernel">{status.kernel || '—'}</Field>
-              <Field label="Uptime">{formatUptime(status.uptimeSeconds)}</Field>
-              <Field label="Updates">
-                {!updates?.data ? (
-                  unread
-                ) : count > 0 ? (
-                  `${count} waiting`
-                ) : updates.data.manager ? (
-                  <span className={HEALTH_TEXT.online}>Current</span>
-                ) : (
-                  'Unknown'
-                )}
-              </Field>
-              <Field label="Reboot">
-                {!updates?.data ? (
-                  unread
-                ) : reboot ? (
-                  <span className={HEALTH_TEXT.warning}>Needed</span>
-                ) : reboot === false ? (
-                  'Not needed'
-                ) : (
-                  'Unknown'
-                )}
-              </Field>
-            </Section>
+            <SystemSection status={status} updates={updates} />
             <ServicesSection status={status} onShowAll={() => setView('services')} />
           </>
         )}
+        {status && !online && <SystemSection status={status} updates={undefined} />}
         <Section title="Connection">
           <Field label="Last updated">{formatReadTime(lastRead)}</Field>
           <Field label="Address" mono>
@@ -370,6 +343,45 @@ function Meter({ label, percent, note, detail, problem }: MeterProps) {
         detail && <p className="mt-1 text-[11px] text-muted-foreground">{detail}</p>
       )}
     </div>
+  )
+}
+
+// What could not be read is said to be so, never taken for up to date.
+function SystemSection({ status, updates }: { status: ServerStatus; updates: UpdatesState | undefined }) {
+  const failed = !isReachable(status) || !!updates?.error
+  const data = failed ? null : updates?.data
+  const unknown = failed || data ? (
+    <span className="text-muted-foreground" title={updates?.error ?? (status.problem || undefined)}>
+      Unable to check
+    </span>
+  ) : (
+    'Checking…'
+  )
+  const security = data ? securityCount(data) : null
+  // Those for security have a line of their own, so none is counted twice.
+  const normal = data?.manager ? data.packages.length - (security ?? 0) : null
+  const pending = (count: number | null, unit: string, urgent = false) =>
+    count === null ? (
+      unknown
+    ) : count === 0 ? (
+      <span className={HEALTH_TEXT.online}>Up to date</span>
+    ) : (
+      <span className={urgent ? HEALTH_TEXT.offline : HEALTH_TEXT.warning}>
+        {`${count} ${unit}${count === 1 ? '' : 's'} Pending`}
+      </span>
+    )
+  const reboot = data ? rebootNeeded(data) : null
+  return (
+    <Section title="System">
+      <Field label="OS">{status.os || '—'}</Field>
+      <Field label="Kernel">{status.kernel || '—'}</Field>
+      <Field label="Uptime">{formatUptime(status.uptimeSeconds)}</Field>
+      <Field label="System Updates">{pending(normal, 'Package')}</Field>
+      <Field label="Security Updates">{pending(security, 'Security Update', true)}</Field>
+      <Field label="Reboot">
+        {reboot === null ? unknown : reboot ? <span className={HEALTH_TEXT.warning}>Needed</span> : 'Not needed'}
+      </Field>
+    </Section>
   )
 }
 

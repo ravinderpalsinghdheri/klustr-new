@@ -198,6 +198,12 @@ export interface Status {
      * network, "" when it has none.
      */
     "lanIP": string;
+
+    /**
+     * PackageState changes whenever apt or dpkg did something, or the server
+     * restarted, so updates are listed again only then. "" without apt.
+     */
+    "packageState": string;
 }
 
 /**

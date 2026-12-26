@@ -2,6 +2,7 @@ package servers
 
 import (
 	"context"
+	"slices"
 	"strings"
 )
 
@@ -22,9 +23,30 @@ type Updates struct {
 	Note string `json:"note"`
 }
 
+// aptUpdates fails rather than reporting nothing when apt cannot tell. apt list
+// names only where the newest version comes from, so a security fix that an
+// ordinary update has overtaken is looked up on its own. Without the notifier's
+// hook nothing writes reboot-required, and a newer kernel tells instead.
+const aptUpdates = `echo "pm apt"
+ls /var/lib/apt/lists | grep -q _Packages || { echo "apt has no package lists yet" >&2; exit 1; }
+l=$(apt list --upgradable 2>/dev/null) || { apt list --upgradable 2>&1 >/dev/null | grep '^E:' >&2; echo "apt could not list the updates" >&2; exit 1; }
+printf '%s\n' "$l" | sed 's/^/apt /'
+n=$(printf '%s\n' "$l" | grep -v '^[^ ]*-security' | sed -n 's|/.*upgradable from.*||p')
+[ -n "$n" ] && apt-cache madison $n 2>/dev/null | awk -F ' *[|] *' '$3 ~ / [^ ]*-security\//{gsub(/ /, "", $1); print $1, $2}' | while read -r p v; do
+c=$(dpkg-query -W -f '${Version}\n' "$p" 2>/dev/null | head -n 1)
+[ -n "$c" ] && dpkg --compare-versions "$v" gt "$c" && echo "aptsec $p"
+done
+if [ ! -e /usr/share/update-notifier/notify-reboot-required ]; then
+k=$(uname -r)
+b=$(ls /boot 2>/dev/null | sed -n "s/^vmlinuz-\(.*-${k##*-}\)\$/\1/p" | sort -V | tail -n 1)
+[ -n "$b" ] && dpkg --compare-versions "$b" gt "$k" && echo "reboot yes"
+fi
+`
+
 const linuxUpdates = `export LC_ALL=C PATH="$PATH:/usr/sbin:/sbin"
 [ -f /var/run/reboot-required ] && echo "reboot yes"
-if command -v apt >/dev/null 2>&1; then echo "pm apt"; apt list --upgradable 2>/dev/null | sed 's/^/apt /'
+if command -v apt >/dev/null 2>&1; then
+` + aptUpdates + `
 elif command -v dnf >/dev/null 2>&1; then echo "pm dnf"; dnf -q check-update 2>/dev/null | sed '/^Obsoleting/,$d; s/^/rpm /'
 elif command -v yum >/dev/null 2>&1; then echo "pm yum"; yum -q check-update 2>/dev/null | sed '/^Obsoleting/,$d; s/^/rpm /'
 elif command -v zypper >/dev/null 2>&1; then echo "pm zypper"; zypper -q --non-interactive list-updates 2>/dev/null | sed 's/^/zyp /'
@@ -114,6 +136,7 @@ func (m *Manager) CheckUpdates(ctx context.Context, id string, refresh bool) (Up
 
 func parseUpdates(out string) Updates {
 	u := Updates{Packages: []Package{}, CheckedAt: now()}
+	overtaken := map[string]bool{}
 	add := func(p Package) { u.Packages = append(u.Packages, p) }
 	for line := range strings.Lines(out) {
 		key, rest, _ := strings.Cut(strings.TrimSpace(line), " ")
@@ -134,7 +157,15 @@ func parseUpdates(out string) Updates {
 			if _, from, ok := strings.Cut(rest, "from: "); ok {
 				current = strings.TrimSuffix(from, "]")
 			}
-			add(Package{Name: name, Current: current, Available: f[1], Security: strings.Contains(suite, "-security")})
+			security := strings.Contains(suite, "-security")
+			// A package installed for two architectures is listed for each.
+			if i := slices.IndexFunc(u.Packages, func(p Package) bool { return p.Name == name }); i >= 0 {
+				u.Packages[i].Security = u.Packages[i].Security || security
+				continue
+			}
+			add(Package{Name: name, Current: current, Available: f[1], Security: security})
+		case "aptsec":
+			overtaken[strings.TrimSpace(rest)] = true
 		case "rpm":
 			// openssl.x86_64  1:3.0.7-2.el9  baseos
 			if len(f) == 3 && strings.Contains(f[0], ".") {
@@ -161,6 +192,11 @@ func parseUpdates(out string) Updates {
 			if security, title, ok := strings.Cut(rest, "|"); ok {
 				add(Package{Name: title, Security: security == "1"})
 			}
+		}
+	}
+	for i := range u.Packages {
+		if overtaken[u.Packages[i].Name] {
+			u.Packages[i].Security = true
 		}
 	}
 	return u
