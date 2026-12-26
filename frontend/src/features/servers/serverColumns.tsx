@@ -2,7 +2,6 @@ import { useMemo } from 'react'
 import { functionalUpdate, getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table'
 import { formatTimestamp } from '@/lib/time'
 import { useTablePrefs } from '@/store/tablePrefs'
-import { ConnectionButton } from './ConnectionButton'
 import { CPU_WARN, DISK_WARN, MEMORY_WARN, formatUptime, fullestDisk, serverHealth, updateCount } from './health'
 import { HealthLabel } from './parts'
 import { Percent, Text, UpdatesCell, type Row } from './serverCells'
@@ -58,14 +57,14 @@ const COLUMNS: Column<Row>[] = [
   {
     id: 'os',
     header: 'OS',
-    className: '@max-5xl:hidden',
+    className: '@max-4xl:hidden',
     sort: (r) => r.status?.os ?? '',
     cell: (r) => <span className="whitespace-nowrap text-muted-foreground">{r.status?.os || '–'}</span>,
   },
   {
     id: 'uptime',
     header: 'Uptime',
-    className: '@max-5xl:hidden',
+    className: '@max-4xl:hidden',
     sort: (r) => r.status?.uptimeSeconds ?? 0,
     cell: (r) => (
       <span className="whitespace-nowrap text-muted-foreground">
@@ -86,9 +85,6 @@ const COLUMNS: Column<Row>[] = [
   { id: 'group', header: 'Group', sort: (r) => r.server.group, cell: (r) => <Text value={r.server.group} /> },
   { id: 'tags', header: 'Tags', sort: (r) => r.server.tags.join(', '), cell: (r) => <Text value={r.server.tags.join(', ')} /> },
 ]
-
-// Always last, and not a column to choose.
-const ACTIONS: Column<Row> = { id: 'actions', header: 'Actions', className: 'text-right', cell: (r) => <ConnectionButton server={r.server} inTable /> }
 
 // Not a Kubernetes kind, so it cannot clash with one in the shared store.
 export const PREFS_KEY = 'server-manager/servers'
@@ -127,16 +123,13 @@ export function useServerColumns() {
   const customized = prefs !== undefined
   const columns = useMemo(() => {
     const chosen = columnOrder.flatMap((id) => (columnVisibility[id] ? COLUMNS.filter((c) => c.id === id) : []))
-    return [
-      ...chosen.map((c) => {
-        // A chosen column stays when space runs out; the table scrolls instead.
-        const column = customized ? { ...c, className: undefined } : c
-        return c.id === 'name' && columnVisibility.address
-          ? { ...column, cell: ({ server }: Row) => <span className="font-medium">{server.name}</span> }
-          : column
-      }),
-      ACTIONS,
-    ]
+    return chosen.map((c) => {
+      // A chosen column stays when space runs out; the table scrolls instead.
+      const column = customized ? { ...c, className: undefined } : c
+      return c.id === 'name' && columnVisibility.address
+        ? { ...column, cell: ({ server }: Row) => <span className="font-medium">{server.name}</span> }
+        : column
+    })
   }, [columnOrder, columnVisibility, customized])
   return { columns, table, reset: () => reset(PREFS_KEY) }
 }

@@ -3,7 +3,6 @@ import { Plug, Unplug } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
-import { cn } from '@/lib/utils'
 import { selectSessionsOn, useServersStore, type Server } from '@/store/servers'
 import { isReachable, serverHealth } from './health'
 import { ConfirmDialog } from './parts'
@@ -29,9 +28,9 @@ async function disconnect(server: Server) {
   }
 }
 
-// The same button in the table and in the detail panel. What it shows comes
+// The same button in the detail panel and in the file manager. What it shows comes
 // from the store, so the two never disagree.
-export function ConnectionButton({ server, inTable }: { server: Server; inTable?: boolean }) {
+export function ConnectionButton({ server }: { server: Server }) {
   const status = useServersStore((s) => s.status[server.id])
   const switching = useServersStore((s) => s.switching[server.id])
   const sessions = useServersStore(selectSessionsOn(server.id))
@@ -41,16 +40,11 @@ export function ConnectionButton({ server, inTable }: { server: Server; inTable?
   const Icon = disconnects ? Unplug : Plug
   const label = disconnects ? 'Disconnect' : 'Connect'
   return (
-    // The dialog is a child of the table row to React, so its clicks would select
-    // the row. So would one on the disabled button, which lets it through.
-    <span className={inTable ? 'inline-flex' : 'contents'} onClick={(e) => e.stopPropagation()}>
+    <>
       <Button
         size="xs"
         variant="outline"
-        className={cn(
-          inTable && '@3xl:min-w-28',
-          disconnects && 'text-destructive hover:text-destructive',
-        )}
+        className={disconnects ? 'text-destructive hover:text-destructive' : undefined}
         aria-label={`${label} ${server.name}`}
         aria-busy={!!switching}
         title={disconnects ? 'Close the SSH connection. The server stays in the list.' : 'Sign in over SSH'}
@@ -62,9 +56,7 @@ export function ConnectionButton({ server, inTable }: { server: Server; inTable?
         }}
       >
         {switching ? <Spinner /> : <Icon />}
-        <span className={inTable ? '@max-3xl:hidden' : undefined}>
-          {switching ? (disconnects ? 'Disconnecting…' : 'Connecting…') : label}
-        </span>
+        {switching ? (disconnects ? 'Disconnecting…' : 'Connecting…') : label}
       </Button>
       {confirming && (
         <ConfirmDialog
@@ -78,6 +70,6 @@ export function ConnectionButton({ server, inTable }: { server: Server; inTable?
           running in {sessions === 1 ? 'it' : 'them'} stops. The server stays in the list.
         </ConfirmDialog>
       )}
-    </span>
+    </>
   )
 }

@@ -19,7 +19,7 @@ import { FilterChips, ServersTable } from './ServersTable'
 
 // Beside the open details, a narrower list keeps to these columns, as the resource lists do.
 const NARROW = 720
-const COMPACT = ['name', 'status', 'actions']
+const COMPACT = ['name', 'status']
 
 export function AllServersView() {
   const servers = useServersStore((s) => s.servers)

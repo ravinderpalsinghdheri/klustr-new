@@ -381,10 +381,14 @@ it('disconnects one server, asking first when it has open sessions', async () =>
   })
   mocked.checkServer.mockResolvedValue(reading({ state: 'disconnected' }))
   await render(<AllServersView />)
-  const inRow = (name: string) => container.querySelector<HTMLButtonElement>(`[aria-label="Disconnect ${name}"]`)!
-  expect(inRow('off')).toBeNull()
+  const row = (name: string) => [...container.querySelectorAll<HTMLElement>('tbody tr')].find((tr) => tr.querySelector('.font-medium')?.textContent === name)!
+  const inPanel = async (name: string) => {
+    await click(row(name))
+    return container.querySelector<HTMLButtonElement>(`aside [aria-label="Disconnect ${name}"]`)!
+  }
+  expect(await inPanel('off')).toBeNull()
 
-  await click(inRow('web'))
+  await click(await inPanel('web'))
   expect(mocked.disconnectServer).not.toHaveBeenCalled()
   const dialog = document.querySelector('[role=alertdialog]')!
   expect(dialog.textContent).toContain('All 2 open SSH sessions close')
@@ -393,15 +397,14 @@ it('disconnects one server, asking first when it has open sessions', async () =>
   expect(useServersStore.getState().status.web.state).toBe('disconnected')
   expect(useServersStore.getState().status.db.state).toBe('online')
   expect(useServersStore.getState().servers).toHaveLength(3)
-  // The click is not also a click on the row.
-  expect(useServersStore.getState().selectedId).toBeNull()
-  expect(container.querySelector('[aria-label="Connect web"]')!.closest('tr')!.textContent).toContain('Offline')
+  expect(container.querySelector('aside [aria-label="Connect web"]')).not.toBeNull()
+  expect(row('web').textContent).toContain('Offline')
 
-  await click(inRow('db'))
+  await click(await inPanel('db'))
   expect(mocked.disconnectServer).toHaveBeenLastCalledWith('db')
 })
 
-it('connects once from the table or the panel, and both show it', async () => {
+it('connects once from the panel, and never from a table row', async () => {
   useServersStore.setState({
     servers: [server('web'), server('locked')],
     loaded: true,
@@ -412,29 +415,31 @@ it('connects once from the table or the panel, and both show it', async () => {
   mocked.checkServer.mockImplementation(() => new Promise((resolve) => { answer = resolve }))
   mocked.checkServerUpdates.mockResolvedValue({ packages: [] })
   await render(<AllServersView />)
-  const both = (name = 'web') => [...container.querySelectorAll<HTMLButtonElement>(`[aria-label$="onnect ${name}"]`)]
-  const labels = () => both().map((b) => b.textContent)
-  expect(labels()).toEqual(['Connect', 'Connect'])
+  const buttons = (name = 'web') => [...container.querySelectorAll<HTMLButtonElement>(`[aria-label$="onnect ${name}"]`)]
+  const labels = () => buttons().map((b) => b.textContent)
+  expect(container.querySelector('tbody button')).toBeNull()
+  expect(labels()).toEqual(['Connect'])
 
-  await click(both()[0])
-  await click(both()[1])
+  await click(buttons()[0])
+  await click(buttons()[0])
   void useServersStore.getState().connect('web')
   expect(mocked.checkServer.mock.calls).toEqual([['web', true]])
-  expect(labels()).toEqual(['Connecting…', 'Connecting…'])
-  expect(both().every((b) => b.disabled)).toBe(true)
+  expect(labels()).toEqual(['Connecting…'])
+  expect(buttons().every((b) => b.disabled)).toBe(true)
   await act(async () => answer(reading()))
-  expect(labels()).toEqual(['Disconnect', 'Disconnect'])
+  expect(labels()).toEqual(['Disconnect'])
 
-  // A server that asks for its password opens in the panel, and is not connected.
-  await click(both('locked')[0])
+  // A server that asks for its password is not connected.
+  await act(async () => useServersStore.getState().select('locked'))
+  await click(buttons('locked')[0])
   await act(async () => answer(reading({ state: 'auth', needs: 'password', problem: 'Enter the password' })))
   expect(useServersStore.getState().selectedId).toBe('locked')
-  expect(both('locked').map((b) => b.textContent)).toEqual(['Connect', 'Connect'])
+  expect(buttons('locked').map((b) => b.textContent)).toEqual(['Connect'])
   expect(container.querySelector('aside input[type=password]')).not.toBeNull()
 })
 
 it('keeps showing a server as connected when it could not be disconnected', async () => {
-  useServersStore.setState({ servers: [server('web')], loaded: true, status: { web: reading() } })
+  useServersStore.setState({ servers: [server('web')], loaded: true, selectedId: 'web', status: { web: reading() } })
   mocked.disconnectServer.mockRejectedValue('a task is still running')
   await render(<AllServersView />)
   await click(container.querySelector<HTMLElement>('[aria-label="Disconnect web"]')!)
@@ -483,7 +488,7 @@ it('hides, shows, reorders and resets the server columns', async () => {
   })
   await render(<AllServersView />)
   const heads = () => [...container.querySelectorAll('th')].map((th) => th.textContent)
-  const standard = ['Name', 'Status', 'Role', 'CPU', 'Memory', 'Disk', 'Updates', 'OS', 'Uptime', 'Actions']
+  const standard = ['Name', 'Status', 'Role', 'CPU', 'Memory', 'Disk', 'Updates', 'OS', 'Uptime']
   expect(heads()).toEqual(standard)
 
   await click(button('Columns'))
@@ -502,10 +507,10 @@ it('hides, shows, reorders and resets the server columns', async () => {
   // Moving a column first must not bring the hidden ones out.
   await drag('CPU', 'Name')
   expect(setData).toHaveBeenCalledOnce()
-  expect(heads()).toEqual(['CPU', 'Name', 'Status', 'Role', 'Memory', 'Disk', 'Updates', 'OS', 'Uptime', 'Actions'])
+  expect(heads()).toEqual(['CPU', 'Name', 'Status', 'Role', 'Memory', 'Disk', 'Updates', 'OS', 'Uptime'])
   for (const label of ['Tags', 'Group', 'Last Connected', 'Memory']) await click(box(label))
-  expect(heads()).toEqual(['CPU', 'Name', 'Status', 'Role', 'Disk', 'Updates', 'OS', 'Uptime', 'Last Connected', 'Group', 'Tags', 'Actions'])
-  const row = (name: string) => [...container.querySelectorAll('tbody tr')].find((tr) => tr.textContent?.includes(`10.0.0.1`) && tr.querySelector(`[aria-label$=" ${name}"]`))!
+  expect(heads()).toEqual(['CPU', 'Name', 'Status', 'Role', 'Disk', 'Updates', 'OS', 'Uptime', 'Last Connected', 'Group', 'Tags'])
+  const row = (name: string) => [...container.querySelectorAll('tbody tr')].find((tr) => tr.querySelector('.font-medium')?.textContent === name)!
   expect(row('b').textContent).toContain('Livex, y')
   expect(row('a').textContent).toContain('Never')
   // It is what the next start reads.
@@ -518,7 +523,7 @@ it('hides, shows, reorders and resets the server columns', async () => {
   expect(useServersStore.getState().selectedId).toBe('a')
 
   for (const label of ['CPU', 'Status', 'Role', 'Disk', 'Updates', 'OS', 'Uptime', 'Last Connected', 'Group', 'Tags']) await click(box(label))
-  expect(heads()).toEqual(['Name', 'Actions'])
+  expect(heads()).toEqual(['Name'])
   expect(box('Name').disabled).toBe(true)
 
   await click(button('Reset'))
