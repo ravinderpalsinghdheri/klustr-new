@@ -22,7 +22,6 @@ import { RunbooksView } from './RunbooksView'
 import { ServersSidebar } from './ServersSidebar'
 import { ServicesView } from './ServicesView'
 import { SessionDrawer } from './SessionDrawer'
-import { SessionsView } from './SessionsView'
 import { UpdatesView } from './UpdatesView'
 import { WorkspaceSwitch } from './WorkspaceSwitch'
 
@@ -90,7 +89,6 @@ export function ServersApp() {
             <main className="flex min-h-0 flex-1 overflow-hidden">
               {view === 'all' && <AllServersView />}
               {view === 'files' && <FilesView />}
-              {view === 'sessions' && <SessionsView />}
               {view === 'services' && <ServicesView visible={visible} />}
               {view === 'updates' && <UpdatesView />}
               {view === 'runbooks' && <RunbooksView />}

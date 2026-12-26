@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 import { useDrawerResize } from '@/features/terminal/useDrawerResize'
 import { serverById, useServersStore } from '@/store/servers'
 import { useTerminalStore } from '@/store/terminals'
-import { NewSessionMenu } from './SessionsView'
+import { NewSessionMenu } from './NewSessionMenu'
 
 const TerminalTab = lazy(() =>
   import('@/features/terminal/TerminalTab').then((m) => ({ default: m.TerminalTab })),
@@ -57,7 +57,7 @@ export function SessionDrawer() {
               </button>
             </div>
           ))}
-          <NewSessionMenu compact />
+          <NewSessionMenu />
         </div>
         <Button size="icon-xs" variant="ghost" aria-label="Hide sessions" title="Hide sessions" onClick={() => setDrawerOpen(false)}>
           <X />

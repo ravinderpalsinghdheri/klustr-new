@@ -14,6 +14,8 @@ import { KeysView } from './KeysView'
 import { PowerDialog } from './PowerDialog'
 import { ServerDialog } from './ServerDialog'
 import { ServersStatusBar } from './ServersApp'
+import { ServersSidebar } from './ServersSidebar'
+import { SessionDrawer } from './SessionDrawer'
 import { WorkspaceSwitch } from './WorkspaceSwitch'
 
 vi.mock('@/lib/api', () => {
@@ -521,4 +523,14 @@ it('hides, shows, reorders and resets the server columns', async () => {
 
   await click(button('Reset'))
   expect(heads()).toEqual(standard)
+})
+
+it('has no page for SSH sessions, which the terminal panel starts itself', async () => {
+  useUIStore.setState({ sidebarMode: 'full' } as never)
+  useServersStore.setState({ servers: [server('a')], loaded: true, status: { a: reading() }, drawerOpen: true })
+  await render(<><ServersSidebar /><SessionDrawer /></>)
+  expect([...container.querySelectorAll('nav button')].map((b) => b.querySelector('span')?.textContent)).toEqual([
+    'All servers', 'File manager', 'Services', 'Updates', 'Runbooks', 'Keys and access',
+  ])
+  expect(button('New session').disabled).toBe(false)
 })
