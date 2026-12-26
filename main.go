@@ -28,9 +28,10 @@ func main() {
 
 	a := app.New()
 	shells := app.NewDedicatedShell(a, startURL()+"shell.html")
+	dbs := app.NewDatabases(a)
 	wailsApp := application.New(application.Options{
 		Name:     "Klustr",
-		Services: []application.Service{application.NewService(a), application.NewService(shells)},
+		Services: []application.Service{application.NewService(a), application.NewService(shells), application.NewService(dbs)},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(dist),
 		},

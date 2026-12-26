@@ -101,6 +101,7 @@ import { TerminalButton } from '@/features/terminal/TerminalButton'
 import { TerminalDrawer } from '@/features/terminal/TerminalDrawer'
 import { ServersApp } from '@/features/servers/ServersApp'
 import { DatabasesApp } from '@/features/databases/DatabasesApp'
+import { useDatabaseMonitor } from '@/features/databases/useDatabaseMonitor'
 import { DedicatedShellButton } from '@/features/shell/DedicatedShellButton'
 import { WorkspaceSwitch } from '@/features/servers/WorkspaceSwitch'
 import { Toaster } from '@/components/ui/sonner'
@@ -311,6 +312,7 @@ function App() {
     api.setServersReadOnly(globalReadOnly).catch(console.error)
   }, [globalReadOnly])
   useServerMonitor()
+  useDatabaseMonitor()
   const [serversOpened, setServersOpened] = useState(workspace === 'servers')
   if (workspace === 'servers' && !serversOpened) setServersOpened(true)
   return (

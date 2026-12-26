@@ -1,10 +1,12 @@
 package servers
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"sync/atomic"
 
 	"golang.org/x/crypto/ssh"
@@ -96,4 +98,39 @@ func Normalize(s Server) (Server, error) { return normalizeServer(s) }
 func (m *Manager) SavedLogin(id string) (Server, string, error) {
 	s, err := m.server(id)
 	return s, m.secret(id), err
+}
+
+// maxLinkOutput bounds what one command may answer.
+const maxLinkOutput = 8 << 20
+
+type limitedBuffer struct{ bytes.Buffer }
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if room := maxLinkOutput - b.Len(); len(p) > room {
+		_, _ = b.Buffer.Write(p[:max(0, room)])
+		return len(p), nil
+	}
+	return b.Buffer.Write(p)
+}
+
+// Run executes command and returns what it printed. exit is its exit status.
+func (l *Link) Run(ctx context.Context, command string) (stdout, stderr string, exit int, err error) {
+	var out, errOut limitedBuffer
+	exit, err = runOn(ctx, l.client, command, "", &out, &errOut)
+	return out.String(), errOut.String(), exit, err
+}
+
+// DialTCP opens a connection from the server to addr, as ssh -L does.
+func (l *Link) DialTCP(ctx context.Context, addr string) (net.Conn, error) {
+	return l.client.DialContext(ctx, "tcp", addr)
+}
+
+// Gone is closed once the connection has ended.
+func (l *Link) Gone() <-chan struct{} {
+	gone := make(chan struct{})
+	go func() {
+		_ = l.client.Wait()
+		close(gone)
+	}()
+	return gone
 }

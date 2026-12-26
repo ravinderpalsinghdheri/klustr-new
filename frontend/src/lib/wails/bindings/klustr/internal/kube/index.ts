@@ -88,6 +88,7 @@ export type {
     CustomResourceInfo,
     DaemonSetDetail,
     DaemonSetInfo,
+    DatabaseService,
     DebugSession,
     DeploymentDetail,
     DeploymentInfo,

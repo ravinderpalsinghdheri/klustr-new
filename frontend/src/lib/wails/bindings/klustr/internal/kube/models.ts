@@ -1110,6 +1110,22 @@ export interface DaemonSetInfo {
 }
 
 /**
+ * DatabaseService is a Service that looks like one of a database.
+ */
+export interface DatabaseService {
+    "namespace": string;
+    "name": string;
+    "port": number;
+    "engine": string;
+    "ready": number;
+
+    /**
+     * Operator is "CloudNativePG" for a cluster it runs.
+     */
+    "operator": string;
+}
+
+/**
  * DebugSession is what StartPodDebug hands back: the live exec session id plus
  * the ephemeral container it created, so a reattach is a plain StartExec into
  * the same container rather than a second injection.
