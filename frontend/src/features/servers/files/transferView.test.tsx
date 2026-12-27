@@ -100,11 +100,7 @@ it('connects over SFTP with what is saved, and copies both ways', async () => {
   expect(vi.mocked(api.openFileLink)).toHaveBeenCalledTimes(2)
   await click(button('Disconnect'))
   expect(vi.mocked(api.closeFileLink).mock.calls).toEqual([['sftp:web']])
-  expect(container.querySelector('[role=status]')?.textContent).toBe('Disconnected')
   expect(mocked.disconnectServer?.mock.calls ?? []).toEqual([])
-  // Nothing is left to end, and Reconnect is still there.
-  expect([button('Disconnect').disabled, button('Reconnect').disabled]).toEqual([true, false])
-  await click(button('Close file transfer'))
   expect(useServersStore.getState().filesFor).toBeNull()
 })
 
@@ -130,7 +126,7 @@ it('stays open while another page is, without touching the connection, the folde
   await act(async () => useServerFiles.getState().go('remote', '/srv'))
   await click(row('up.txt'))
   await act(async () => useServerFiles.getState().applyTransfer(transfer()))
-  expect([...container.querySelectorAll('header button')].map((b) => b.textContent || b.ariaLabel)).toEqual(['Connection history', 'Reconnect', 'Disconnect', 'Close file transfer'])
+  expect([...container.querySelectorAll('header button')].map((b) => b.textContent || b.ariaLabel)).toEqual(['Connection history', 'Reconnect', 'Disconnect'])
   const before = useServerFiles.getState().panes
   const calls = () => Object.values(mocked).reduce((n, fn) => n + fn.mock.calls.length, 0)
   const made = calls()
@@ -157,13 +153,55 @@ it('gives way to the list or a server that is asked for', () => {
   expect(useServersStore.getState().view).toBe('groups')
 })
 
-it('closes only the window with X, and keeps the connection and its transfers', async () => {
+it('ends the connection once and closes the window with Disconnect', async () => {
+  useServersStore.setState({ selectedId: 'web' })
   await show()
+  await click(row('down.txt'))
   await act(async () => useServerFiles.getState().applyTransfer(transfer()))
-  await click(button('Close file transfer'))
-  expect(useServersStore.getState().filesFor).toBeNull()
+  let answer: (link: FileLink) => void = () => {}
+  vi.mocked(api.closeFileLink).mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+  await click(button('Disconnect'))
+  await click(button('Disconnect'))
+  expect([button('Disconnect').disabled, button('Reconnect').disabled]).toEqual([true, true])
+  await act(async () => answer(link({ state: 'disconnected' })))
+  expect(mocked.closeFileLink.mock.calls).toEqual([['sftp:web']])
+  const { filesFor, view, selectedId } = useServersStore.getState()
+  expect([filesFor, view, selectedId]).toEqual([null, 'all', 'web'])
+  const { panes, links, transfers } = useServerFiles.getState()
+  expect([panes.remote.serverId, panes.remote.path, panes.remote.selected, panes.local.path]).toEqual([null, '', [], ''])
+  expect(links['sftp:web'].state).toBe('disconnected')
+  // What was being copied can be resumed later.
+  expect(transfers).toHaveLength(1)
+})
+
+it('closes with Disconnect when there is no connection, and after an error', async () => {
+  const failed = link({ state: 'failed', problem: 'x' })
+  vi.mocked(api.openFileLink).mockResolvedValue(failed)
+  await show()
+  await click(button('Disconnect'))
   expect(mocked.closeFileLink.mock.calls).toEqual([])
-  expect(useServerFiles.getState().links['sftp:web'].state).toBe('connected')
+  expect(useServersStore.getState().filesFor).toBeNull()
+
+  act(() => root.unmount())
+  root = createRoot(container)
+  useServersStore.getState().openFiles('web')
+  vi.mocked(api.openFileLink).mockResolvedValue(link())
+  vi.mocked(api.closeFileLink).mockRejectedValue('gone')
+  await show()
+  await click(button('Disconnect'))
+  expect(useServersStore.getState().filesFor).toBeNull()
+})
+
+it('leaves no connection behind when Disconnect comes before the attempt is known', async () => {
+  let answer: (link: FileLink) => void = () => {}
+  vi.mocked(api.openFileLink).mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+  vi.mocked(api.closeFileLink).mockRejectedValueOnce('not connected')
+  await show()
+  await click(button('Disconnect'))
+  expect(useServersStore.getState().filesFor).toBeNull()
+  await act(async () => answer(link()))
+  expect(mocked.closeFileLink.mock.calls).toEqual([['sftp:web'], ['sftp:web']])
+  expect(useServerFiles.getState().panes.remote.serverId).toBeNull()
 })
 
 it('shows each state in its color, and signs in once for two clicks', async () => {

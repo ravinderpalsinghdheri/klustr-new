@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { FolderSync, History, Plug, RefreshCcw, ShieldAlert, TriangleAlert, Unplug, X } from 'lucide-react'
+import { FolderSync, History, Plug, RefreshCcw, ShieldAlert, TriangleAlert, Unplug } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -39,10 +39,11 @@ function TransferWindow({ server }: { server: Server }) {
   const [login, setLogin] = useState(() => savedLogin(server))
   const [connecting, setConnecting] = useState(false)
   const [history, setHistory] = useState(false)
+  const [leaving, setLeaving] = useState(false)
   const busyRef = useRef(false)
+  const leavingRef = useRef(false)
   const id = linkId(server.id, login.protocol)
   const link = useServerFiles((s) => s.links[id])
-  const { openFiles } = useServersStore.getState()
   const busy = connecting || link?.state === 'connecting'
   const connected = !busy && link?.state === 'connected'
 
@@ -56,6 +57,11 @@ function TransferWindow({ server }: { server: Server }) {
     try {
       const opened = await api.openFileLink(next, secret)
       files.applyLink(opened)
+      if (leavingRef.current) {
+        // Disconnect came before the attempt was known to the backend.
+        if (opened.state === 'connected') files.applyLink(await api.closeFileLink(opened.id))
+        return
+      }
       if (opened.state !== 'connected') return
       saveLogin(next, server)
       files.showLink(opened.id)
@@ -112,20 +118,26 @@ function TransferWindow({ server }: { server: Server }) {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [connected])
 
+  // Ends the connection, or the attempt to make one, and closes the window. It is
+  // the only button that does, so it works without a connection too.
   const disconnect = async () => {
+    if (leavingRef.current) return
+    leavingRef.current = true
+    setLeaving(true)
+    const files = useServerFiles.getState()
     const running = runningOn(id)
     try {
-      useServerFiles.getState().applyLink(await api.closeFileLink(id))
+      if (busy || connected) files.applyLink(await api.closeFileLink(id))
       if (running > 0) {
-        toast.info(`${plural(running, 'transfer')} stopped`, { description: 'Reconnect, then resume or retry below.', position: 'bottom-center' })
+        toast.info(`${plural(running, 'transfer')} stopped`, { description: `Open FTP / SFTP on ${server.name} again to resume or retry.`, position: 'bottom-center' })
       }
     } catch (e) {
-      toast.error(String(e))
+      // Without a link the attempt was not known yet, and connect ends it.
+      if (link) toast.error(`The file connection to ${server.name} may still be open`, { description: String(e) })
     }
-  }
-  const close = () => {
-    if (connected) toast.info(`Still connected to the files of ${server.name}`, { description: 'Disconnect ends the connection.', position: 'bottom-center' })
-    openFiles(null)
+    files.endSession(id)
+    const { filesFor, openFiles } = useServersStore.getState()
+    if (filesFor === server.id) openFiles(null)
   }
 
   return (
@@ -163,26 +175,21 @@ function TransferWindow({ server }: { server: Server }) {
             <History />
           </Button>
           {link && (
-            <>
-              <Button size="xs" variant="outline" disabled={busy} title="Makes a fresh file connection" onClick={() => void connect(login, '')}>
-                <RefreshCcw className={busy ? 'animate-spin' : undefined} />
-                Reconnect
-              </Button>
-              <Button
-                size="xs"
-                variant="outline"
-                className="text-destructive hover:text-destructive"
-                title="Ends this file connection only. Monitoring and shells stay connected."
-                disabled={!connected && !busy}
-                onClick={() => void disconnect()}
-              >
-                <Unplug />
-                Disconnect
-              </Button>
-            </>
+            <Button size="xs" variant="outline" disabled={busy || leaving} title="Makes a fresh file connection" onClick={() => void connect(login, '')}>
+              <RefreshCcw className={busy ? 'animate-spin' : undefined} />
+              Reconnect
+            </Button>
           )}
-          <Button size="icon-xs" variant="ghost" aria-label="Close file transfer" title="Closes this window only. The connection stays." onClick={close}>
-            <X />
+          <Button
+            size="xs"
+            variant="outline"
+            className="text-destructive hover:text-destructive"
+            title="Ends this file connection and closes the window. Monitoring and shells stay connected."
+            disabled={leaving}
+            onClick={() => void disconnect()}
+          >
+            <Unplug />
+            Disconnect
           </Button>
         </div>
       </header>

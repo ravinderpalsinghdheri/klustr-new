@@ -70,6 +70,8 @@ type State = {
   setServer: (side: Side, serverId: string) => void
   // Shows a file link in the FTP / SFTP window, in the folder it was left in.
   showLink: (id: string) => void
+  // Forgets the folders of the FTP / SFTP window and what was left of a link.
+  endSession: (id: string) => void
   go: (side: Side, path: string) => Promise<void>
   back: (side: Side) => Promise<void>
   forward: (side: Side) => Promise<void>
@@ -173,6 +175,12 @@ export const useServerFiles = create<State>((set, get) => {
       if (remote.serverId) parked.set(remote.serverId, remote)
       requests.remote++
       patch('remote', { ...(parked.get(id) ?? { ...EMPTY, serverId: id, sort: remote.sort }), loading: false })
+    },
+    endSession: (id) => {
+      parked.delete(id)
+      get().setServer('local', '')
+      requests.remote++
+      set((s) => ({ panes: { ...s.panes, remote: { ...EMPTY, sort: s.panes.remote.sort } } }))
     },
     go: (side, path) =>
       read(side, path, (pane) =>
