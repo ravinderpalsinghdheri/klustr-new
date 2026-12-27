@@ -59,6 +59,11 @@ export interface FileEntry {
      */
     "mode": string;
     "perm": number;
+
+    /**
+     * Hidden is a name that starts with a dot, or the attribute of Windows.
+     */
+    "hidden": boolean;
 }
 
 /**
@@ -124,6 +129,15 @@ export interface Group {
     "name": string;
     "description": string;
     "serverIds": string[] | null;
+}
+
+export interface HiddenItems {
+    "count": number;
+
+    /**
+     * Complete is false when not everything could be looked at.
+     */
+    "complete": boolean;
 }
 
 /**

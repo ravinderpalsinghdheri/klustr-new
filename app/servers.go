@@ -282,6 +282,12 @@ func (a *App) DeleteServerFiles(id, dir string, names []string) (servers.Transfe
 	return a.servers.DeleteFiles(a.ctx, id, dir, names)
 }
 
+// CountHiddenServerFiles looks into the folders among names, which can take
+// some seconds.
+func (a *App) CountHiddenServerFiles(id, dir string, names []string) (servers.HiddenItems, error) {
+	return a.servers.CountHidden(a.ctx, id, dir, names)
+}
+
 func (a *App) CheckServerTransfer(request servers.TransferRequest) ([]string, error) {
 	return a.servers.TransferConflicts(a.ctx, request)
 }

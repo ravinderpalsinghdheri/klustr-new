@@ -140,6 +140,14 @@ export function CordonNode(contextName: string, nodeName: string, cordon: boolea
     return $Call.ByID(2651019428, contextName, nodeName, cordon);
 }
 
+/**
+ * CountHiddenServerFiles looks into the folders among names, which can take
+ * some seconds.
+ */
+export function CountHiddenServerFiles(id: string, dir: string, names: string[] | null): $CancellablePromise<servers$0.HiddenItems> {
+    return $Call.ByID(3637485174, id, dir, names);
+}
+
 export function CreateServerFile(id: string, dir: string, name: string): $CancellablePromise<void> {
     return $Call.ByID(1322153552, id, dir, name);
 }

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
 import { model } from '@/test/model'
-import { useServerFiles, type FileEntry, type FileLink, type Transfer } from '@/store/serverFiles'
+import { showsHidden, useServerFiles, type FileEntry, type FileLink, type Transfer } from '@/store/serverFiles'
 import { useServersStore, type Server } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
 import { crumbs, parentPath, placeKind, placeOf } from './fileInfo'
@@ -27,7 +27,7 @@ const mocked = api as unknown as Record<string, ReturnType<typeof vi.fn>>
 const initial = { files: useServerFiles.getState(), servers: useServersStore.getState(), ui: useUIStore.getState() }
 const web = model<Server>({ id: 'web', name: 'web', host: '10.0.0.5', port: 2222, user: 'me', auth: 'key', keyPath: '', role: '', tags: [] })
 const entry = (name: string, over: Partial<FileEntry> = {}): FileEntry => ({
-  name, type: 'file', toDir: false, target: '', size: 1, modified: '2026-01-02T03:04:05Z', mode: '-rw-r--r--', perm: 0o644, ...over,
+  name, type: 'file', toDir: false, target: '', size: 1, modified: '2026-01-02T03:04:05Z', mode: '-rw-r--r--', perm: 0o644, hidden: name.startsWith('.'), ...over,
 })
 const link = (over: Partial<FileLink> = {}): FileLink => ({
   id: 'sftp:web', serverId: 'web', protocol: 'sftp', host: '10.0.0.5', port: 2222, user: 'me', address: '10.0.0.5', state: 'connected',
@@ -123,6 +123,215 @@ it('refreshes this computer after a download and offers pause and resume', async
     useServerFiles.getState().applyTransfer(transfer({ state: 'succeeded', request: { ...transfer().request, fromId: 'sftp:web', toId: '' } })),
   )
   expect(vi.mocked(api.listServerFiles).mock.calls).toEqual([['', '/home/u']])
+})
+
+it('stays open while another page is, without touching the connection, the folders or a transfer', async () => {
+  await show()
+  await act(async () => useServerFiles.getState().go('remote', '/srv'))
+  await click(row('up.txt'))
+  await act(async () => useServerFiles.getState().applyTransfer(transfer()))
+  expect([...container.querySelectorAll('header button')].map((b) => b.textContent || b.ariaLabel)).toEqual(['Reconnect', 'Disconnect', 'Close file transfer'])
+  const before = useServerFiles.getState().panes
+  const calls = () => Object.values(mocked).reduce((n, fn) => n + fn.mock.calls.length, 0)
+  const made = calls()
+  await act(async () => useServersStore.getState().setView('groups'))
+  await act(async () => useServersStore.getState().setView('all'))
+  expect(useServersStore.getState().filesFor).toBe('web')
+  expect(useServerFiles.getState().panes).toBe(before)
+  expect(calls()).toBe(made)
+})
+
+it('gives way to the list or a server that is asked for', () => {
+  const { openFiles, setView, select } = useServersStore.getState()
+  const open = () => useServersStore.getState().filesFor
+  openFiles('web')
+  setView('all')
+  expect(open()).toBeNull()
+  openFiles('web')
+  select(null)
+  expect(open()).toBe('web')
+  select('web')
+  expect(open()).toBeNull()
+  setView('groups')
+  openFiles(null)
+  expect(useServersStore.getState().view).toBe('groups')
+})
+
+const listing = (local: FileEntry[], remote: FileEntry[]) =>
+  vi.mocked(api.listServerFiles).mockImplementation((id) => Promise.resolve(id === '' ? { path: '/home/u', entries: local } : { path: '/srv', entries: remote }))
+const dir = (name: string) => entry(name, { type: 'dir' })
+const pane = (side: 'local' | 'remote') => container.querySelector<HTMLElement>(`[data-side=${side}]`)!
+const eye = (side: 'local' | 'remote') => pane(side).querySelector<HTMLButtonElement>('button[aria-label$="hidden files"]')!
+const shown = (side: 'local' | 'remote') => [...pane(side).querySelectorAll<HTMLElement>('[data-name]')].map((r) => r.dataset.name)
+const press = async (target: EventTarget, over: KeyboardEventInit = {}) => {
+  const e = new KeyboardEvent('keydown', { key: 'h', ctrlKey: true, bubbles: true, cancelable: true, ...over })
+  await act(async () => void target.dispatchEvent(e))
+  return e.defaultPrevented
+}
+
+it('hides files in each panel on its own, counts them and remembers it', async () => {
+  // A system hidden file of Windows has no dot.
+  listing([entry('.env'), entry('a'), entry('thumbs.db', { hidden: true })], [entry('.bashrc'), entry('b')])
+  await show()
+  const listed = vi.mocked(api.listServerFiles).mock.calls.length
+  expect([shown('local'), shown('remote')]).toEqual([['a'], ['b']])
+  expect(pane('local').textContent).toContain('1 item· 2 hidden')
+  expect(pane('remote').textContent).toContain('1 item· 1 hidden')
+  expect([eye('local').title, eye('local').ariaLabel, !!eye('local').querySelector('.lucide-eye-off')]).toEqual(['Show hidden files', 'Show hidden files', true])
+  // Between the search box and New Folder.
+  expect(eye('local').previousElementSibling?.querySelector('input')).toBeTruthy()
+  expect(eye('local').nextElementSibling?.getAttribute('aria-label')).toBe('New Folder')
+
+  await click(eye('remote'))
+  expect([shown('local'), shown('remote')]).toEqual([['a'], ['.bashrc', 'b']])
+  expect([eye('remote').title, !!eye('remote').querySelector('.lucide-eye')]).toEqual(['Hide hidden files', true])
+  expect(pane('remote').textContent).not.toContain('hidden')
+  expect([row('.bashrc').className.includes('opacity'), row('b').className.includes('opacity')]).toEqual([true, false])
+  expect(vi.mocked(api.listServerFiles)).toHaveBeenCalledTimes(listed)
+
+  // FTP to the same server follows the same choice; a new start reads it back.
+  useServerFiles.getState().showLink('ftp:web')
+  expect(showsHidden(useServerFiles.getState(), 'remote')).toBe(true)
+  useServerFiles.getState().showLink('sftp:db')
+  expect(showsHidden(useServerFiles.getState(), 'remote')).toBe(false)
+  vi.resetModules()
+  const again = (await import('@/store/serverFiles')).useServerFiles.getState()
+  expect(again.showHidden).toEqual(['web'])
+})
+
+it('says nothing about hidden files where there are none', async () => {
+  await show()
+  expect(container.textContent).not.toMatch(/hidden/)
+})
+
+it('never leaves a hidden file selected', async () => {
+  listing([entry('.env'), entry('a')], [])
+  await show()
+  await click(eye('local'))
+  await click(row('.env'))
+  await act(async () => void row('a').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })))
+  expect(useServerFiles.getState().panes.local.selected).toEqual(['.env', 'a'])
+  await click(eye('local'))
+  expect(useServerFiles.getState().panes.local).toMatchObject({ selected: ['a'], anchor: 'a' })
+  await click(button('Upload'))
+  expect(vi.mocked(api.startServerTransfer)).toHaveBeenLastCalledWith(expect.objectContaining({ names: ['a'] }))
+  await click(eye('local'))
+  await click(row('.env'))
+  await click(eye('local'))
+  expect([button('Upload').disabled, button('Delete').disabled]).toEqual([true, true])
+  // Nor does anything else select one.
+  useServerFiles.getState().patch('local', { selected: ['.env'] })
+  expect(useServerFiles.getState().panes.local.selected).toEqual([])
+  await act(async () => void pane('local').querySelector('[role=grid]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true })))
+  expect(useServerFiles.getState().panes.local.selected).toEqual(['a'])
+})
+
+it('searches what is shown and offers the hidden files when only they match', async () => {
+  listing([entry('.env'), entry('env.txt'), entry('.profile')], [entry('.only')])
+  await show()
+  expect(pane('remote').textContent).toContain('This folder has only hidden files.')
+  const search = pane('local').querySelector('input')!
+  await type(search, 'env')
+  expect(shown('local')).toEqual(['env.txt'])
+  await type(search, 'profile')
+  expect(pane('local').textContent).toContain('Only hidden files match.')
+  await click([...pane('local').querySelectorAll('[role=grid] button')].find((b) => b.textContent === 'Show hidden files')!)
+  expect(shown('local')).toEqual(['.profile'])
+  await type(search, 'nothing')
+  expect(pane('local').textContent).toContain('No files match.')
+})
+
+it('keeps the row on top in place, also in a long folder', async () => {
+  const dots = Array.from({ length: 150 }, (_, i) => entry(`.h${String(i).padStart(3, '0')}`))
+  const plain = Array.from({ length: 150 }, (_, i) => entry(`n${String(i).padStart(3, '0')}`))
+  listing([...dots, ...plain], [])
+  await show()
+  const list = pane('local').querySelector<HTMLElement>('[role=grid]')!
+  const scroll = (top: number) => act(async () => {
+    list.scrollTop = top
+    list.dispatchEvent(new Event('scroll'))
+  })
+  await scroll(50 * 33 + 7)
+  await click(eye('local'))
+  expect(list.scrollTop).toBe(200 * 33 + 7)
+  // The long list draws only a part, and it is this one.
+  expect(row('n050')).toBeTruthy()
+  expect(row('.h000')).toBeNull()
+  await click(eye('local'))
+  expect(list.scrollTop).toBe(50 * 33 + 7)
+  await scroll(0)
+  await click(eye('local'))
+  expect(list.scrollTop).toBe(0)
+  // A hidden row on top gives way to the first one that stays.
+  await scroll(100 * 33)
+  await click(eye('local'))
+  expect(list.scrollTop).toBe(0)
+})
+
+it('toggles the active panel with Ctrl+H and leaves the key to terminals', async () => {
+  useUIStore.setState({ workspace: 'servers' })
+  listing([entry('.l')], [entry('.r')])
+  await show()
+  const state = () => [shown('local').length, shown('remote').length]
+  expect(await press(document.body)).toBe(true)
+  expect(state()).toEqual([1, 0])
+  await act(async () => void pane('remote').querySelector('[role=grid]')!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })))
+  expect(await press(pane('remote').querySelector('[role=grid]')!)).toBe(true)
+  expect(state()).toEqual([1, 1])
+  expect(await press(document.body, { repeat: true })).toBe(true)
+  const terminal = document.body.appendChild(document.createElement('textarea'))
+  expect(await press(terminal)).toBe(false)
+  terminal.remove()
+  expect(await press(document.body, { shiftKey: true })).toBe(false)
+  await act(async () => useServersStore.getState().setView('groups'))
+  expect(await press(document.body)).toBe(false)
+  await act(async () => useServersStore.getState().setView('all'))
+  await act(async () => useUIStore.setState({ workspace: 'cluster' }))
+  expect(await press(document.body)).toBe(false)
+  expect(state()).toEqual([1, 1])
+})
+
+it('says how many hidden files come along in a folder before it starts', async () => {
+  listing([dir('site'), entry('a')], [dir('logs')])
+  await show()
+  const dialog = () => document.querySelector('[role=dialog]')
+  vi.mocked(api.countHiddenServerFiles).mockResolvedValue({ count: 4, complete: true })
+  await click(row('site'))
+  await click(button('Upload'))
+  expect(vi.mocked(api.countHiddenServerFiles).mock.calls).toEqual([['', '/home/u', ['site']]])
+  expect(dialog()?.textContent).toContain('Upload with 4 hidden items?')
+  expect(dialog()?.textContent).toContain('site contains 4 hidden items')
+  expect(vi.mocked(api.startServerTransfer)).not.toHaveBeenCalled()
+  await click([...dialog()!.querySelectorAll('button')].find((b) => b.textContent === 'Cancel')!)
+  expect([dialog(), vi.mocked(api.startServerTransfer).mock.calls.length]).toEqual([null, 0])
+  await click(button('Upload'))
+  await click([...dialog()!.querySelectorAll('button')].find((b) => b.textContent === 'Upload')!)
+  expect(vi.mocked(api.startServerTransfer)).toHaveBeenCalledTimes(1)
+
+  vi.mocked(api.countHiddenServerFiles).mockResolvedValue({ count: 9, complete: false })
+  await click(row('logs'))
+  await click(button('Download'))
+  expect(dialog()?.textContent).toContain('Download with at least 9 hidden items?')
+  await click([...dialog()!.querySelectorAll('button')].find((b) => b.textContent === 'Cancel')!)
+  // Nothing to say: it just starts. Single files are not looked into.
+  vi.mocked(api.countHiddenServerFiles).mockResolvedValue({ count: 0, complete: true })
+  await click(button('Download'))
+  expect([dialog(), vi.mocked(api.startServerTransfer).mock.calls.length]).toEqual([null, 2])
+  const counted = vi.mocked(api.countHiddenServerFiles).mock.calls.length
+  await click(row('a'))
+  await click(button('Upload'))
+  expect(vi.mocked(api.startServerTransfer)).toHaveBeenCalledTimes(3)
+  expect(vi.mocked(api.countHiddenServerFiles)).toHaveBeenCalledTimes(counted)
+})
+
+it('comes back to the folder each server was left in', async () => {
+  const { showLink, go } = useServerFiles.getState()
+  showLink('sftp:one')
+  await go('remote', '/srv')
+  showLink('sftp:two')
+  expect(useServerFiles.getState().panes.remote).toMatchObject({ serverId: 'sftp:two', path: '', entries: [] })
+  showLink('sftp:one')
+  expect(useServerFiles.getState().panes.remote).toMatchObject({ serverId: 'sftp:one', path: '/srv', loaded: true, loading: false })
 })
 
 it('asks about a host key and a certificate, and never saves a password', async () => {

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronRight, ChevronsUpDown, CornerLeftUp, Monitor, RefreshCw,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronRight, ChevronsUpDown, CornerLeftUp, Eye, EyeOff, Monitor, RefreshCw,
   Server as ServerIcon, X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { formatTimestamp } from '@/lib/time'
 import { cn } from '@/lib/utils'
-import { otherSide, useServerFiles, type FileEntry, type Side, type SortKey } from '@/store/serverFiles'
+import { canHide, otherSide, showsHidden, useServerFiles, type FileEntry, type Side, type SortKey } from '@/store/serverFiles'
 import { serverById, useServersStore, type Server } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
 import { ConnectionButton } from '../ConnectionButton'
@@ -87,12 +87,12 @@ export function TransferPane({ side, closed, ...actions }: Props & { closed?: Re
   const local = side === 'local'
   const Icon = local ? Monitor : ServerIcon
   return (
-    <section aria-label={local ? 'This computer' : 'Remote server'} className="@container flex h-full min-w-0 flex-col">
+    <section aria-label={local ? 'This computer' : 'Remote server'} data-side={side} className="@container flex h-full min-w-0 flex-col">
       <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2">
         <Icon className="size-4 shrink-0 text-primary" aria-hidden />
         <h2 className="truncate text-xs font-semibold">{local ? 'This computer' : (placeOf(servers, serverId)?.name ?? 'Remote server')}</h2>
         {!closed && (
-          <div className="ml-auto flex min-w-0 items-center gap-1.5">
+          <div className="ml-auto flex min-w-0 flex-1 basis-80 items-center justify-end gap-1.5">
             <TransferTools side={side} onCommand={actions.onCommand} />
           </div>
         )}
@@ -113,6 +113,7 @@ function TransferTools({ side, onCommand }: Pick<Props, 'side' | 'onCommand'>) {
   return (
     <>
       <FilterInput value={pane.query} onChange={(query) => patch(side, { query, selected: [], anchor: null })} placeholder="Search this folder" />
+      <HiddenButton side={side} />
       {tools.map((i) =>
         i === '-' || !('command' in i) ? null : i.command === 'copy' ? (
           <Button key="copy" size="sm" className="text-xs" disabled={i.disabled} onClick={() => onCommand(side, 'copy', selected)}>
@@ -126,6 +127,16 @@ function TransferTools({ side, onCommand }: Pick<Props, 'side' | 'onCommand'>) {
         ),
       )}
     </>
+  )
+}
+
+function HiddenButton({ side }: { side: Side }) {
+  const shown = useServerFiles((s) => showsHidden(s, side))
+  const label = shown ? 'Hide hidden files' : 'Show hidden files'
+  return (
+    <Button variant="ghost" size="icon-xs" aria-label={label} title={label} aria-keyshortcuts="Control+H" onClick={() => useServerFiles.getState().toggleHidden(side)}>
+      {shown ? <Eye /> : <EyeOff />}
+    </Button>
   )
 }
 
@@ -262,7 +273,8 @@ const HEADS: { label: string; key?: SortKey; end?: boolean }[] = [
 
 function FileList({ side, onCommand, onDropFrom }: Props) {
   const pane = useServerFiles((s) => s.panes[side])
-  const { patch, go } = useServerFiles.getState()
+  const { patch, go, toggleHidden } = useServerFiles.getState()
+  const withHidden = useServerFiles((s) => showsHidden(s, side))
   const readOnly = useUIStore((s) => s.globalReadOnly)
   const target = useTarget(side)
   const kind = placeKind(pane.serverId)
@@ -271,7 +283,10 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
   const listRef = useRef<HTMLDivElement>(null)
   const [scrolled, setScrolled] = useState(0)
   const [dropping, setDropping] = useState(false)
-  const rows = useMemo(() => sortEntries(filterEntries(pane.entries, pane.query), pane.sort), [pane.entries, pane.query, pane.sort])
+  const seen = useMemo(() => (withHidden ? pane.entries : pane.entries.filter((e) => !e.hidden)), [pane.entries, withHidden])
+  const rows = useMemo(() => sortEntries(filterEntries(seen, pane.query), pane.sort), [seen, pane.query, pane.sort])
+  const unseen = pane.entries.length - seen.length
+  const unseenFound = rows.length === 0 && unseen > 0 && filterEntries(pane.entries, pane.query).length > 0
   const chosen = useMemo(() => new Set(pane.selected), [pane.selected])
   const selected = rows.filter((e) => chosen.has(e.name))
   const run = (command: Command, entries: FileEntry[]) => onCommand(side, command, entries)
@@ -281,6 +296,24 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
   useEffect(() => {
     listRef.current?.scrollTo?.({ top: 0 })
   }, [pane.path])
+
+  // The row on top stays there when hidden files come or go above it.
+  const topRef = useRef(0)
+  const drawnRef = useRef({ rows, withHidden })
+  useLayoutEffect(() => {
+    const before = drawnRef.current
+    drawnRef.current = { rows, withHidden }
+    const list = listRef.current
+    if (!list || before.withHidden === withHidden || topRef.current === 0) return
+    const places = new Map(rows.map((e, i) => [e.name, i]))
+    const top = Math.max(0, Math.floor(topRef.current / ROW) - (isRoot(pane.path) ? 0 : 1))
+    const stay = before.rows.flatMap((e, i) => (places.has(e.name) ? [i] : []))
+    const was = stay.find((i) => i >= top) ?? stay.at(-1)
+    if (was === undefined) return
+    list.scrollTop = Math.max(0, topRef.current + (places.get(before.rows[was].name)! - was) * ROW)
+    topRef.current = list.scrollTop
+    setScrolled(list.scrollTop)
+  }, [rows, withHidden, pane.path])
 
   const whole = rows.length <= WHOLE
   const first = whole ? 0 : Math.max(0, Math.floor(scrolled / ROW) - AROUND)
@@ -349,7 +382,10 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
             aria-rowcount={rows.length}
             tabIndex={0}
             onKeyDown={onKeyDown}
-            onScroll={(e) => !whole && setScrolled(e.currentTarget.scrollTop)}
+            onScroll={(e) => {
+              topRef.current = e.currentTarget.scrollTop
+              if (!whole) setScrolled(topRef.current)
+            }}
             onClick={(e: MouseEvent) => !(e.target as HTMLElement).closest('[role=row]') && patch(side, { selected: [], anchor: null })}
             onContextMenu={(e: MouseEvent) => {
               const name = nameAt(e)
@@ -370,7 +406,7 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
               onDropFrom(otherSide(side))
             }}
             className={cn(
-              'min-h-0 flex-1 overflow-auto text-xs outline-none select-none [&.file-drop-target-active]:bg-primary/10 [&.file-drop-target-active]:ring-2 [&.file-drop-target-active]:ring-primary [&.file-drop-target-active]:ring-inset',
+              'min-h-0 flex-1 overflow-auto text-xs outline-none [overflow-anchor:none] select-none [&.file-drop-target-active]:bg-primary/10 [&.file-drop-target-active]:ring-2 [&.file-drop-target-active]:ring-primary [&.file-drop-target-active]:ring-inset',
               dropping && 'bg-primary/10 ring-2 ring-primary ring-inset',
             )}
           >
@@ -416,6 +452,7 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
                   key={e.name}
                   entry={e}
                   selected={chosen.has(e.name)}
+                  dimmed={e.hidden && canHide(side)}
                   onClick={(ev) => pick(e.name, ev)}
                   onDoubleClick={() => open(e)}
                   onDragStart={(ev) => {
@@ -431,7 +468,15 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
                 />
               ))}
               <div style={{ height: (rows.length - last) * ROW }} />
-              {rows.length === 0 && (
+              {rows.length === 0 && unseenFound && pane.loaded ? (
+                <div className="flex flex-col items-center gap-3 px-3 py-8 text-sm text-muted-foreground">
+                  {pane.query ? 'Only hidden files match.' : 'This folder has only hidden files.'}
+                  <Button size="sm" variant="outline" className="text-xs" onClick={() => toggleHidden(side)}>
+                    <Eye />
+                    Show hidden files
+                  </Button>
+                </div>
+              ) : rows.length === 0 && (
                 <p className="px-3 py-8 text-center text-sm text-muted-foreground">
                   {pane.loading || !pane.loaded ? (pane.error ? '' : 'Loading…') : pane.query ? 'No files match.' : pane.error ? '' : 'This folder is empty.'}
                 </p>
@@ -442,7 +487,8 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
         <PaneMenu entries={menu(selected)} target={target} onCommand={(c) => (c === 'open' && selected[0] ? open(selected[0]) : run(c, selected))} />
       </ContextMenu>
       <div className="flex shrink-0 items-center gap-2 border-t border-border px-4 py-1.5 text-xs text-muted-foreground tabular-nums">
-        {pane.query ? `${rows.length} of ${plural(pane.entries.length)}` : plural(pane.entries.length)}
+        {pane.query ? `${rows.length} of ${plural(seen.length)}` : plural(seen.length)}
+        {unseen > 0 && <span>· {unseen} hidden</span>}
         {selected.length > 0 && <span>· {selected.length} selected{bytes > 0 && `, ${formatBytes(bytes)}`}</span>}
       </div>
     </>
@@ -491,10 +537,11 @@ function PaneMenu({ entries, target, onCommand }: { entries: MenuEntry[]; target
 }
 
 function FileRow({
-  entry: e, selected, ...events
+  entry: e, selected, dimmed, ...events
 }: {
   entry: FileEntry
   selected: boolean
+  dimmed: boolean
   onClick: (e: MouseEvent) => void
   onDoubleClick: () => void
   onDragStart: (e: React.DragEvent) => void
@@ -507,7 +554,7 @@ function FileRow({
       data-name={e.name}
       aria-selected={selected}
       draggable
-      className={cn(COLUMNS, 'h-[33px] cursor-default items-center border-b border-border transition-colors', selected ? 'bg-accent text-accent-foreground' : 'hover:bg-muted/50')}
+      className={cn(COLUMNS, 'h-[33px] cursor-default items-center border-b border-border transition-colors', selected ? 'bg-accent text-accent-foreground' : 'hover:bg-muted/50', dimmed && '*:opacity-75')}
       {...events}
     >
       <div role="gridcell" className="flex min-w-0 items-center gap-2" title={e.target ? `${e.name} → ${e.target}` : e.name}>

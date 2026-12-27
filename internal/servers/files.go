@@ -53,6 +53,8 @@ type FileEntry struct {
 	// number, setuid, setgid and sticky included.
 	Mode string `json:"mode"`
 	Perm uint32 `json:"perm"`
+	// Hidden is a name that starts with a dot, or the attribute of Windows.
+	Hidden bool `json:"hidden"`
 }
 
 type FileListing struct {
@@ -277,7 +279,7 @@ func modeString(mode fs.FileMode) string {
 }
 
 func entryOf(info fs.FileInfo) FileEntry {
-	e := FileEntry{Name: info.Name(), Size: info.Size(), Modified: stamp(info.ModTime()), Mode: modeString(info.Mode()), Perm: unixPerm(info.Mode())}
+	e := FileEntry{Name: info.Name(), Size: info.Size(), Modified: stamp(info.ModTime()), Mode: modeString(info.Mode()), Perm: unixPerm(info.Mode()), Hidden: isHidden(info)}
 	switch {
 	case info.IsDir():
 		e.Type = FileTypeDir

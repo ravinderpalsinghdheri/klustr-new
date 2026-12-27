@@ -92,13 +92,11 @@ export function ServersApp() {
               </p>
             )}
             <main className="flex min-h-0 flex-1 overflow-hidden">
-              {view === 'all' && (
-                <>
-                  {/* Stays, so that its filters and the open details are there again afterwards. */}
-                  <div className={filesFor ? 'hidden' : 'contents'}><AllServersView /></div>
-                  {filesFor && <ServerTransferView key={filesFor} serverId={filesFor} />}
-                </>
-              )}
+              {/* The files stay while another page is open, and so do the list's filters and details below the files. */}
+              <div className={view === 'all' ? 'contents' : 'hidden'}>
+                {view === 'all' && <div className={filesFor ? 'hidden' : 'contents'}><AllServersView /></div>}
+                {filesFor && <ServerTransferView key={filesFor} serverId={filesFor} />}
+              </div>
               {view === 'groups' && <GroupsView />}
               {view === 'files' && <FilesView />}
               {view === 'services' && <ServicesView visible={visible} />}

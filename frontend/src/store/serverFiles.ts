@@ -15,6 +15,20 @@ const ACROSS: Record<Side, Side> = { left: 'right', right: 'left', local: 'remot
 export const SIDES = Object.keys(ACROSS) as Side[]
 export const otherSide = (side: Side): Side => ACROSS[side]
 
+// Hidden files are shown or not only in the FTP / SFTP window, and that is
+// remembered for a server whatever the protocol, and for this computer ('').
+export const canHide = (side: Side) => side === 'local' || side === 'remote'
+const placeKey = (serverId: string | null) => (serverId ?? '').replace(/^s?ftp:/, '')
+const HIDDEN_KEY = 'klustr.files.showHidden'
+function readShowHidden(): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? '[]')
+    return Array.isArray(saved) ? saved.filter((key) => typeof key === 'string') : []
+  } catch {
+    return []
+  }
+}
+
 export type SortKey = 'name' | 'modified' | 'size'
 export type Sort = { key: SortKey; desc: boolean }
 
@@ -48,9 +62,14 @@ type State = {
   transfers: Transfer[]
   // Connections of the FTP / SFTP window, by id.
   links: Record<string, FileLink>
+  // The places whose hidden files are shown.
+  showHidden: string[]
 
   patch: (side: Side, next: Partial<Pane>) => void
+  toggleHidden: (side: Side) => void
   setServer: (side: Side, serverId: string) => void
+  // Shows a file link in the FTP / SFTP window, in the folder it was left in.
+  showLink: (id: string) => void
   go: (side: Side, path: string) => Promise<void>
   back: (side: Side) => Promise<void>
   forward: (side: Side) => Promise<void>
@@ -65,12 +84,33 @@ type State = {
 // The latest request of each panel; an answer to an earlier one is dropped.
 const requests: Record<Side, number> = { left: 0, right: 0, local: 0, remote: 0 }
 
+// The remote panel of each link that is not on screen.
+const parked = new Map<string, Pane>()
+
 export const isActive = (t: Transfer) => t.state === 'running' || t.state === 'waiting'
 export const isFinished = (t: Transfer) => !isActive(t) && t.state !== 'paused'
 
+export const showsHidden = (s: State, side: Side) => !canHide(side) || s.showHidden.includes(placeKey(s.panes[side].serverId))
+
+// What is not on screen is never selected, so that no command reaches it.
+function unselectHidden(s: State, side: Side): Pane {
+  const pane = s.panes[side]
+  if (showsHidden(s, side) || (pane.selected.length === 0 && pane.anchor === null)) return pane
+  const hidden = new Set(pane.entries.filter((e) => e.hidden).map((e) => e.name))
+  if (!pane.selected.some((name) => hidden.has(name)) && !hidden.has(pane.anchor ?? '')) return pane
+  return {
+    ...pane,
+    selected: pane.selected.filter((name) => !hidden.has(name)),
+    anchor: hidden.has(pane.anchor ?? '') ? null : pane.anchor,
+  }
+}
+
 export const useServerFiles = create<State>((set, get) => {
   const patch = (side: Side, next: Partial<Pane>) =>
-    set((s) => ({ panes: { ...s.panes, [side]: { ...s.panes[side], ...next } } }))
+    set((s) => {
+      const panes = { ...s.panes, [side]: { ...s.panes[side], ...next } }
+      return { panes: { ...panes, [side]: unselectHidden({ ...s, panes }, side) } }
+    })
 
   const read = async (side: Side, path: string, arrive: (pane: Pane) => Partial<Pane>) => {
     const { serverId } = get().panes[side]
@@ -108,11 +148,31 @@ export const useServerFiles = create<State>((set, get) => {
     ratio: 0.5,
     transfers: [],
     links: {},
+    showHidden: readShowHidden(),
 
     patch,
+    toggleHidden: (side) => {
+      const key = placeKey(get().panes[side].serverId)
+      set((s) => {
+        const showHidden = s.showHidden.includes(key) ? s.showHidden.filter((k) => k !== key) : [...s.showHidden, key]
+        return { showHidden, panes: { ...s.panes, [side]: unselectHidden({ ...s, showHidden }, side) } }
+      })
+      try {
+        localStorage.setItem(HIDDEN_KEY, JSON.stringify(get().showHidden))
+      } catch {
+        // The choice then lasts until the app is closed.
+      }
+    },
     setServer: (side, serverId) => {
       requests[side]++
       patch(side, { ...EMPTY, serverId, sort: get().panes[side].sort })
+    },
+    showLink: (id) => {
+      const { remote } = get().panes
+      if (remote.serverId === id) return
+      if (remote.serverId) parked.set(remote.serverId, remote)
+      requests.remote++
+      patch('remote', { ...(parked.get(id) ?? { ...EMPTY, serverId: id, sort: remote.sort }), loading: false })
     },
     go: (side, path) =>
       read(side, path, (pane) =>

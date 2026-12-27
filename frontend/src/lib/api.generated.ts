@@ -421,6 +421,7 @@ export type ServersFileLink = Strict<servers.FileLink>
 export type ServersFileListing = Strict<servers.FileListing>
 export type ServersFileLogin = Strict<servers.FileLogin>
 export type ServersGroup = Strict<servers.Group>
+export type ServersHiddenItems = Strict<servers.HiddenItems>
 export type ServersHostKey = Strict<servers.HostKey>
 export type ServersLocalKey = Strict<servers.LocalKey>
 export type ServersPackage = Strict<servers.Package>
@@ -465,6 +466,7 @@ export const generatedApi = {
   clipboardSetText: call(bindings.ClipboardSetText),
   closeFileLink: call(bindings.CloseFileLink),
   cordonNode: call(bindings.CordonNode),
+  countHiddenServerFiles: call(bindings.CountHiddenServerFiles),
   createServerFile: call(bindings.CreateServerFile),
   createServerFolder: call(bindings.CreateServerFolder),
   deleteArgoApplication: call(bindings.DeleteArgoApplication),

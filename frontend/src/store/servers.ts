@@ -288,9 +288,11 @@ export const useServersStore = create<State>((set, get) => ({
   setTasks: (tasks) =>
     set((s) => ({ tasks: tasks.map((t) => s.tasks.find((known) => known.id === t.id && known.state !== 'running') ?? t) })),
 
-  setView: (view) => set({ view, filesFor: null }),
-  openFiles: (filesFor) => set({ view: 'all', filesFor }),
-  select: (selectedId) => set({ selectedId }),
+  // Asking for the list while the files cover it closes them.
+  setView: (view) => set((s) => ({ view, filesFor: view === 'all' && s.view === 'all' ? null : s.filesFor })),
+  openFiles: (filesFor) => set(filesFor ? { view: 'all', filesFor } : { filesFor }),
+  // Details asked for from elsewhere must not open unseen, below the files.
+  select: (selectedId) => set(selectedId ? { selectedId, filesFor: null } : { selectedId }),
 
   openSession: (serverId) => {
     const id = `session-${++sessionCounter}`

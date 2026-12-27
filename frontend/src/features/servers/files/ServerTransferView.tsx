@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { FolderSync, Plug, RefreshCcw, ShieldAlert, Unplug, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { api } from '@/lib/api'
+import { isOverlayOpen } from '@/lib/dom'
 import { formatTimestamp } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { isActive, useServerFiles, type FileLink, type Side } from '@/store/serverFiles'
 import { serverById, useServersStore, type Server } from '@/store/servers'
+import { useUIStore } from '@/store/ui'
 import { HEALTH_DOT, HEALTH_TEXT } from '../health'
 import { OptionSelect } from '../OptionSelect'
 import { ConfirmDialog, LabeledField } from '../parts'
@@ -49,8 +51,7 @@ function TransferWindow({ server }: { server: Server }) {
       files.applyLink(opened)
       if (opened.state !== 'connected') return
       saveLogin(next, server)
-      const pane = useServerFiles.getState().panes.remote
-      if (pane.serverId !== opened.id) files.setServer('remote', opened.id)
+      files.showLink(opened.id)
       void files.refresh('remote')
     } catch (e) {
       toast.error(`Not connected to ${server.name}`, { description: String(e) })
@@ -72,7 +73,7 @@ function TransferWindow({ server }: { server: Server }) {
       if (open) {
         const { protocol, host, port, user } = open
         setLogin({ ...first, protocol, host, port, user })
-        if (useServerFiles.getState().panes.remote.serverId !== open.id) files.setServer('remote', open.id)
+        files.showLink(open.id)
         void files.refresh('remote')
       } else if (first.protocol === 'sftp') void connect(first, '')
     })
@@ -82,6 +83,26 @@ function TransferWindow({ server }: { server: Server }) {
     // Once per window; an edited server does not reconnect it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  const windowRef = useRef<HTMLElement>(null)
+  const activeRef = useRef<Side>('local')
+  const activate = (e: { target: EventTarget }) => {
+    const side = (e.target as HTMLElement).closest<HTMLElement>('[data-side]')?.dataset.side
+    if (side) activeRef.current = side as Side
+  }
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'h' || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+      if (useUIStore.getState().workspace !== 'servers' || useServersStore.getState().view !== 'all' || isOverlayOpen()) return
+      // Ctrl+H is Backspace in a terminal.
+      if (e.target !== document.body && !windowRef.current?.contains(e.target as Node)) return
+      e.preventDefault()
+      if (e.repeat || (activeRef.current === 'remote' && !connected)) return
+      useServerFiles.getState().toggleHidden(activeRef.current)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [connected])
 
   const disconnect = async () => {
     try {
@@ -98,7 +119,13 @@ function TransferWindow({ server }: { server: Server }) {
   const running = asking ? runningOn(id) : 0
 
   return (
-    <section aria-label={`File transfer with ${server.name}`} className="flex min-w-0 flex-1 flex-col overflow-hidden">
+    <section
+      ref={windowRef}
+      aria-label={`File transfer with ${server.name}`}
+      onPointerDownCapture={activate}
+      onFocusCapture={activate}
+      className="flex min-w-0 flex-1 flex-col overflow-hidden"
+    >
       <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2 text-xs">
         <FolderSync className="size-4 shrink-0 text-primary" aria-hidden />
         <h1 className="truncate text-sm font-semibold">{server.name}</h1>

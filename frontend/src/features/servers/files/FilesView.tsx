@@ -5,8 +5,8 @@ import { EventsOn } from '@/lib/runtime'
 import { otherSide, useServerFiles, type FileEntry, type Side } from '@/store/serverFiles'
 import { useServersStore } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
-import { ConflictDialog, DeleteDialog, NameDialog, PermissionsDialog } from './FileDialogs'
-import { joinPath, placeOf } from './fileInfo'
+import { ConflictDialog, DeleteDialog, HiddenItemsDialog, NameDialog, PermissionsDialog } from './FileDialogs'
+import { isFolder, joinPath, placeKind, placeOf } from './fileInfo'
 import { FilePane } from './FilePane'
 import { ImageDialog, TextFileDialog } from './FileViewer'
 import type { Command } from './paneActions'
@@ -37,6 +37,7 @@ export function FilesView() {
 export function FileWorkspace({ pair, children }: { pair: [Side, Side]; children: (props: PaneProps) => React.ReactNode }) {
   const [shown, setShown] = useState<Shown | null>(null)
   const [conflicts, setConflicts] = useState<Conflict[]>([])
+  const [folders, setFolders] = useState<ServersTransferRequest[]>([])
   const servers = useServersStore((s) => s.servers)
 
   const start = useCallback(async (request: ServersTransferRequest) => {
@@ -49,31 +50,41 @@ export function FileWorkspace({ pair, children }: { pair: [Side, Side]; children
     }
   }, [])
 
+  // The FTP / SFTP window can hide files, so it says what comes along in a folder.
+  const begin = useCallback((request: ServersTransferRequest, withFolders: boolean) => {
+    const canHideFiles = [request.fromId, request.toId].some((id) => placeKind(id).endsWith('ftp'))
+    if (withFolders && canHideFiles) setFolders((all) => [...all, request])
+    else void start(request)
+  }, [start])
+
   const upload = useCallback(
-    (side: Side, picked: LocalSelection[]) => {
+    (side: Side, picked: LocalSelection[], withFolders: boolean) => {
       const { serverId, path, loaded } = useServerFiles.getState().panes[side]
       if (!serverId || !loaded) return
       for (const { dir, names } of picked) {
-        void start({ fromId: '', fromDir: dir, names, toId: serverId, toDir: path, onConflict: '' })
+        begin({ fromId: '', fromDir: dir, names, toId: serverId, toDir: path, onConflict: '' }, withFolders)
       }
     },
-    [start],
+    [begin],
   )
 
   const copy = (from: Side) => {
     const { [from]: source, [otherSide(from)]: target } = useServerFiles.getState().panes
     if (source.serverId === null || target.serverId === null || !target.loaded || source.selected.length === 0) return
-    void start({
-      fromId: source.serverId, fromDir: source.path, names: source.selected,
-      toId: target.serverId, toDir: target.path, onConflict: '',
-    })
+    begin(
+      {
+        fromId: source.serverId, fromDir: source.path, names: source.selected,
+        toId: target.serverId, toDir: target.path, onConflict: '',
+      },
+      source.entries.some((e) => isFolder(e) && source.selected.includes(e.name)),
+    )
   }
 
   useEffect(
     () =>
       EventsOn('servers:files-dropped', (element: string, picked: LocalSelection[]) => {
         const side = pair.find((s) => element === `server-files-${s}`)
-        if (side && !useUIStore.getState().globalReadOnly) upload(side, picked)
+        if (side && !useUIStore.getState().globalReadOnly) upload(side, picked, true)
       }),
     [upload, pair],
   )
@@ -85,7 +96,7 @@ export function FileWorkspace({ pair, children }: { pair: [Side, Side]; children
       if (command === 'open') await go(side, joinPath(pane.path, entries[0].name))
       else if (command === 'refresh') await refresh(side)
       else if (command === 'copy') copy(side)
-      else if (command === 'uploadFiles' || command === 'uploadFolders') upload(side, await api.pickUploads(command === 'uploadFolders'))
+      else if (command === 'uploadFiles' || command === 'uploadFolders') upload(side, await api.pickUploads(command === 'uploadFolders'), command === 'uploadFolders')
       else if (command === 'download') {
         const toDir = await api.pickDownloadFolder()
         if (toDir && pane.serverId) {
@@ -98,6 +109,8 @@ export function FileWorkspace({ pair, children }: { pair: [Side, Side]; children
   }
 
   const conflict = conflicts[0]
+  const folder = folders[0]
+  const nextFolder = () => setFolders((all) => all.slice(1))
   return (
     <>
       <Panels pair={pair}>
@@ -105,6 +118,17 @@ export function FileWorkspace({ pair, children }: { pair: [Side, Side]; children
       </Panels>
       <TransferList />
       {shown && <CommandDialog key={`${shown.command}-${shown.side}`} {...shown} onClose={() => setShown(null)} />}
+      {folder && !conflict && (
+        <HiddenItemsDialog
+          key={JSON.stringify(folder)}
+          request={folder}
+          onStart={() => {
+            nextFolder()
+            void start(folder)
+          }}
+          onClose={nextFolder}
+        />
+      )}
       {conflict && (
         <ConflictDialog
           {...conflict}

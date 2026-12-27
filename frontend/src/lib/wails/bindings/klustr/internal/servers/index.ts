@@ -9,6 +9,7 @@ export type {
     FileListing,
     FileLogin,
     Group,
+    HiddenItems,
     HostKey,
     LocalKey,
     Package,

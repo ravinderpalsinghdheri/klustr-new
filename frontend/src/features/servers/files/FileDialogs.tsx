@@ -1,9 +1,10 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useState, type FormEvent, type ReactNode } from 'react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import type { ServersTransferRequest } from '@/lib/api'
+import { api, type ServersHiddenItems, type ServersTransferRequest } from '@/lib/api'
 import type { FileEntry } from '@/store/serverFiles'
 import { LabeledField } from '../parts'
 import { isFolder, isSystemPath, nameProblem, plural, type Place } from './fileInfo'
@@ -209,6 +210,56 @@ export function PermissionsDialog({
         />
       </LabeledField>
     </FormDialog>
+  )
+}
+
+// Looks for hidden files in the folders of a transfer and starts it at once
+// when there are none.
+export function HiddenItemsDialog({ request, onStart, onClose }: { request: ServersTransferRequest; onStart: () => void; onClose: () => void }) {
+  const [found, setFound] = useState<ServersHiddenItems | null>(null)
+  const [slow, setSlow] = useState(false)
+  const arrived = useEffectEvent((items: ServersHiddenItems) => (items.count === 0 && items.complete ? onStart() : setFound(items)))
+  const failed = useEffectEvent((e: unknown) => {
+    toast.error('The transfer did not start', { description: String(e) })
+    onClose()
+  })
+  useEffect(() => {
+    let left = false
+    const timer = setTimeout(() => setSlow(true), 400)
+    api.countHiddenServerFiles(request.fromId, request.fromDir, request.names).then(
+      (items) => !left && arrived(items),
+      (e) => !left && failed(e),
+    )
+    return () => {
+      left = true
+      clearTimeout(timer)
+    }
+  }, [request])
+  if (!found && !slow) return null
+  const what = request.names.length === 1 ? request.names[0] : `The ${request.names.length} selected items`
+  const action = request.toId ? 'Upload' : 'Download'
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            {!found ? 'Looking for hidden files…' : `${action} with ${found.complete ? '' : found.count ? 'at least ' : 'possibly '}${found.count ? plural(found.count, 'hidden item') : 'hidden items'}?`}
+          </DialogTitle>
+          <DialogDescription className="break-words">
+            {!found
+              ? `In ${what}.`
+              : found.count > 0
+                ? `${what} ${request.names.length === 1 ? 'contains' : 'contain'} ${found.complete ? '' : 'at least '}${plural(found.count, 'hidden item')}, counting everything in hidden folders. ${found.count === 1 ? 'It is' : 'They are'} copied too.`
+                : 'Hidden files are copied too.'}
+            {found && !found.complete && ' Not every folder could be checked.'}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          {found && <Button autoFocus onClick={onStart}>{action}</Button>}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 
