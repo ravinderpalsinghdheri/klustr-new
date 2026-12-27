@@ -203,6 +203,14 @@ export function FetchMetricsServerManifest(): $CancellablePromise<string> {
     return $Call.ByID(2628565198);
 }
 
+/**
+ * FileLinkHistory lists what happened to a server's file connections, newest
+ * first.
+ */
+export function FileLinkHistory(serverID: string): $CancellablePromise<servers$0.LinkEvent[] | null> {
+    return $Call.ByID(1566180069, serverID);
+}
+
 export function ForgetServerHostKey(id: string): $CancellablePromise<void> {
     return $Call.ByID(1539381660, id);
 }

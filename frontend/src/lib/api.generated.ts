@@ -423,6 +423,8 @@ export type ServersFileLogin = Strict<servers.FileLogin>
 export type ServersGroup = Strict<servers.Group>
 export type ServersHiddenItems = Strict<servers.HiddenItems>
 export type ServersHostKey = Strict<servers.HostKey>
+export type ServersLinkEvent = Strict<servers.LinkEvent>
+export type ServersLinkFailure = Strict<servers.LinkFailure>
 export type ServersLocalKey = Strict<servers.LocalKey>
 export type ServersPackage = Strict<servers.Package>
 export type ServersPortCheck = Strict<servers.PortCheck>
@@ -478,6 +480,7 @@ export const generatedApi = {
   dryRunSaveResourceYAML: call(bindings.DryRunSaveResourceYAML),
   ensureCustomResourceWatch: call(bindings.EnsureCustomResourceWatch),
   fetchMetricsServerManifest: call(bindings.FetchMetricsServerManifest),
+  fileLinkHistory: call(bindings.FileLinkHistory),
   forgetServerHostKey: call(bindings.ForgetServerHostKey),
   getAPIService: call(bindings.GetAPIService),
   getArgoAppProject: call(bindings.GetArgoAppProject),

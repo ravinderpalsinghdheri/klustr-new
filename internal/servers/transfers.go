@@ -524,6 +524,33 @@ func (m *Manager) PauseTransfer(id string) error {
 	return nil
 }
 
+// stopTransfersOf ends what runs over a file link and waits a moment for it.
+// Copies are paused, so they can go on once the link is back.
+func (m *Manager) stopTransfersOf(id string) {
+	var stopped []chan struct{}
+	for _, t := range m.allTransfers() {
+		r := t.snapshot().Request
+		if r.FromID != id && r.ToID != id {
+			continue
+		}
+		t.mu.Lock()
+		if running := t.info.State == TransferRunning || t.info.State == TransferWaiting; running && t.cancel != nil {
+			t.pausing = t.info.Kind == TransferCopy
+			t.cancel()
+			stopped = append(stopped, t.ended)
+		}
+		t.mu.Unlock()
+	}
+	deadline := time.After(3 * time.Second)
+	for _, ended := range stopped {
+		select {
+		case <-ended:
+		case <-deadline:
+			return
+		}
+	}
+}
+
 // RetryTransfer goes on with what a failed, cancelled or paused transfer left undone.
 func (m *Manager) RetryTransfer(ctx context.Context, id string) (Transfer, error) {
 	t, err := m.findTransfer(id)
@@ -691,6 +718,9 @@ func (m *Manager) runCopy(ctx context.Context, t *transfer, r TransferRequest) e
 		case isLost(err):
 			abort(errConnectionLost)
 		default:
+			if remote, ok := to.(remotePlace); ok {
+				err = explain(remote.c, remote.dir, err)
+			}
 			t.problem(it.rel, err)
 		}
 	}
@@ -918,6 +948,10 @@ func (t *transfer) copyFile(ctx context.Context, from source, to target, it *ite
 		// Kept only when the connection broke: that is what a retry resumes.
 		// It is deleted elsewhere after a cancel.
 		if err != nil && !isLost(err) && ctx.Err() == nil {
+			// Before the unfinished file gives its room back.
+			if remote, ok := to.(remotePlace); ok {
+				err = explain(remote.c, remote.dir, err)
+			}
 			t.discard(to, it)
 		}
 	}()
@@ -1061,6 +1095,9 @@ func (m *Manager) runDelete(ctx context.Context, t *transfer, r TransferRequest)
 		case isLost(err):
 			abort(errConnectionLost)
 		default:
+			if remote, ok := place.(remotePlace); ok {
+				err = explain(remote.c, remote.dir, err)
+			}
 			t.problem(rel, err)
 		}
 		return false

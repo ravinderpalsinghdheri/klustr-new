@@ -31,7 +31,10 @@ const entry = (name: string, over: Partial<FileEntry> = {}): FileEntry => ({
 })
 const link = (over: Partial<FileLink> = {}): FileLink => ({
   id: 'sftp:web', serverId: 'web', protocol: 'sftp', host: '10.0.0.5', port: 2222, user: 'me', address: '10.0.0.5', state: 'connected',
-  problem: '', needs: '', hostKey: { type: '', fingerprint: '' }, certificate: { fingerprint: '', subject: '', expires: '' }, ...over,
+  problem: '', needs: '', hostKey: { type: '', fingerprint: '' }, certificate: { fingerprint: '', subject: '', expires: '' },
+  try: 0, tries: 0, again: false,
+  // The generated type leaves out that Go sends null here.
+  failure: null as unknown as FileLink['failure'], notice: '', lastConnected: '', revision: 0, ...over,
 })
 const transfer = (over: Partial<Transfer> = {}): Transfer => ({
   id: 't1', kind: 'copy', fromName: 'This computer', toName: 'web', state: 'running', counting: false, error: '', problems: [], current: '',
@@ -99,6 +102,8 @@ it('connects over SFTP with what is saved, and copies both ways', async () => {
   expect(vi.mocked(api.closeFileLink).mock.calls).toEqual([['sftp:web']])
   expect(container.querySelector('[role=status]')?.textContent).toBe('Disconnected')
   expect(mocked.disconnectServer?.mock.calls ?? []).toEqual([])
+  // Nothing is left to end, and Reconnect is still there.
+  expect([button('Disconnect').disabled, button('Reconnect').disabled]).toEqual([true, false])
   await click(button('Close file transfer'))
   expect(useServersStore.getState().filesFor).toBeNull()
 })
@@ -109,11 +114,6 @@ it('refreshes this computer after a download and offers pause and resume', async
   await act(async () => useServerFiles.getState().applyTransfer(transfer()))
   await click(button('Pause'))
   expect(mocked.pauseServerTransfer.mock.calls).toEqual([['t1']])
-  // Closing the window or the link would end it, so that is asked first.
-  await click(button('Disconnect'))
-  expect(document.querySelector('[role=alertdialog]')?.textContent).toContain('1 transfer will stop')
-  expect(vi.mocked(api.closeFileLink)).not.toHaveBeenCalled()
-  await click(button('Cancel'))
   await act(async () => useServerFiles.getState().applyTransfer(transfer({ state: 'paused' })))
   expect(button('Clear finished')).toBeUndefined()
   await click(button('Resume'))
@@ -130,7 +130,7 @@ it('stays open while another page is, without touching the connection, the folde
   await act(async () => useServerFiles.getState().go('remote', '/srv'))
   await click(row('up.txt'))
   await act(async () => useServerFiles.getState().applyTransfer(transfer()))
-  expect([...container.querySelectorAll('header button')].map((b) => b.textContent || b.ariaLabel)).toEqual(['Reconnect', 'Disconnect', 'Close file transfer'])
+  expect([...container.querySelectorAll('header button')].map((b) => b.textContent || b.ariaLabel)).toEqual(['Connection history', 'Reconnect', 'Disconnect', 'Close file transfer'])
   const before = useServerFiles.getState().panes
   const calls = () => Object.values(mocked).reduce((n, fn) => n + fn.mock.calls.length, 0)
   const made = calls()
@@ -155,6 +155,80 @@ it('gives way to the list or a server that is asked for', () => {
   setView('groups')
   openFiles(null)
   expect(useServersStore.getState().view).toBe('groups')
+})
+
+it('closes only the window with X, and keeps the connection and its transfers', async () => {
+  await show()
+  await act(async () => useServerFiles.getState().applyTransfer(transfer()))
+  await click(button('Close file transfer'))
+  expect(useServersStore.getState().filesFor).toBeNull()
+  expect(mocked.closeFileLink.mock.calls).toEqual([])
+  expect(useServerFiles.getState().links['sftp:web'].state).toBe('connected')
+})
+
+it('shows each state in its color, and signs in once for two clicks', async () => {
+  await show()
+  const state = () => container.querySelector('[role=status]')!
+  expect([state().textContent, state().className.includes('emerald')]).toEqual(['Connected', true])
+  let answer: (link: FileLink) => void = () => {}
+  vi.mocked(api.openFileLink).mockClear().mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+  const reconnect = button('Reconnect')
+  await act(async () => {
+    reconnect.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    reconnect.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  expect(vi.mocked(api.openFileLink)).toHaveBeenCalledTimes(1)
+  const { applyLink } = useServerFiles.getState()
+  await act(async () => applyLink(link({ state: 'connecting', again: true, try: 2, tries: 3, revision: 5 })))
+  expect([state().textContent, state().className.includes('amber'), button('Reconnect').disabled]).toEqual(['Reconnecting… attempt 2 of 3', true, true])
+  // Disconnect gives up on it.
+  expect(button('Disconnect').disabled).toBe(false)
+  // News that is older than what is shown changes nothing.
+  await act(async () => applyLink(link({ state: 'connected', revision: 4 })))
+  expect(state().textContent).toContain('Reconnecting')
+  await act(async () => answer(link({ state: 'disconnected', revision: 6 })))
+  expect([state().textContent, state().className.includes('destructive')]).toEqual(['Disconnected', true])
+})
+
+it('explains a failure and goes on from it with Reconnect', async () => {
+  const failure = { category: 'refused', detail: 'dial tcp 10.0.0.5:2222: connect: connection refused', at: '2026-01-02T03:04:05Z', attempt: 3 }
+  vi.mocked(api.openFileLink).mockResolvedValue(link({ state: 'failed', problem: 'x', failure }))
+  await show()
+  const panel = () => container.querySelector('[aria-label="Connection diagnostics"]')
+  for (const text of ['Connection failed', 'web', '10.0.0.5', '2222', 'me', 'Connection refused', failure.detail, 'Last successful connectionNone recorded', 'Attempts since then3', 'Suggested action']) {
+    expect(panel()?.textContent).toContain(text)
+  }
+  expect(container.querySelector('[role=status]')?.textContent).toBe('Connection failed')
+  await act(async () => useServerFiles.getState().applyLink(link({ state: 'failed', failure: { ...failure, category: 'unknown', attempt: 0 } })))
+  expect(panel()?.textContent).toContain('Unknown – Further diagnosis required')
+  expect(panel()?.textContent).toContain('Connection lost')
+  expect(panel()?.textContent).not.toMatch(/disk/i)
+  vi.mocked(api.openFileLink).mockResolvedValue(link({ notice: 'disk-full' }))
+  await click(button('Reconnect'))
+  expect(panel()).toBeNull()
+  expect(container.querySelector('header')!.textContent).toContain('Remote disk is full')
+})
+
+it('comes back to the open folder, or home when that is closed to it', async () => {
+  await show()
+  await act(async () => useServerFiles.getState().go('remote', '/srv'))
+  vi.mocked(api.listServerFiles).mockClear()
+  await click(button('Reconnect'))
+  expect(vi.mocked(api.listServerFiles).mock.calls).toEqual([['sftp:web', '/srv']])
+  vi.mocked(api.listServerFiles).mockImplementation((_, path) =>
+    path === '/srv' ? Promise.reject('permission denied') : Promise.resolve({ path: '/home/me', entries: [entry('mine')] }))
+  await click(button('Reconnect'))
+  expect(row('mine')).toBeTruthy()
+  expect(container.textContent).toContain('/srv: permission denied. This is your home folder instead.')
+})
+
+it('lists the connection history', async () => {
+  await show()
+  const event = { at: '2026-01-02T03:04:05Z', event: 'lost', protocol: 'sftp', account: 'me@10.0.0.5:2222', category: 'reset', detail: 'connection reset by peer', seconds: 3725 }
+  vi.mocked(api.fileLinkHistory).mockResolvedValue([event, { ...event, event: 'connected', category: '', detail: '', seconds: 0 }])
+  await click(button('Connection history'))
+  const text = document.querySelector('[role=dialog]')!.textContent
+  for (const part of ['Connection lost', 'Connection reset by peer', 'me@10.0.0.5:2222', 'lasted 1 h 2 min', 'Connected']) expect(text).toContain(part)
 })
 
 const listing = (local: FileEntry[], remote: FileEntry[]) =>

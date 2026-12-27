@@ -236,6 +236,12 @@ func (a *App) ListFileLinks() []servers.FileLink {
 	return a.servers.FileLinks()
 }
 
+// FileLinkHistory lists what happened to a server's file connections, newest
+// first.
+func (a *App) FileLinkHistory(serverID string) []servers.LinkEvent {
+	return a.servers.FileLinkHistory(serverID)
+}
+
 func (a *App) TrustFileLinkHostKey(id, fingerprint string) error {
 	return a.servers.TrustFileLinkHostKey(id, fingerprint)
 }

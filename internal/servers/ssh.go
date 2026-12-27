@@ -49,6 +49,8 @@ type connectError struct {
 	needs   string
 	hostKey HostKey
 	msg     string
+	// cause is what the server answered, if it was asked at all.
+	cause error
 }
 
 func (e *connectError) Error() string { return e.msg }
@@ -70,6 +72,10 @@ type conn struct {
 	held bool
 	// received counts the bytes the live connection has brought in.
 	received *atomic.Int64
+	// opened, when set, sees the raw connection before SSH begins, and banner
+	// what the server tells before the sign-in.
+	opened func(net.Conn) net.Conn
+	banner func(string)
 
 	// files is the SFTP channel browsing shares, open on filesOn.
 	filesMu sync.Mutex
@@ -384,6 +390,12 @@ func (m *Manager) dial(ctx context.Context, s Server, c *conn) (*ssh.Client, err
 	if err != nil {
 		return nil, fmt.Errorf("no connection to %s: %w", addr, err)
 	}
+	if c.opened != nil {
+		raw = c.opened(raw)
+	}
+	if c.banner != nil {
+		cfg.BannerCallback = func(message string) error { c.banner(message); return nil }
+	}
 	_ = raw.SetDeadline(time.Now().Add(handshakeTimeout))
 	received := &atomic.Int64{}
 	sc, chans, reqs, err := ssh.NewClientConn(countingConn{raw, received}, addr, cfg)
@@ -393,7 +405,7 @@ func (m *Manager) dial(ctx context.Context, s Server, c *conn) (*ssh.Client, err
 			return nil, keyErr
 		}
 		if strings.Contains(err.Error(), "unable to authenticate") {
-			refused := &connectError{state: StateAuth, msg: fmt.Sprintf("The server refused to sign in %s", s.User)}
+			refused := &connectError{state: StateAuth, msg: fmt.Sprintf("The server refused to sign in %s", s.User), cause: err}
 			if s.Auth == AuthPassword {
 				refused.needs = NeedsPassword
 			}

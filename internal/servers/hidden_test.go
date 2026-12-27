@@ -108,10 +108,11 @@ func TestHiddenFiles(t *testing.T) {
 	})
 }
 
-// TestHiddenFilesOnARealServer needs an OpenSSH server that may be written to,
-// such as a container: KLUSTR_TEST_SFTP=user@host:port and the private key's
-// path in KLUSTR_TEST_SFTP_KEY.
-func TestHiddenFilesOnARealServer(t *testing.T) {
+// realServer signs in to an OpenSSH server that may be written to, such as a
+// container: KLUSTR_TEST_SFTP=user@host:port and the private key's path in
+// KLUSTR_TEST_SFTP_KEY. Without them the test is skipped.
+func realServer(t *testing.T) (*Manager, FileLink, FileListing) {
+	t.Helper()
 	user, addr, ok := strings.Cut(os.Getenv("KLUSTR_TEST_SFTP"), "@")
 	if !ok {
 		t.Skip("KLUSTR_TEST_SFTP is not set")
@@ -139,6 +140,11 @@ func TestHiddenFilesOnARealServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return m, link, home
+}
+
+func TestHiddenFilesOnARealServer(t *testing.T) {
+	m, link, home := realServer(t)
 	const folder = "klustr-hidden-test"
 	if slices.ContainsFunc(home.Entries, func(e FileEntry) bool { return e.Name == folder }) {
 		t.Fatalf("%s is already there", folder)

@@ -92,7 +92,15 @@ func TestSFTPLinkIsItsOwnConnection(t *testing.T) {
 	names(t, m, link.ID, "")
 
 	lost := make(chan FileLink, 1)
-	m.SetFileLinkCallback(func(l FileLink) { lost <- l })
+	m.SetFileLinkCallback(func(l FileLink) {
+		if l.State != LinkFailed {
+			return
+		}
+		select {
+		case lost <- l:
+		default:
+		}
+	})
 	ts.dropAll()
 	select {
 	case l := <-lost:

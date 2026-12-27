@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -32,6 +33,12 @@ type Manager struct {
 
 	links  map[string]*fileLink
 	onLink func(FileLink)
+	// linkRevision orders the states of all links, as they travel to the
+	// frontend on two ways.
+	linkRevision atomic.Int64
+	// linkRetry is the wait before the second attempt; it doubles after that.
+	linkRetry time.Duration
+	history   *linkHistory
 
 	transfers     []*transfer
 	onTransfer    func(Transfer)
@@ -52,6 +59,8 @@ func newManagerAt(dir string) *Manager {
 		secrets:   map[string]string{},
 		terminals: newTerminalManager(),
 		keepAlive: keepAlive,
+		linkRetry: time.Second,
+		history:   &linkHistory{path: historyPath(dir)},
 
 		transferSlots: make(chan struct{}, maxRunningTransfers),
 	}
@@ -210,6 +219,7 @@ func (m *Manager) Remove(id string) error {
 	delete(m.secrets, id)
 	m.mu.Unlock()
 	m.dropLinks(id)
+	m.history.forget(id)
 	m.terminals.stopServer(id)
 	if c != nil {
 		c.close()

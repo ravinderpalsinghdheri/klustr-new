@@ -95,6 +95,31 @@ export interface FileLink {
     "needs": string;
     "hostKey": HostKey;
     "certificate": Certificate;
+
+    /**
+     * Try of Tries is under way while State is LinkConnecting. Again is set
+     * when it is not the first connection of this run.
+     */
+    "try": number;
+    "tries": number;
+    "again": boolean;
+
+    /**
+     * Failure is set after an attempt failed or the connection was lost, but
+     * not when only a question to the user is open.
+     */
+    "failure": LinkFailure | null;
+
+    /**
+     * Notice is NoticeDiskFull or NoticeReadOnly on a server that is connected.
+     */
+    "notice": string;
+    "lastConnected": string;
+
+    /**
+     * Revision grows with every change of any link.
+     */
+    "revision": number;
 }
 
 export interface FileListing {
@@ -146,6 +171,43 @@ export interface HiddenItems {
 export interface HostKey {
     "type": string;
     "fingerprint": string;
+}
+
+/**
+ * LinkEvent is one entry in the history of a server's file connections. It
+ * never holds a secret.
+ */
+export interface LinkEvent {
+    "at": string;
+    "event": string;
+    "protocol": string;
+    "account": string;
+    "category": string;
+    "detail": string;
+
+    /**
+     * Seconds is how long a connection that ended had lasted.
+     */
+    "seconds": number;
+}
+
+/**
+ * LinkFailure is what the user is told about a connection that failed.
+ */
+export interface LinkFailure {
+    "category": string;
+
+    /**
+     * Detail is the error as it came, without secrets.
+     */
+    "detail": string;
+    "at": string;
+
+    /**
+     * Attempt counts the attempts since the last connection that worked. It is
+     * 0 for a connection that was lost.
+     */
+    "attempt": number;
 }
 
 /**

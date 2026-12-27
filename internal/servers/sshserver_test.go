@@ -26,6 +26,9 @@ import (
 // sh, with a directory of stand-ins first on PATH, so sudo, systemctl and the
 // package managers never reach the machine running the tests.
 type testServer struct {
+	stop   func()
+	served int
+
 	addr     *net.TCPAddr
 	bin      string
 	home     string
@@ -38,6 +41,11 @@ type testServer struct {
 	// budget, when set, is how many bytes SFTP clients may still send before
 	// every connection drops.
 	budget atomic.Int64
+
+	// greeting is sent instead of SSH, banner before the sign-in, and noFiles
+	// refuses SFTP.
+	greeting, banner string
+	noFiles          bool
 }
 
 type meteredChannel struct {
@@ -67,12 +75,20 @@ func newTestServer(t *testing.T) *testServer {
 	}
 	// No password asked for, and the command runs as the current user.
 	ts.stub(t, "sudo", "shift; exec \"$@\"")
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ts.addr = &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)}
+	ts.listen(t)
+	return ts
+}
+
+// listen opens the port, the same one again after stop.
+func (ts *testServer) listen(t *testing.T) {
+	t.Helper()
+	ln, err := net.Listen("tcp", ts.addr.String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts.addr = ln.Addr().(*net.TCPAddr)
-	t.Cleanup(func() { _ = ln.Close(); ts.dropAll() })
+	ts.addr, ts.stop = ln.Addr().(*net.TCPAddr), func() { _ = ln.Close(); ts.dropAll() }
+	t.Cleanup(ts.stop)
 	go func() {
 		for {
 			nc, err := ln.Accept()
@@ -85,7 +101,13 @@ func newTestServer(t *testing.T) *testServer {
 			go ts.serve(nc)
 		}
 	}()
-	return ts
+}
+
+// live counts the connections the server still holds.
+func (ts *testServer) live() int {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	return ts.served
 }
 
 func (ts *testServer) dropAll() {
@@ -130,7 +152,15 @@ func newSigner(t *testing.T) ssh.Signer {
 
 func (ts *testServer) serve(nc net.Conn) {
 	ts.mu.Lock()
+	if ts.greeting != "" {
+		_, _ = io.WriteString(nc, ts.greeting)
+		_ = nc.Close()
+		ts.mu.Unlock()
+		return
+	}
+	banner, noFiles := ts.banner, ts.noFiles
 	cfg := &ssh.ServerConfig{
+		BannerCallback: func(ssh.ConnMetadata) string { return banner },
 		PasswordCallback: func(_ ssh.ConnMetadata, pw []byte) (*ssh.Permissions, error) {
 			ts.mu.Lock()
 			defer ts.mu.Unlock()
@@ -153,13 +183,17 @@ func (ts *testServer) serve(nc net.Conn) {
 	if err != nil {
 		return
 	}
+	ts.mu.Lock()
+	ts.served++
+	ts.mu.Unlock()
+	defer func() { ts.mu.Lock(); ts.served--; ts.mu.Unlock() }()
 	go ssh.DiscardRequests(reqs)
 	for nch := range chans {
 		ch, creqs, err := nch.Accept()
 		if err != nil {
 			return
 		}
-		go ts.session(ch, creqs, sshConnection(conn))
+		go ts.session(ch, creqs, sshConnection(conn), noFiles)
 	}
 }
 
@@ -169,7 +203,7 @@ func sshConnection(conn ssh.ConnMetadata) string {
 	return fmt.Sprintf("%s %d %s %d", from.IP, from.Port, to.IP, to.Port)
 }
 
-func (ts *testServer) session(ch ssh.Channel, reqs <-chan *ssh.Request, connection string) {
+func (ts *testServer) session(ch ssh.Channel, reqs <-chan *ssh.Request, connection string, noFiles bool) {
 	for req := range reqs {
 		var cmd *exec.Cmd
 		switch req.Type {
@@ -178,6 +212,10 @@ func (ts *testServer) session(ch ssh.Channel, reqs <-chan *ssh.Request, connecti
 		case "shell":
 			cmd = exec.Command("sh")
 		case "subsystem":
+			if noFiles {
+				_ = req.Reply(false, nil)
+				continue
+			}
 			_ = req.Reply(true, nil)
 			srv, err := sftp.NewServer(meteredChannel{ch, ts}, sftp.WithServerWorkingDirectory(ts.home))
 			if err == nil {

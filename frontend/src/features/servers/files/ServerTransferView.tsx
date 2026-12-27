@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { FolderSync, Plug, RefreshCcw, ShieldAlert, Unplug, X } from 'lucide-react'
+import { FolderSync, History, Plug, RefreshCcw, ShieldAlert, TriangleAlert, Unplug, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,10 +13,12 @@ import { serverById, useServersStore, type Server } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
 import { HEALTH_DOT, HEALTH_TEXT } from '../health'
 import { OptionSelect } from '../OptionSelect'
-import { ConfirmDialog, LabeledField } from '../parts'
+import { LabeledField } from '../parts'
 import { TransferPane } from './FilePane'
 import { FileWorkspace } from './FilesView'
 import { plural } from './fileInfo'
+import { LinkDiagnostics, LinkHistoryDialog } from './LinkDiagnostics'
+import { linkStatus, NOTICES } from './linkFailure'
 import { linkId, PROTOCOLS, protocolName, savedLogin, saveLogin, standardLogin, type FileLogin } from './linkLogin'
 
 const PAIR: [Side, Side] = ['local', 'remote']
@@ -36,13 +38,18 @@ export function ServerTransferView({ serverId }: { serverId: string }) {
 function TransferWindow({ server }: { server: Server }) {
   const [login, setLogin] = useState(() => savedLogin(server))
   const [connecting, setConnecting] = useState(false)
-  const [asking, setAsking] = useState(false)
+  const [history, setHistory] = useState(false)
+  const busyRef = useRef(false)
   const id = linkId(server.id, login.protocol)
   const link = useServerFiles((s) => s.links[id])
   const { openFiles } = useServersStore.getState()
-  const connected = !connecting && link?.state === 'connected'
+  const busy = connecting || link?.state === 'connecting'
+  const connected = !busy && link?.state === 'connected'
 
   const connect = useCallback(async (next: FileLogin, secret: string) => {
+    // A second click before the first one shows.
+    if (busyRef.current) return
+    busyRef.current = true
     setLogin(next)
     setConnecting(true)
     const files = useServerFiles.getState()
@@ -52,10 +59,11 @@ function TransferWindow({ server }: { server: Server }) {
       if (opened.state !== 'connected') return
       saveLogin(next, server)
       files.showLink(opened.id)
-      void files.refresh('remote')
+      void restoreFolder()
     } catch (e) {
       toast.error(`Not connected to ${server.name}`, { description: String(e) })
     } finally {
+      busyRef.current = false
       setConnecting(false)
     }
   }, [server])
@@ -105,18 +113,20 @@ function TransferWindow({ server }: { server: Server }) {
   }, [connected])
 
   const disconnect = async () => {
+    const running = runningOn(id)
     try {
       useServerFiles.getState().applyLink(await api.closeFileLink(id))
+      if (running > 0) {
+        toast.info(`${plural(running, 'transfer')} stopped`, { description: 'Reconnect, then resume or retry below.', position: 'bottom-center' })
+      }
     } catch (e) {
       toast.error(String(e))
     }
   }
   const close = () => {
-    if (connected && runningOn(id) > 0) toast.info('The transfers go on in the background', { position: 'bottom-center' })
-    else if (connected) void disconnect()
+    if (connected) toast.info(`Still connected to the files of ${server.name}`, { description: 'Disconnect ends the connection.', position: 'bottom-center' })
     openFiles(null)
   }
-  const running = asking ? runningOn(id) : 0
 
   return (
     <section
@@ -140,13 +150,22 @@ function TransferWindow({ server }: { server: Server }) {
                 Not encrypted
               </span>
             )}
+            {NOTICES[link.notice] && (
+              <span className={cn('inline-flex items-center gap-1', HEALTH_TEXT.warning)}>
+                <TriangleAlert className="size-3.5" aria-hidden />
+                {NOTICES[link.notice]}
+              </span>
+            )}
           </>
         )}
         <div className="ml-auto flex items-center gap-2">
-          {connected && (
+          <Button size="icon-xs" variant="ghost" aria-label="Connection history" title="Connection history" onClick={() => setHistory(true)}>
+            <History />
+          </Button>
+          {link && (
             <>
-              <Button size="xs" variant="outline" onClick={() => void connect(login, '')}>
-                <RefreshCcw />
+              <Button size="xs" variant="outline" disabled={busy} title="Makes a fresh file connection" onClick={() => void connect(login, '')}>
+                <RefreshCcw className={busy ? 'animate-spin' : undefined} />
                 Reconnect
               </Button>
               <Button
@@ -154,14 +173,15 @@ function TransferWindow({ server }: { server: Server }) {
                 variant="outline"
                 className="text-destructive hover:text-destructive"
                 title="Ends this file connection only. Monitoring and shells stay connected."
-                onClick={() => (runningOn(id) > 0 ? setAsking(true) : void disconnect())}
+                disabled={!connected && !busy}
+                onClick={() => void disconnect()}
               >
                 <Unplug />
                 Disconnect
               </Button>
             </>
           )}
-          <Button size="icon-xs" variant="ghost" aria-label="Close file transfer" title="Back to the server details" onClick={close}>
+          <Button size="icon-xs" variant="ghost" aria-label="Close file transfer" title="Closes this window only. The connection stays." onClick={close}>
             <X />
           </Button>
         </div>
@@ -172,30 +192,32 @@ function TransferWindow({ server }: { server: Server }) {
             {...props}
             closed={
               props.side === 'local' || connected ? undefined : (
-                <ConnectForm key={login.protocol} server={server} login={login} link={link} connecting={connecting} onChange={setLogin} onConnect={(...args) => void connect(...args)} />
+                <ConnectForm key={login.protocol} server={server} login={login} link={link} connecting={busy} onChange={setLogin} onConnect={(...args) => void connect(...args)} />
               )
             }
           />
         )}
       </FileWorkspace>
-      {asking && (
-        <ConfirmDialog title={`Disconnect file transfer from ${server.name}?`} action="Disconnect" destructive onConfirm={() => void disconnect()} onClose={() => setAsking(false)}>
-          {plural(running, 'transfer')} will stop. Retry goes on with {running === 1 ? 'it' : 'them'} after you connect again.
-        </ConfirmDialog>
-      )}
+      {history && <LinkHistoryDialog serverId={server.id} serverName={server.name} onClose={() => setHistory(false)} />}
     </section>
   )
 }
 
+// Back to the folder that was open, or home when that can no longer be read.
+async function restoreFolder() {
+  const files = useServerFiles.getState()
+  await files.refresh('remote')
+  const { path, error, serverId } = useServerFiles.getState().panes.remote
+  if (!error || !path || useServerFiles.getState().links[serverId ?? '']?.state !== 'connected') return
+  await files.go('remote', '')
+  if (!useServerFiles.getState().panes.remote.error) files.patch('remote', { error: `${error}. This is your home folder instead.` })
+}
+
 function LinkState({ link, connecting }: { link: FileLink | undefined; connecting: boolean }) {
-  const [kind, text] = connecting
-    ? (['checking', 'Connecting…'] as const)
-    : link?.state === 'connected'
-      ? (['online', 'Connected'] as const)
-      : (['offline', 'Disconnected'] as const)
+  const { kind, text } = linkStatus(link, connecting)
   return (
     <span role="status" className={cn('inline-flex items-center gap-1.5', HEALTH_TEXT[kind])}>
-      <span aria-hidden className={cn('size-2 rounded-full', HEALTH_DOT[kind])} />
+      <span aria-hidden className={cn('size-2 rounded-full', HEALTH_DOT[kind], kind === 'warning' && 'animate-pulse')} />
       {text}
     </span>
   )
@@ -233,12 +255,13 @@ function ConnectForm({
   return (
     <div className="flex flex-1 flex-col items-center overflow-y-auto p-6">
       <form
-        className="my-auto grid w-full max-w-sm gap-4 text-xs"
+        className={cn('my-auto grid w-full gap-4 text-xs', link?.failure ? 'max-w-md' : 'max-w-sm')}
         onSubmit={(e) => {
           e.preventDefault()
           submit()
         }}
       >
+        {link?.failure && !connecting && <LinkDiagnostics link={link} failure={link.failure} serverName={server.name} />}
         <LabeledField label="Protocol">
           <OptionSelect
             label="Protocol"
@@ -272,7 +295,7 @@ function ConnectForm({
         {login.protocol === 'ftp' && (
           <p className={HEALTH_TEXT.warning}>FTP sends the password and every file unencrypted. Use SFTP or FTPS where the server allows it.</p>
         )}
-        {link?.problem && !connecting && <p role="alert" className="break-words text-destructive">{link.problem}</p>}
+        {link?.problem && !link.failure && !connecting && <p role="alert" className="break-words text-destructive">{link.problem}</p>}
         {link?.state === 'hostkey' && !connecting && (
           <Confirm button="Trust and connect" onConfirm={() => void trustHostKey()} lines={[link.hostKey.type, link.hostKey.fingerprint]}>
             Compare this fingerprint with the one shown on the server.

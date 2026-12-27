@@ -125,6 +125,8 @@ type ftpLink struct {
 	slots chan struct{}
 	gone  chan struct{}
 	once  sync.Once
+	// lost is why it ended, unless the user ended it.
+	lost error
 }
 
 type certificateError struct{ Certificate }
@@ -236,10 +238,10 @@ func (l *ftpLink) dial(ctx context.Context) (*ftpConn, error) {
 	return c, nil
 }
 
-func openFTPLink(ctx context.Context, l *fileLink, info *FileLink, certificate string) {
+func openFTPLink(ctx context.Context, l *fileLink, info *FileLink, certificate string) error {
 	if l.secret == "" && info.User != "anonymous" {
 		info.State, info.Needs, info.Problem = StateAuth, NeedsPassword, "Enter the FTP password for "+info.User
-		return
+		return nil
 	}
 	link := &ftpLink{
 		host: info.Host, addr: net.JoinHostPort(info.Host, strconv.Itoa(info.Port)), user: info.User, password: l.secret,
@@ -257,7 +259,7 @@ func openFTPLink(ctx context.Context, l *fileLink, info *FileLink, certificate s
 		case errors.As(err, &said) && said.Code == ftp.StatusNotLoggedIn:
 			info.State, info.Needs = StateAuth, NeedsPassword
 		}
-		return
+		return err
 	}
 	link.main = c
 	if link.start, err = c.CurrentDir(); err != nil || !path.IsAbs(link.start) {
@@ -266,6 +268,7 @@ func openFTPLink(ctx context.Context, l *fileLink, info *FileLink, certificate s
 	link.settleHidden(ctx)
 	l.ftp = link
 	info.State, info.Address = LinkConnected, addressOf(link.main.raw[0].RemoteAddr())
+	return nil
 }
 
 // settleHidden finds out whether the server takes "LIST -a". One that does not
@@ -297,6 +300,22 @@ func ftpProblem(err error) string {
 		return "The server answered: " + said.Error()
 	}
 	return err.Error()
+}
+
+// fail ends the link because of err.
+func (l *ftpLink) fail(err error) {
+	l.mu.Lock()
+	if l.lost == nil {
+		l.lost = err
+	}
+	l.mu.Unlock()
+	l.close()
+}
+
+func (l *ftpLink) reason() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.lost
 }
 
 // close ends every connection of the link.
@@ -337,7 +356,7 @@ func (l *ftpLink) waitGone(every time.Duration) {
 		err := l.main.NoOp()
 		l.mainMu.Unlock()
 		if err != nil {
-			l.close()
+			l.fail(err)
 			return
 		}
 	}
@@ -352,7 +371,7 @@ func (l *ftpLink) browse(fn func(*ftpConn) error) error {
 	}
 	err := fn(l.main)
 	if isLost(err) {
-		l.close()
+		l.fail(err)
 	}
 	return err
 }

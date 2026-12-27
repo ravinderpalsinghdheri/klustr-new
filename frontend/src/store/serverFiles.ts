@@ -209,6 +209,8 @@ export const useServerFiles = create<State>((set, get) => {
       }
     },
     dropTransfer: (id) => set((s) => ({ transfers: s.transfers.filter((t) => t.id !== id) })),
-    applyLink: (link) => set((s) => ({ links: { ...s.links, [link.id]: link } })),
+    // The same news comes as an event and as an answer, in any order.
+    applyLink: (link) =>
+      set((s) => ((s.links[link.id]?.revision ?? -1) > link.revision ? s : { links: { ...s.links, [link.id]: link } })),
   }
 })

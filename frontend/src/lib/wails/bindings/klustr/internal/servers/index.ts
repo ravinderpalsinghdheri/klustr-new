@@ -11,6 +11,8 @@ export type {
     Group,
     HiddenItems,
     HostKey,
+    LinkEvent,
+    LinkFailure,
     LocalKey,
     Package,
     PortCheck,

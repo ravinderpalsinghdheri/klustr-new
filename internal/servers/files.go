@@ -107,7 +107,7 @@ func openSFTP(ctx context.Context, client *ssh.Client) (*sftp.Client, error) {
 	select {
 	case o := <-ch:
 		if o.err != nil {
-			return nil, fmt.Errorf("the server does not offer file access (SFTP): %w", o.err)
+			return nil, fmt.Errorf("%w: %w", errNoSFTP, o.err)
 		}
 		return o.c, nil
 	case <-ctx.Done():
@@ -136,6 +136,12 @@ func (m *Manager) browser(ctx context.Context, id string) (*sftp.Client, error) 
 	if err != nil {
 		return nil, err
 	}
+	c.shareLocked(files, client)
+	return files, nil
+}
+
+// shareLocked keeps files for browsing until it ends.
+func (c *conn) shareLocked(files *sftp.Client, client *ssh.Client) {
 	c.files, c.filesOn = files, client
 	go func() {
 		_ = files.Wait()
@@ -145,7 +151,6 @@ func (m *Manager) browser(ctx context.Context, id string) (*sftp.Client, error) 
 		}
 		c.filesMu.Unlock()
 	}()
-	return files, nil
 }
 
 // withFiles runs fn on the shared channel. The library's calls take no
@@ -208,7 +213,7 @@ func fileProblem(err error) error {
 	case errors.Is(err, fs.ErrNotExist):
 		return errors.New("no such file or directory")
 	case errors.As(err, &status) && status.FxCode() == sftp.ErrSSHFxFailure:
-		return errors.New("the server refused without a reason; its disk may be full, or the item is in use")
+		return errors.New("the server refused without saying why")
 	case errors.As(err, &status) && status.FxCode() == sftp.ErrSSHFxOpUnsupported:
 		return errors.New("the server does not support this")
 	}
@@ -438,7 +443,7 @@ func (m *Manager) change(ctx context.Context, id, dir, name string, fn func(c *s
 	if err != nil {
 		return err
 	}
-	_, err = withFiles(ctx, m, id, func(c *sftp.Client) (struct{}, error) { return struct{}{}, fn(c, full) })
+	_, err = withFiles(ctx, m, id, func(c *sftp.Client) (struct{}, error) { return struct{}{}, explain(c, dir, fn(c, full)) })
 	return err
 }
 
@@ -612,7 +617,7 @@ func (m *Manager) SaveTextFile(ctx context.Context, id, file, text string, opene
 			}
 		}
 		if err != nil {
-			return fmt.Errorf("the file may be incomplete, save it again: %v", fileProblem(err))
+			return fmt.Errorf("the file may be incomplete, save it again: %v", fileProblem(explain(c, path.Dir(full), err)))
 		}
 		saved = TextFile{Size: info.Size(), Modified: stamp(info.ModTime())}
 		return nil
