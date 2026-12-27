@@ -7,6 +7,7 @@ import { ReadOnlyToggle } from '@/features/_shared/ReadOnlyToggle'
 import { TerminalToggle } from '@/features/_shared/TerminalToggle'
 import { ThemePicker } from '@/features/_shared/ThemePicker'
 import { DedicatedShellButton } from '@/features/shell/DedicatedShellButton'
+import { DedicatedFilesButton } from '@/features/transfercenter/DedicatedFilesButton'
 import { api } from '@/lib/api'
 import { EventsOn } from '@/lib/runtime'
 import { selectOpenSessions, useServersStore, type ServerTask } from '@/store/servers'
@@ -77,6 +78,7 @@ export function ServersApp() {
           </div>
           <div className="flex items-center gap-1">
             <DedicatedShellButton />
+            <DedicatedFilesButton />
             <SessionsButton />
             <ReadOnlyToggle />
             <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />

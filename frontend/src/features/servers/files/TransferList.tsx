@@ -5,31 +5,10 @@ import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { isActive, isFinished, useServerFiles, type Transfer } from '@/store/serverFiles'
-import { useServersStore } from '@/store/servers'
-import { formatBytes, HEALTH_TEXT, isReachable } from '../health'
-import { formatLeft, placeKind, plural } from './fileInfo'
+import { formatBytes, HEALTH_TEXT } from '../health'
+import { formatLeft, plural } from './fileInfo'
+import { remove, retry, STATE } from './transferActions'
 import { renamed, transferTitle } from './transferText'
-
-async function retry(t: Transfer) {
-  try {
-    // What broke the transfer is usually the connection.
-    for (const id of new Set([t.request.fromId, t.request.toId])) {
-      const servers = useServersStore.getState()
-      if (placeKind(id) !== 'server' || isReachable(servers.status[id])) continue
-      if (!isReachable(await servers.connect(id))) {
-        throw new Error(`${servers.servers.find((s) => s.id === id)?.name ?? 'The server'} is not connected`)
-      }
-    }
-    await api.retryServerTransfer(t.id)
-  } catch (e) {
-    toast.error('The transfer was not started again', { description: e instanceof Error ? e.message : String(e) })
-  }
-}
-
-async function remove(t: Transfer) {
-  await api.removeServerTransfer(t.id).catch(() => {})
-  useServerFiles.getState().dropTransfer(t.id)
-}
 
 export function TransferList() {
   const transfers = useServerFiles((s) => s.transfers)
@@ -59,9 +38,7 @@ export function TransferList() {
   )
 }
 
-const STATE: Record<string, string> = { waiting: 'Waiting', paused: 'Paused', succeeded: 'Done', failed: 'Failed', cancelled: 'Cancelled' }
-
-function PartRow({ part: p, transfer: t }: { part: NonNullable<Transfer['parts']>[number]; transfer: Transfer }) {
+export function PartRow({ part: p, transfer: t }: { part: NonNullable<Transfer['parts']>[number]; transfer: Transfer }) {
   const whole = p.totalItems > 0 && p.doneItems >= p.totalItems
   const state = p.error
     ? 'Failed'

@@ -7,10 +7,11 @@ import { api } from '@/lib/api'
 import { EventsOn } from '@/lib/runtime'
 import { cn } from '@/lib/utils'
 import { isPending, useServerEdits, type Edit } from '@/store/serverEdits'
-import { useServerFiles } from '@/store/serverFiles'
+import { SIDES, useServerFiles } from '@/store/serverFiles'
 import { useServersStore } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
 import { ConfirmDialog } from '../parts'
+import { useProtection } from './useProtection'
 import { baseName, parentPath, plural } from './fileInfo'
 
 const DiffEditor = lazy(() => import('@/lib/monaco').then((m) => ({ default: m.DiffEditor })))
@@ -57,7 +58,9 @@ function announce(before: Edit, edit: Edit) {
   }
   if (edit.state === 'synced' && edit.lastSynced !== before.lastSynced) {
     const { panes, refresh } = useServerFiles.getState()
-    if (panes.remote.serverId === edit.linkId && panes.remote.path === parentPath(edit.file)) void refresh('remote')
+    for (const side of SIDES) {
+      if (panes[side].serverId === edit.linkId && panes[side].path === parentPath(edit.file)) void refresh(side)
+    }
   }
 }
 
@@ -111,6 +114,7 @@ function EditConflictDialog({ edit }: { edit: Edit }) {
   const close = () => useServerEdits.getState().resolve(null)
   const name = baseName(edit.file)
   const gone = edit.problem.includes('no longer there')
+  const guard = useProtection(edit.linkId)
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent className={comparing ? 'sm:max-w-5xl' : 'sm:max-w-2xl'}>
@@ -121,6 +125,7 @@ function EditConflictDialog({ edit }: { edit: Edit }) {
           </DialogDescription>
         </DialogHeader>
         {comparing && <Compare edit={edit} />}
+        {guard.field}
         <DialogFooter className="flex-wrap">
           <Button variant="outline" onClick={close}>Cancel</Button>
           {!gone && <Button variant="outline" aria-pressed={comparing} onClick={() => setComparing(!comparing)}>{comparing ? 'Hide Changes' : 'Compare Changes'}</Button>}
@@ -129,6 +134,7 @@ function EditConflictDialog({ edit }: { edit: Edit }) {
           </Button>
           <Button
             variant="destructive"
+            disabled={!guard.passed}
             onClick={() => {
               close()
               void api.replaceWithServerEdit(edit.id).catch((e) => toast.error('Not uploaded', { description: String(e) }))

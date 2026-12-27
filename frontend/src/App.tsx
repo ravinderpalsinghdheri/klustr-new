@@ -104,6 +104,8 @@ import { EditsHost } from '@/features/servers/files/EditDialogs'
 import { DatabasesApp } from '@/features/databases/DatabasesApp'
 import { useDatabaseMonitor } from '@/features/databases/useDatabaseMonitor'
 import { DedicatedShellButton } from '@/features/shell/DedicatedShellButton'
+import { DedicatedFilesButton } from '@/features/transfercenter/DedicatedFilesButton'
+import { followCenter } from '@/features/transfercenter/openState'
 import { WorkspaceSwitch } from '@/features/servers/WorkspaceSwitch'
 import { Toaster } from '@/components/ui/sonner'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -314,6 +316,7 @@ function App() {
   }, [globalReadOnly])
   useServerMonitor()
   useDatabaseMonitor()
+  useEffect(() => followCenter(), [])
   const [serversOpened, setServersOpened] = useState(workspace === 'servers')
   if (workspace === 'servers' && !serversOpened) setServersOpened(true)
   return (
@@ -613,6 +616,7 @@ function ClusterApp() {
           <div className="flex items-center gap-1">
             {/* Cluster session tools */}
             <DedicatedShellButton />
+            <DedicatedFilesButton />
             <TerminalButton />
             <PortForwardIndicator />
             <ReadOnlyToggle />

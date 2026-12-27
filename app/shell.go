@@ -91,14 +91,14 @@ func (d *DedicatedShell) OpenWindow() {
 }
 
 // ReleaseWithMainWindow ends what the main window started when it is closed
-// while a Dedicated Shell window keeps the application running. Quitting used
+// while a Dedicated Shell or FTP/SFTP window keeps the application running. Quitting used
 // to do that. It is no method, so that it does not become a binding.
-func ReleaseWithMainWindow(a *App, d *DedicatedShell, main *application.WebviewWindow) {
+func ReleaseWithMainWindow(a *App, d *DedicatedShell, c *TransferCenter, main *application.WebviewWindow) {
 	main.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) {
 		d.mu.Lock()
 		n := len(d.windows)
 		d.mu.Unlock()
-		if n > 0 {
+		if n > 0 || c.IsOpen() {
 			_ = a.ServiceShutdown()
 		}
 	})

@@ -568,6 +568,13 @@ export interface Transfer {
     "doneItems": number;
     "totalItems": number;
     "skippedItems": number;
+
+    /**
+     * CheckedItems are files whose copy has the same SHA-256, SizeOnlyItems those
+     * where the target could only tell the size. Both stay 0 without checksums.
+     */
+    "checkedItems"?: number;
+    "sizeOnlyItems"?: number;
     "bytesPerSecond": number;
 
     /**

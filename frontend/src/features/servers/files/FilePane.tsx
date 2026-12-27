@@ -90,19 +90,23 @@ export function FilePane({ side, onCommand, onDropFrom }: Props) {
 
 // A panel of the FTP / SFTP window. closed takes the place of the files while
 // there is no connection.
-export function TransferPane({ side, closed, ...actions }: Props & { closed?: React.ReactNode }) {
+export function TransferPane({ side, closed, title, ...actions }: Props & {
+  closed?: React.ReactNode
+  // Takes the place of the name.
+  title?: React.ReactNode
+}) {
   const serverId = useServerFiles((s) => s.panes[side].serverId)
   const servers = useServersStore((s) => s.servers)
-  const local = side === 'local'
+  const local = serverId === ''
   const Icon = local ? Monitor : ServerIcon
   const place = local ? 'This computer' : (placeOf(servers, serverId)?.name ?? 'Remote server')
   return (
-    <section aria-label={local ? 'This computer' : 'Remote server'} data-side={side} className="@container flex h-full min-w-0 flex-col">
+    <section aria-label={title ? (side === 'first' ? 'Left panel' : 'Right panel') : local ? 'This computer' : 'Remote server'} data-side={side} className="@container flex h-full min-w-0 flex-col">
       <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2">
         <Icon className="size-4 shrink-0 text-primary" aria-hidden />
-        <h2 className="truncate text-xs font-semibold">{place}</h2>
+        {title ?? <h2 className="truncate text-xs font-semibold">{place}</h2>}
         {!closed && (
-          <div className="ml-auto flex min-w-0 flex-1 basis-80 items-center justify-end gap-1.5">
+          <div className={cn('ml-auto flex min-w-0 flex-1 items-center justify-end gap-1.5', title ? 'basis-full' : 'basis-80')}>
             <TransferTools side={side} place={place} onCommand={actions.onCommand} />
           </div>
         )}
@@ -117,19 +121,20 @@ function TransferTools({ side, place, onCommand }: Pick<Props, 'side' | 'onComma
   const { patch } = useServerFiles.getState()
   const readOnly = useUIStore((s) => s.globalReadOnly)
   const target = useTarget(side)
+  const toServer = useToServer(side)
   const selected = pane.entries.filter((e) => pane.selected.includes(e.name))
   const kind = placeKind(pane.serverId)
-  const menu = paneMenu(selected, target, readOnly, kind)
+  const menu = paneMenu(selected, target, readOnly, kind, [], toServer)
   const tools = (['newFile', 'newFolder', 'rename', 'delete', 'copy'] as Command[]).flatMap((c) => menu.filter((i) => i !== '-' && 'command' in i && i.command === c))
   return (
     <>
       <FilterInput value={pane.query} onChange={(query) => patch(side, { query, selected: [], anchor: null })} placeholder="Search this folder" />
       <HiddenButton side={side} />
-      <FileColumnsButton side={side === 'local' ? 'local' : 'remote'} place={place} />
+      <FileColumnsButton side={pane.serverId === '' ? 'local' : 'remote'} place={place} />
       {tools.map((i) =>
         i === '-' || !('command' in i) ? null : i.command === 'copy' ? (
           <Fragment key="copy">
-            <ActionsMenu entries={actionsMenu(selected, target, readOnly, kind)} onCommand={(c) => onCommand(side, c, selected)}>
+            <ActionsMenu entries={actionsMenu(selected, target, readOnly, kind, [], toServer)} onCommand={(c) => onCommand(side, c, selected)}>
               <Button variant="ghost" size="icon-xs" aria-label="Actions" title="Actions">
                 <Ellipsis />
               </Button>
@@ -189,12 +194,20 @@ function NotConnected({ server }: { server: Server }) {
   )
 }
 
+// Whether a copy to the other panel changes a server.
+function useToServer(side: Side): boolean {
+  return useServerFiles((s) => !!s.panes[otherSide(side)].serverId)
+}
+
 function useTarget(side: Side): string | null {
+  const own = useServerFiles((s) => s.panes[side].serverId)
   const other = useServerFiles((s) => s.panes[otherSide(side)])
   const servers = useServersStore((s) => s.servers)
   const linked = useServerFiles((s) => s.links[other.serverId ?? '']?.state === 'connected')
   const online = useServersStore((s) => isReachable(s.status[other.serverId ?? '']))
   const there = other.serverId === '' || linked || online
+  // Nothing is copied from this computer to itself.
+  if (own === '' && other.serverId === '') return null
   return other.loaded && there ? (placeOf(servers, other.serverId)?.name ?? null) : null
 }
 
@@ -380,12 +393,13 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
   const withHidden = useServerFiles((s) => showsHidden(s, side))
   const readOnly = useUIStore((s) => s.globalReadOnly)
   const target = useTarget(side)
+  const toServer = useToServer(side)
   const kind = placeKind(pane.serverId)
   const menu = (entries: FileEntry[]) => paneMenu(entries, target, readOnly, kind)
   const listRef = useRef<HTMLDivElement>(null)
   const [scrolled, setScrolled] = useState(0)
   const [dropping, setDropping] = useState(false)
-  const own = side === 'local' || side === 'remote' ? side : undefined
+  const own = canHide(side) ? (pane.serverId === '' ? 'local' : 'remote') : undefined
   const saved = useFileColumns((s) => (own ? s[own] : null))
   const { setSort, setWidths, move } = useFileColumns.getState()
   const columns = useMemo(() => (saved ? shownColumns(saved) : FIXED_COLUMNS), [saved])
@@ -413,8 +427,8 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
   const withApps = single ? openWithMenu(single, kind, { apps: allApps(apps, added), systemDefaults, defaults }) : []
   useEffect(() => {
     // Without them the menu still has what is built in.
-    if (side === 'local') void useInstalledApps.getState().load().catch(() => {})
-  }, [side])
+    if (pane.serverId === '') void useInstalledApps.getState().load().catch(() => {})
+  }, [pane.serverId])
   const up = () => !isRoot(pane.path) && void go(side, parentPath(pane.path))
 
   useEffect(() => {
@@ -482,7 +496,7 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
     } else return
     e.preventDefault()
   }
-  const accepts = (e: React.DragEvent) => dragFrom === otherSide(side) && (!readOnly || side === 'local') && e.dataTransfer.types.includes(DRAG_TYPE)
+  const accepts = (e: React.DragEvent) => dragFrom === otherSide(side) && target !== null && (!readOnly || pane.serverId === '') && e.dataTransfer.types.includes(DRAG_TYPE)
   const bytes = selected.reduce((sum, e) => sum + (e.type === 'file' ? e.size : 0), 0)
 
   return (
@@ -499,7 +513,7 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
           <div
             ref={listRef}
             id={`server-files-${side}`}
-            data-file-drop-target={readOnly || side === 'local' ? undefined : ''}
+            data-file-drop-target={readOnly || pane.serverId === '' ? undefined : ''}
             role="grid"
             aria-label={`Files in ${pane.path}`}
             aria-multiselectable
@@ -598,7 +612,7 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
             </div>
           </div>
         </ContextMenuTrigger>
-        <PaneMenu {...(own ? smartMenu(selected, target, readOnly, kind, withApps) : { entries: menu(selected) })} target={target} onCommand={(c) => (c === 'open' && selected[0] ? open(selected[0]) : run(c, selected))} />
+        <PaneMenu {...(own ? smartMenu(selected, target, readOnly, kind, withApps, toServer) : { entries: menu(selected) })} target={target} onCommand={(c) => (c === 'open' && selected[0] ? open(selected[0]) : run(c, selected))} />
       </ContextMenu>
       <div className="flex shrink-0 items-center gap-2 border-t border-border px-4 py-1.5 text-xs text-muted-foreground tabular-nums">
         {pane.query ? `${rows.length} of ${plural(seen.length)}` : plural(seen.length)}

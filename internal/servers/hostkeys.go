@@ -95,6 +95,9 @@ func hostKeyAlgorithms(callbacks []ssh.HostKeyCallback, addr string) []string {
 }
 
 func (m *Manager) appendHostKey(addr string, key ssh.PublicKey) error {
+	if m.base != nil {
+		return m.base.appendHostKey(addr, key)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	current, err := os.ReadFile(m.ownKnownHosts())

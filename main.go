@@ -28,10 +28,11 @@ func main() {
 
 	a := app.New()
 	shells := app.NewDedicatedShell(a, startURL()+"shell.html")
+	center := app.NewTransferCenter(a, startURL()+"transfers.html")
 	dbs := app.NewDatabases(a)
 	wailsApp := application.New(application.Options{
 		Name:     "Klustr",
-		Services: []application.Service{application.NewService(a), application.NewService(shells), application.NewService(dbs)},
+		Services: []application.Service{application.NewService(a), application.NewService(shells), application.NewService(center), application.NewService(dbs)},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(dist),
 		},
@@ -51,9 +52,9 @@ func main() {
 		Mac: application.MacWindow{DisableEscapeExitsFullscreen: true},
 	})
 
-	app.WatchFileDrops(a, window)
+	app.WatchFileDrops(window)
 	app.AskAboutEdits(a, window)
-	app.ReleaseWithMainWindow(a, shells, window)
+	app.ReleaseWithMainWindow(a, shells, center, window)
 
 	if runtime.GOOS == "darwin" {
 		wailsApp.Menu.SetApplicationMenu(macMenu())

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"io/fs"
 	"path"
@@ -95,14 +96,18 @@ type Transfer struct {
 	Error    string   `json:"error"`
 	Problems []string `json:"problems"`
 	// Note is something the user should know about how it is done.
-	Note           string `json:"note,omitempty"`
-	Current        string `json:"current"`
-	DoneBytes      int64  `json:"doneBytes"`
-	TotalBytes     int64  `json:"totalBytes"`
-	DoneItems      int    `json:"doneItems"`
-	TotalItems     int    `json:"totalItems"`
-	SkippedItems   int    `json:"skippedItems"`
-	BytesPerSecond int64  `json:"bytesPerSecond"`
+	Note         string `json:"note,omitempty"`
+	Current      string `json:"current"`
+	DoneBytes    int64  `json:"doneBytes"`
+	TotalBytes   int64  `json:"totalBytes"`
+	DoneItems    int    `json:"doneItems"`
+	TotalItems   int    `json:"totalItems"`
+	SkippedItems int    `json:"skippedItems"`
+	// CheckedItems are files whose copy has the same SHA-256, SizeOnlyItems those
+	// where the target could only tell the size. Both stay 0 without checksums.
+	CheckedItems   int   `json:"checkedItems,omitempty"`
+	SizeOnlyItems  int   `json:"sizeOnlyItems,omitempty"`
+	BytesPerSecond int64 `json:"bytesPerSecond"`
 	// SecondsLeft is -1 while unknown.
 	SecondsLeft int64  `json:"secondsLeft"`
 	StartedAt   string `json:"startedAt"`
@@ -127,6 +132,9 @@ type item struct {
 	// part is the unfinished file, of which offset bytes are written.
 	part   string
 	offset int64
+	// sum has read the first summed bytes, when copies are compared.
+	sum    hash.Hash
+	summed int64
 }
 
 type sample struct {
@@ -149,6 +157,9 @@ type transfer struct {
 	failed  int
 	first   error
 	pausing bool
+	// sums reads the checksum of a file at the target; nil when copies are not
+	// compared.
+	sums func(ctx context.Context, file string) (string, error)
 }
 
 func (t *transfer) snapshotLocked() Transfer {
@@ -616,13 +627,11 @@ func (m *Manager) launch(ctx context.Context, t *transfer) Transfer {
 	go func() {
 		defer close(ended)
 		defer cancel()
-		select {
-		case m.transferSlots <- struct{}{}:
-			defer func() { <-m.transferSlots }()
-		case <-ctx.Done():
+		if m.transferSlots.enter(ctx) != nil {
 			t.finish(ctx, nil)
 			return
 		}
+		defer m.transferSlots.leave()
 		t.update(func(i *Transfer) { i.State = TransferRunning })
 		stop := make(chan struct{})
 		go func() {
@@ -864,11 +873,22 @@ func (m *Manager) runCopy(ctx context.Context, t *transfer, r TransferRequest) e
 		return err
 	}
 	defer from.Close()
-	to, err := m.openTarget(ctx, r.ToID, r.ToDir)
-	if err != nil {
+	var to target
+	if remote, ok := from.(remotePlace); ok && m.sums != nil && r.FromID == r.ToID {
+		// One channel does for both sides.
+		to = remotePlace{remote.c, r.ToDir}
+	} else if to, err = m.openTarget(ctx, r.ToID, r.ToDir); err != nil {
 		return err
 	}
 	defer to.Close()
+	if m.sums != nil {
+		t.sums = func(context.Context, string) (string, error) { return "", errNoSums }
+		if r.ToID != "" {
+			if client, _, err := m.liveClient(r.ToID); err == nil {
+				t.sums = m.sums.shell(client).sum
+			}
+		}
+	}
 	ctx, abort := context.WithCancelCause(ctx)
 	defer abort(nil)
 	// The library's calls take no context; closing its channel ends them.
@@ -1161,7 +1181,12 @@ func (t *transfer) copyFile(ctx context.Context, from source, to target, it *ite
 			return err
 		}
 	}
-	err = t.pump(ctx, src, dst, it)
+	if t.sums != nil {
+		err = it.startSum(ctx, src)
+	}
+	if err == nil {
+		err = t.pump(ctx, src, dst, it)
+	}
 	if closeErr := dst.Close(); err == nil {
 		err = closeErr
 	}
@@ -1176,6 +1201,13 @@ func (t *transfer) copyFile(ctx context.Context, from source, to target, it *ite
 	if written.Size() != it.offset {
 		return fmt.Errorf("the copy is %d bytes instead of %d", written.Size(), it.offset)
 	}
+	checked := false
+	if t.sums != nil {
+		t.update(func(i *Transfer) { i.Current = "Checking " + it.rel })
+		if checked, err = t.check(ctx, to, it); err != nil {
+			return err
+		}
+	}
 	// Where the target allows: some file systems know neither.
 	setTime(to, it.part, info)
 	_ = to.Chmod(it.part, info.Mode().Perm())
@@ -1188,6 +1220,15 @@ func (t *transfer) copyFile(ctx context.Context, from source, to target, it *ite
 		return err
 	}
 	it.part = ""
+	if t.sums != nil {
+		t.update(func(i *Transfer) {
+			if checked {
+				i.CheckedItems++
+			} else {
+				i.SizeOnlyItems++
+			}
+		})
+	}
 	return nil
 }
 
@@ -1238,6 +1279,10 @@ func (t *transfer) pump(ctx context.Context, src io.ReaderAt, dst io.WriterAt, i
 					return err
 				}
 				it.offset += int64(len(b.data))
+				if t.sums != nil {
+					it.sum.Write(b.data)
+					it.summed = it.offset
+				}
 				t.add(it.top, progress{doneBytes: int64(len(b.data))})
 			}
 			if errors.Is(b.err, io.EOF) {

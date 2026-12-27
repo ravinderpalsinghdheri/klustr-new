@@ -20,6 +20,7 @@ import { TransferList } from './TransferList'
 import { EditingList } from './EditingList'
 import { ConfirmDialog } from '../parts'
 import { useServerEdits } from '@/store/serverEdits'
+import { protectedName } from '@/store/protectedServers'
 
 type Shown = { command: Command; side: Side; entries: FileEntry[] }
 type Conflict = { request: ServersTransferRequest; names: string[] }
@@ -45,7 +46,11 @@ export function FilesView() {
 }
 
 // Two panels, what can be done in and between them, and the transfers below.
-export function FileWorkspace({ pair, children }: { pair: [Side, Side]; children: (props: PaneProps) => React.ReactNode }) {
+export function FileWorkspace({ pair, transfers = <TransferList />, children }: {
+  pair: [Side, Side]
+  transfers?: React.ReactNode
+  children: (props: PaneProps) => React.ReactNode
+}) {
   const [shown, setShown] = useState<Shown | null>(null)
   // A file that is only opened elsewhere after a question.
   const [large, setLarge] = useState<{ app: Chosen; file: string; linkId: string } | null>(null)
@@ -166,8 +171,8 @@ export function FileWorkspace({ pair, children }: { pair: [Side, Side]; children
       <Panels pair={pair}>
         {(side) => children({ side, onCommand: (...args) => void onCommand(...args), onDropFrom: copy })}
       </Panels>
-      {pair.includes('remote') && <EditingList />}
-      <TransferList />
+      {pair !== PAIR && <EditingList />}
+      {transfers}
       {shown?.command === 'copyTo' && <CopyDialog side={shown.side} entries={shown.entries} onStart={start} onClose={() => setShown(null)} />}
       {shown && shown.command !== 'copyTo' && <CommandDialog key={`${shown.command}-${shown.side}`} {...shown} openIn={openIn} onClose={() => setShown(null)} />}
       {large && (
@@ -194,6 +199,7 @@ export function FileWorkspace({ pair, children }: { pair: [Side, Side]; children
       {conflict && (
         <ConflictDialog
           {...conflict}
+          protectedAs={protectedName(servers, conflict.request.toId)}
           canRename={usesFileLink(conflict.request)}
           where={conflict.request.toId ? (placeOf(servers, conflict.request.toId)?.name ?? '') : 'this computer'}
           onAnswer={(onConflict) => {

@@ -10,6 +10,7 @@ import { OptionSelect } from '../OptionSelect'
 import { LabeledField } from '../parts'
 import { FormDialog } from './FormDialog'
 import { archiveFormat, isFolder, isRoot, joinPath, nameProblem, parentPath, plural } from './fileInfo'
+import { useProtection } from './useProtection'
 import { SmartPathInput } from './SmartPathInput'
 import { resolveTyped } from './typedPath'
 
@@ -121,13 +122,14 @@ export function CompressDialog({ serverId, where, dir, home, all, entries, onSta
   const blocked = there && there.type !== 'file'
   // Agreeing to replace one file says nothing about the next.
   const agreed = replace === joinPath(to.path, archive)
+  const guard = useProtection(serverId)
   return (
     <FormDialog
       wide
       title="Compress"
       description={`${entries.length === 1 ? entries[0].name : plural(entries.length)} on ${where}`}
       action="Compress"
-      disabled={typing || problem !== null || blocked || (there && !agreed)}
+      disabled={typing || problem !== null || blocked || (there && !(agreed && guard.passed))}
       onSubmit={() => api.compressServerFiles(serverId, dir, entries.map((e) => e.name), to.path, archive, agreed).then(onStarted)}
       onClose={onClose}
     >
@@ -149,6 +151,7 @@ export function CompressDialog({ serverId, where, dir, home, all, entries, onSta
           <span className="min-w-0 break-words">{archive} already exists there. Replace it.</span>
         </label>
       ))}
+      {there && !blocked && agreed && guard.field}
     </FormDialog>
   )
 }

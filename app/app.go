@@ -44,6 +44,8 @@ type App struct {
 	// main is the main window, and closing is set once it may close.
 	main    *application.WebviewWindow
 	closing atomic.Bool
+	// center has the Dedicated FTP/SFTP window.
+	center *TransferCenter
 }
 
 func New() *App {
@@ -114,13 +116,13 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 		a.emit("servers:task", t)
 	})
 	a.servers.SetTransferCallback(func(t servers.Transfer) {
-		a.emit("servers:transfer", t)
+		a.toMain("servers:transfer", t)
 	})
 	a.servers.SetFileLinkCallback(func(l servers.FileLink) {
-		a.emit("servers:files-link", l)
+		a.toMain("servers:files-link", l)
 	})
 	a.servers.SetEditCallback(func(e servers.Edit) {
-		a.emit("servers:edit", e)
+		a.toMain("servers:edit", e)
 	})
 	go a.servers.AdoptEdits()
 	a.servers.SetConnectionCallback(func(id string) {

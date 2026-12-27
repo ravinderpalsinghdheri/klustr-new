@@ -8,6 +8,7 @@ import { ReadOnlyToggle } from '@/features/_shared/ReadOnlyToggle'
 import { ThemePicker } from '@/features/_shared/ThemePicker'
 import { WorkspaceSwitch } from '@/features/servers/WorkspaceSwitch'
 import { DedicatedShellButton } from '@/features/shell/DedicatedShellButton'
+import { DedicatedFilesButton } from '@/features/transfercenter/DedicatedFilesButton'
 import { useDatabasesStore } from '@/store/databases'
 import { useUIStore } from '@/store/ui'
 import { AlertsView } from './AlertsView'
@@ -35,6 +36,7 @@ export function DatabasesApp() {
           </div>
           <div className="flex items-center gap-1">
             <DedicatedShellButton />
+            <DedicatedFilesButton />
             <ReadOnlyToggle />
             <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
             <ThemePicker />

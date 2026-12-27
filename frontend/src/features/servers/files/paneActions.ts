@@ -27,13 +27,14 @@ export const openCommand = (e: FileEntry): Command => (isFolder(e) ? 'open' : im
 // What the right-click menu offers for the selected entries. target names the
 // other panel's server, null when nothing can be copied there. What a kind of
 // place cannot do is left out. openWith is for the places with a list of their own.
-export function paneMenu(selected: FileEntry[], target: string | null, readOnly: boolean, kind: PlaceKind = 'server', openWith: SubEntry[] = []): MenuEntry[] {
+// toServer is set when both panels of an FTP / SFTP window show servers.
+export function paneMenu(selected: FileEntry[], target: string | null, readOnly: boolean, kind: PlaceKind = 'server', openWith: SubEntry[] = [], toServer = false): MenuEntry[] {
   const only = (kinds: PlaceKind[], entry: MenuEntry) => (kinds.includes(kind) ? [entry] : [])
   // A copy to this computer changes nothing on a server.
   const copy = {
     server: { label: 'Copy to target directory', icon: Copy, blocked: readOnly },
     local: { label: 'Upload', icon: Upload, blocked: readOnly },
-    sftp: { label: 'Download', icon: Download, blocked: false },
+    sftp: toServer ? { label: 'Copy', icon: Copy, blocked: readOnly } : { label: 'Download', icon: Download, blocked: false },
     ftp: { label: 'Download', icon: Download, blocked: false },
   }[kind]
   const one = selected.length === 1 ? selected[0] : null
@@ -91,14 +92,14 @@ const FOR_THE_FOLDER: Command[] = ['newFolder', 'newFile', 'uploadFiles', 'uploa
 
 // The right-click menu of the FTP / SFTP window. What makes no sense for the
 // selection is left out; what is only not possible now stays, with the reason.
-export function smartMenu(selected: FileEntry[], target: string | null, readOnly: boolean, kind: PlaceKind, openWith: SubEntry[]): { entries: MenuEntry[]; notes: string[] } {
-  const possible = paneMenu(selected, 'any', false, kind, openWith)
+export function smartMenu(selected: FileEntry[], target: string | null, readOnly: boolean, kind: PlaceKind, openWith: SubEntry[], toServer = false): { entries: MenuEntry[]; notes: string[] } {
+  const possible = paneMenu(selected, 'any', false, kind, openWith, toServer)
   const fits = (e: MenuEntry, i: number) => {
     const best = possible[i]
     if (e === '-' || best === '-') return true
     return !best.disabled && !(selected.length > 1 && 'command' in e && FOR_THE_FOLDER.includes(e.command))
   }
-  const entries = paneMenu(selected, target, readOnly, kind, openWith)
+  const entries = paneMenu(selected, target, readOnly, kind, openWith, toServer)
     .filter(fits)
     .filter((e, i, all) => e !== '-' || (i > 0 && i < all.length - 1 && all[i + 1] !== '-'))
   const off = entries.flatMap((e) => (e !== '-' && e.disabled ? ['command' in e ? e.command : e.label] : []))

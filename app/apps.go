@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+
 	"klustr/internal/apps"
 	"klustr/internal/servers"
 
@@ -33,39 +35,45 @@ func (a *App) PickApp() (apps.App, error) {
 
 // OpenServerFileWith opens a file of a server with an application, as a copy
 // whose changes are uploaded. A large one needs large.
-func (a *App) OpenServerFileWith(linkID, file, appID, appName string, large bool) (servers.Edit, error) {
-	edit, err := a.servers.OpenEdit(a.ctx, linkID, file, appID, appName, large)
+func (a *App) OpenServerFileWith(ctx context.Context, linkID, file, appID, appName string, large bool) (servers.Edit, error) {
+	edit, err := a.files(ctx).OpenEdit(a.ctx, linkID, file, appID, appName, large)
 	if err != nil {
 		return edit, err
 	}
 	if err := a.apps.Open(a.ctx, appID, edit.Local); err != nil {
 		if !edit.Pending() {
-			_ = a.servers.CloseEdit(edit.ID)
+			_ = a.files(ctx).CloseEdit(edit.ID)
 		}
 		return edit, err
 	}
 	return edit, nil
 }
 
-func (a *App) ListServerEdits() []servers.Edit { return a.servers.Edits() }
+func (a *App) ListServerEdits(ctx context.Context) []servers.Edit { return a.files(ctx).Edits() }
 
 // UploadServerEdit and ReplaceWithServerEdit return at once and report through
 // servers:edit events.
-func (a *App) UploadServerEdit(id string) error { return a.servers.UploadEdit(id) }
+func (a *App) UploadServerEdit(ctx context.Context, id string) error {
+	return a.files(ctx).UploadEdit(id)
+}
 
-func (a *App) ReplaceWithServerEdit(id string) error { return a.servers.ReplaceWithEdit(id) }
+func (a *App) ReplaceWithServerEdit(ctx context.Context, id string) error {
+	return a.files(ctx).ReplaceWithEdit(id)
+}
 
 // FlushServerEdits waits, and returns what could not be uploaded.
-func (a *App) FlushServerEdits(ids []string) []servers.Edit {
-	return a.servers.FlushEdits(a.ctx, ids)
+func (a *App) FlushServerEdits(ctx context.Context, ids []string) []servers.Edit {
+	return a.files(ctx).FlushEdits(a.ctx, ids)
 }
 
 // CloseServerEdit deletes the copy, also when it was not uploaded.
-func (a *App) CloseServerEdit(id string) error { return a.servers.CloseEdit(id) }
+func (a *App) CloseServerEdit(ctx context.Context, id string) error {
+	return a.files(ctx).CloseEdit(id)
+}
 
 // KeepServerEdit asks for a folder and saves the copy there. It returns "" when
 // the user cancels.
-func (a *App) KeepServerEdit(id string) (string, error) {
+func (a *App) KeepServerEdit(ctx context.Context, id string) (string, error) {
 	dir, err := a.wails.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
 		CanChooseDirectories: true,
 		CanCreateDirectories: true,
@@ -74,11 +82,16 @@ func (a *App) KeepServerEdit(id string) (string, error) {
 	if err != nil || dir == "" {
 		return "", err
 	}
-	return a.servers.KeepEdit(id, dir)
+	return a.files(ctx).KeepEdit(id, dir)
 }
 
-// CloseMainWindow closes it without asking about edits again.
-func (a *App) CloseMainWindow() {
+// CloseMainWindow closes the window it is called from, without asking about
+// edits again.
+func (a *App) CloseMainWindow(ctx context.Context) {
+	if a.center != nil && a.center.of(ctx) != nil {
+		a.center.close()
+		return
+	}
 	a.closing.Store(true)
 	if a.main != nil {
 		a.main.Close()
@@ -96,7 +109,7 @@ func AskAboutEdits(a *App, main *application.WebviewWindow) {
 		}
 		if n := a.servers.PendingEdits(); n > 0 {
 			e.Cancel()
-			a.emit("servers:edits-closing", n)
+			a.toMain("servers:edits-closing", n)
 		}
 	})
 }

@@ -630,6 +630,14 @@ func (m *Manager) TrustFileLinkHostKey(id, fingerprint string) error {
 	return m.appendHostKey(address(s), key)
 }
 
+// dropAllLinks also ends those of the other windows.
+func (m *Manager) dropAllLinks(serverID string) {
+	m.dropLinks(serverID)
+	for _, s := range m.allSiblings() {
+		s.dropLinks(serverID)
+	}
+}
+
 // dropLinks closes and forgets the links of a server, or of all with "".
 func (m *Manager) dropLinks(serverID string) {
 	m.mu.Lock()

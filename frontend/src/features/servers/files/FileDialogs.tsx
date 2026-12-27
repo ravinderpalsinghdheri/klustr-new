@@ -7,6 +7,8 @@ import { api, type ServersHiddenItems, type ServersTransferRequest } from '@/lib
 import type { FileEntry } from '@/store/serverFiles'
 import { LabeledField } from '../parts'
 import { FormDialog } from './FormDialog'
+import { TypeName } from './Protection'
+import { useProtection } from './useProtection'
 import { isFolder, isSystemPath, nameProblem, plural, type Place } from './fileInfo'
 
 export function NameDialog({
@@ -69,6 +71,7 @@ export function DeleteDialog({
 }) {
   const [typed, setTyped] = useState('')
   const system = isSystemPath(dir)
+  const guard = useProtection(server.id)
   return (
     <FormDialog
       title={`Delete ${entries.length === 1 ? entries[0].name : plural(entries.length)}?`}
@@ -81,7 +84,7 @@ export function DeleteDialog({
       }
       action="Delete"
       destructive
-      disabled={system && typed !== server.name}
+      disabled={system ? typed !== server.name : !guard.passed}
       onSubmit={onSubmit}
       onClose={onClose}
     >
@@ -91,6 +94,7 @@ export function DeleteDialog({
           <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
         </LabeledField>
       )}
+      {!system && guard.field}
     </FormDialog>
   )
 }
@@ -146,15 +150,18 @@ export function HiddenItemsDialog({ request, onStart, onClose }: { request: Serv
 }
 
 export function ConflictDialog({
-  request, names, where, canRename, onAnswer, onClose,
+  request, names, where, protectedAs = null, canRename, onAnswer, onClose,
 }: {
   request: ServersTransferRequest
   names: string[]
   where: string
+  // The name to type before anything is replaced on a protected server.
+  protectedAs?: string | null
   canRename: boolean
   onAnswer: (onConflict: 'replace' | 'skip' | 'rename') => void
   onClose: () => void
 }) {
+  const [typed, setTyped] = useState('')
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className={canRename ? 'sm:max-w-md' : undefined}>
@@ -167,11 +174,12 @@ export function ConflictDialog({
           </DialogDescription>
         </DialogHeader>
         <NameList names={names} />
+        {protectedAs !== null && <TypeName name={protectedAs} action="replace" value={typed} onChange={setTyped} />}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           {canRename && <Button variant="outline" onClick={() => onAnswer('rename')}>Rename</Button>}
           <Button variant="outline" onClick={() => onAnswer('skip')}>Skip existing</Button>
-          <Button variant="destructive" onClick={() => onAnswer('replace')}>Replace</Button>
+          <Button variant="destructive" disabled={protectedAs !== null && typed !== protectedAs} onClick={() => onAnswer('replace')}>Replace</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

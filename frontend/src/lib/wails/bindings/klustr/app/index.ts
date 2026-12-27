@@ -4,10 +4,12 @@
 import * as App from "./app.js";
 import * as Databases from "./databases.js";
 import * as DedicatedShell from "./dedicatedshell.js";
+import * as TransferCenter from "./transfercenter.js";
 export {
     App,
     Databases,
-    DedicatedShell
+    DedicatedShell,
+    TransferCenter
 };
 
 export type {

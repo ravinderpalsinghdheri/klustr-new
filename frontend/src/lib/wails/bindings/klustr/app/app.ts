@@ -148,7 +148,8 @@ export function CloseFileLink(id: string): $CancellablePromise<servers$0.FileLin
 }
 
 /**
- * CloseMainWindow closes it without asking about edits again.
+ * CloseMainWindow closes the window it is called from, without asking about
+ * edits again.
  */
 export function CloseMainWindow(): $CancellablePromise<void> {
     return $Call.ByID(610045282);

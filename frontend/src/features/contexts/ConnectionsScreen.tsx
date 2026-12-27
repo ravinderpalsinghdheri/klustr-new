@@ -35,6 +35,7 @@ import {
 } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { DedicatedShellButton } from '@/features/shell/DedicatedShellButton'
+import { DedicatedFilesButton } from '@/features/transfercenter/DedicatedFilesButton'
 import { WorkspaceSwitch } from '@/features/servers/WorkspaceSwitch'
 import { ThemePicker } from '@/features/_shared/ThemePicker'
 import { ReadOnlyToggle } from '@/features/_shared/ReadOnlyToggle'
@@ -332,6 +333,7 @@ export function ConnectionsScreen() {
         </div>
         <div className="flex items-center gap-1">
           <DedicatedShellButton />
+          <DedicatedFilesButton />
           <ReadOnlyToggle />
           <ThemePicker />
         </div>

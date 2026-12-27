@@ -21,6 +21,9 @@ var errReadOnly = errors.New("read-only mode is on")
 // Manager owns the saved servers and their SSH connections.
 type Manager struct {
 	dir string
+	// base is set on a Sibling, and siblings are those of this one.
+	base     *Manager
+	siblings []*Manager
 
 	mu       sync.Mutex
 	data     fileData
@@ -43,7 +46,9 @@ type Manager struct {
 
 	transfers     []*transfer
 	onTransfer    func(Transfer)
-	transferSlots chan struct{}
+	transferSlots *gate
+	// sums is set where copies are compared by checksum too.
+	sums *summer
 
 	// edits are the server files open in other applications, and editsDir is where
 	// their copies are.
@@ -81,7 +86,7 @@ func newManagerAt(dir string) *Manager {
 		editEvery: time.Second,
 		history:   &linkHistory{path: historyPath(dir)},
 
-		transferSlots: make(chan struct{}, maxRunningTransfers),
+		transferSlots: newGate(maxRunningTransfers),
 	}
 	if dir == "" {
 		m.loadErr = errors.New("no configuration directory for this user")
@@ -111,12 +116,18 @@ func (m *Manager) saveLocked(next fileData) error {
 }
 
 func (m *Manager) List() ([]Server, error) {
+	if m.base != nil {
+		return m.base.List()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return append([]Server{}, m.data.Servers...), m.loadErr
 }
 
 func (m *Manager) server(id string) (Server, error) {
+	if m.base != nil {
+		return m.base.server(id)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, s := range m.data.Servers {
@@ -204,7 +215,7 @@ func (m *Manager) Update(s Server) (Server, error) {
 	}
 	m.mu.Unlock()
 	if stale != nil {
-		m.dropLinks(s.ID)
+		m.dropAllLinks(s.ID)
 		m.terminals.stopServer(s.ID)
 		stale.close()
 	}
@@ -237,7 +248,7 @@ func (m *Manager) Remove(id string) error {
 	delete(m.conns, id)
 	delete(m.secrets, id)
 	m.mu.Unlock()
-	m.dropLinks(id)
+	m.dropAllLinks(id)
 	m.history.forget(id)
 	m.terminals.stopServer(id)
 	if c != nil {
@@ -292,6 +303,9 @@ func (m *Manager) SetReadOnly(on bool) {
 }
 
 func (m *Manager) assertWritable() error {
+	if m.base != nil {
+		return m.base.assertWritable()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.readOnly {
@@ -318,6 +332,9 @@ func (m *Manager) SetSecret(id, secret string) error {
 }
 
 func (m *Manager) secret(id string) string {
+	if m.base != nil {
+		return m.base.secret(id)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.secrets[id]
@@ -336,6 +353,7 @@ func (m *Manager) conn(id string) *conn {
 
 // Shutdown closes every shell and connection.
 func (m *Manager) Shutdown() {
+	m.leave()
 	m.terminals.stopAll()
 	m.stopEdits()
 	m.stopTransfers()

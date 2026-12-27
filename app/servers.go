@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/base64"
 	"path/filepath"
 	"slices"
@@ -224,141 +225,141 @@ func (a *App) StopServerTerminal(sessionID string) {
 
 // OpenFileLink signs in to a server for file transfers alone. The secret stays
 // in memory, and "" uses the one that is there already.
-func (a *App) OpenFileLink(login servers.FileLogin, secret string) (servers.FileLink, error) {
-	return a.servers.OpenFileLink(a.ctx, login, secret)
+func (a *App) OpenFileLink(ctx context.Context, login servers.FileLogin, secret string) (servers.FileLink, error) {
+	return a.files(ctx).OpenFileLink(a.ctx, login, secret)
 }
 
-func (a *App) CloseFileLink(id string) (servers.FileLink, error) {
-	return a.servers.CloseFileLink(id)
+func (a *App) CloseFileLink(ctx context.Context, id string) (servers.FileLink, error) {
+	return a.files(ctx).CloseFileLink(id)
 }
 
-func (a *App) ListFileLinks() []servers.FileLink {
-	return a.servers.FileLinks()
+func (a *App) ListFileLinks(ctx context.Context) []servers.FileLink {
+	return a.files(ctx).FileLinks()
 }
 
 // FileLinkHistory lists what happened to a server's file connections, newest
 // first.
-func (a *App) FileLinkHistory(serverID string) []servers.LinkEvent {
-	return a.servers.FileLinkHistory(serverID)
+func (a *App) FileLinkHistory(ctx context.Context, serverID string) []servers.LinkEvent {
+	return a.files(ctx).FileLinkHistory(serverID)
 }
 
-func (a *App) TrustFileLinkHostKey(id, fingerprint string) error {
-	return a.servers.TrustFileLinkHostKey(id, fingerprint)
+func (a *App) TrustFileLinkHostKey(ctx context.Context, id, fingerprint string) error {
+	return a.files(ctx).TrustFileLinkHostKey(id, fingerprint)
 }
 
 // ListServerFiles reads a folder; dir "" is the user's home. In this and the
 // calls below, id is a connected server, a file link, or "" for this computer.
-func (a *App) ListServerFiles(id, dir string) (servers.FileListing, error) {
-	return a.servers.ListFiles(a.ctx, id, dir)
+func (a *App) ListServerFiles(ctx context.Context, id, dir string) (servers.FileListing, error) {
+	return a.files(ctx).ListFiles(a.ctx, id, dir)
 }
 
-func (a *App) CreateServerFolder(id, dir, name string) error {
-	return a.servers.CreateFolder(a.ctx, id, dir, name)
+func (a *App) CreateServerFolder(ctx context.Context, id, dir, name string) error {
+	return a.files(ctx).CreateFolder(a.ctx, id, dir, name)
 }
 
-func (a *App) CreateServerFile(id, dir, name string) error {
-	return a.servers.CreateFile(a.ctx, id, dir, name)
+func (a *App) CreateServerFile(ctx context.Context, id, dir, name string) error {
+	return a.files(ctx).CreateFile(a.ctx, id, dir, name)
 }
 
-func (a *App) RenameServerFile(id, dir, name, newName string) error {
-	return a.servers.RenameFile(a.ctx, id, dir, name, newName)
+func (a *App) RenameServerFile(ctx context.Context, id, dir, name, newName string) error {
+	return a.files(ctx).RenameFile(a.ctx, id, dir, name, newName)
 }
 
 // ListServerFolders names the folders in dir, to complete a typed path.
-func (a *App) ListServerFolders(id, dir string) (servers.FolderNames, error) {
-	return a.servers.ListFolders(a.ctx, id, dir)
+func (a *App) ListServerFolders(ctx context.Context, id, dir string) (servers.FolderNames, error) {
+	return a.files(ctx).ListFolders(a.ctx, id, dir)
 }
 
 // ServerFileAccess reads who owns files, and their permissions.
-func (a *App) ServerFileAccess(id, dir string, names []string) (servers.FileAccess, error) {
-	return a.servers.ReadAccess(a.ctx, id, dir, names)
+func (a *App) ServerFileAccess(ctx context.Context, id, dir string, names []string) (servers.FileAccess, error) {
+	return a.files(ctx).ReadAccess(a.ctx, id, dir, names)
 }
 
-func (a *App) ChangeServerFileAccess(id, dir string, names []string, change servers.AccessChange, sudoPassword string) error {
-	return a.servers.ChangeAccess(a.ctx, id, dir, names, change, sudoPassword)
+func (a *App) ChangeServerFileAccess(ctx context.Context, id, dir string, names []string, change servers.AccessChange, sudoPassword string) error {
+	return a.files(ctx).ChangeAccess(a.ctx, id, dir, names, change, sudoPassword)
 }
 
 // ResolveServerAccount looks up a user or group by name, or by ID when numeric.
-func (a *App) ResolveServerAccount(id, text string, group, numeric bool) (servers.Account, error) {
-	return a.servers.ResolveAccount(a.ctx, id, text, group, numeric)
+func (a *App) ResolveServerAccount(ctx context.Context, id, text string, group, numeric bool) (servers.Account, error) {
+	return a.files(ctx).ResolveAccount(a.ctx, id, text, group, numeric)
 }
 
-func (a *App) CheckServerSudo(id string) (servers.SudoAccess, error) {
-	return a.servers.CheckSudo(a.ctx, id)
+func (a *App) CheckServerSudo(ctx context.Context, id string) (servers.SudoAccess, error) {
+	return a.files(ctx).CheckSudo(a.ctx, id)
 }
 
 // CountServerTree can take some seconds.
-func (a *App) CountServerTree(id, dir string, names []string) (servers.TreeCount, error) {
-	return a.servers.CountTree(a.ctx, id, dir, names)
+func (a *App) CountServerTree(ctx context.Context, id, dir string, names []string) (servers.TreeCount, error) {
+	return a.files(ctx).CountTree(a.ctx, id, dir, names)
 }
 
 // CompressServerFiles and ExtractServerArchive return at once and report
 // through servers:transfer events.
-func (a *App) CompressServerFiles(id, dir string, names []string, toDir, archive string, replace bool) (servers.Transfer, error) {
-	return a.servers.CompressFiles(a.ctx, id, dir, names, toDir, archive, replace)
+func (a *App) CompressServerFiles(ctx context.Context, id, dir string, names []string, toDir, archive string, replace bool) (servers.Transfer, error) {
+	return a.files(ctx).CompressFiles(a.ctx, id, dir, names, toDir, archive, replace)
 }
 
-func (a *App) ExtractServerArchive(id, dir, name, toDir, folder string) (servers.Transfer, error) {
-	return a.servers.ExtractArchive(a.ctx, id, dir, name, toDir, folder)
+func (a *App) ExtractServerArchive(ctx context.Context, id, dir, name, toDir, folder string) (servers.Transfer, error) {
+	return a.files(ctx).ExtractArchive(a.ctx, id, dir, name, toDir, folder)
 }
 
-func (a *App) ReadServerTextFile(id, file string) (servers.TextFile, error) {
-	return a.servers.ReadTextFile(a.ctx, id, file)
+func (a *App) ReadServerTextFile(ctx context.Context, id, file string) (servers.TextFile, error) {
+	return a.files(ctx).ReadTextFile(a.ctx, id, file)
 }
 
 // ReadServerImage returns the file as base64.
-func (a *App) ReadServerImage(id, file string) (string, error) {
-	raw, err := a.servers.ReadImageFile(a.ctx, id, file)
+func (a *App) ReadServerImage(ctx context.Context, id, file string) (string, error) {
+	raw, err := a.files(ctx).ReadImageFile(a.ctx, id, file)
 	return base64.StdEncoding.EncodeToString(raw), err
 }
 
-func (a *App) SaveServerTextFile(id, file, text string, opened servers.TextFile, force bool) (servers.TextFile, error) {
-	return a.servers.SaveTextFile(a.ctx, id, file, text, opened, force)
+func (a *App) SaveServerTextFile(ctx context.Context, id, file, text string, opened servers.TextFile, force bool) (servers.TextFile, error) {
+	return a.files(ctx).SaveTextFile(a.ctx, id, file, text, opened, force)
 }
 
 // DeleteServerFiles returns at once; like every transfer it reports through
 // servers:transfer events.
-func (a *App) DeleteServerFiles(id, dir string, names []string) (servers.Transfer, error) {
-	return a.servers.DeleteFiles(a.ctx, id, dir, names)
+func (a *App) DeleteServerFiles(ctx context.Context, id, dir string, names []string) (servers.Transfer, error) {
+	return a.files(ctx).DeleteFiles(a.ctx, id, dir, names)
 }
 
 // CountHiddenServerFiles looks into the folders among names, which can take
 // some seconds.
-func (a *App) CountHiddenServerFiles(id, dir string, names []string) (servers.HiddenItems, error) {
-	return a.servers.CountHidden(a.ctx, id, dir, names)
+func (a *App) CountHiddenServerFiles(ctx context.Context, id, dir string, names []string) (servers.HiddenItems, error) {
+	return a.files(ctx).CountHidden(a.ctx, id, dir, names)
 }
 
 // FreeServerSpace is -1 where the place does not say.
-func (a *App) FreeServerSpace(id, dir string) (int64, error) {
-	return a.servers.FreeSpace(a.ctx, id, dir)
+func (a *App) FreeServerSpace(ctx context.Context, id, dir string) (int64, error) {
+	return a.files(ctx).FreeSpace(a.ctx, id, dir)
 }
 
-func (a *App) CheckServerTransfer(request servers.TransferRequest) ([]string, error) {
-	return a.servers.TransferConflicts(a.ctx, request)
+func (a *App) CheckServerTransfer(ctx context.Context, request servers.TransferRequest) ([]string, error) {
+	return a.files(ctx).TransferConflicts(a.ctx, request)
 }
 
-func (a *App) StartServerTransfer(request servers.TransferRequest) (servers.Transfer, error) {
-	return a.servers.StartTransfer(a.ctx, request)
+func (a *App) StartServerTransfer(ctx context.Context, request servers.TransferRequest) (servers.Transfer, error) {
+	return a.files(ctx).StartTransfer(a.ctx, request)
 }
 
-func (a *App) ListServerTransfers() []servers.Transfer {
-	return a.servers.Transfers()
+func (a *App) ListServerTransfers(ctx context.Context) []servers.Transfer {
+	return a.files(ctx).Transfers()
 }
 
-func (a *App) CancelServerTransfer(id string) error {
-	return a.servers.CancelTransfer(id)
+func (a *App) CancelServerTransfer(ctx context.Context, id string) error {
+	return a.files(ctx).CancelTransfer(id)
 }
 
-func (a *App) PauseServerTransfer(id string) error {
-	return a.servers.PauseTransfer(id)
+func (a *App) PauseServerTransfer(ctx context.Context, id string) error {
+	return a.files(ctx).PauseTransfer(id)
 }
 
-func (a *App) RetryServerTransfer(id string) (servers.Transfer, error) {
-	return a.servers.RetryTransfer(a.ctx, id)
+func (a *App) RetryServerTransfer(ctx context.Context, id string) (servers.Transfer, error) {
+	return a.files(ctx).RetryTransfer(a.ctx, id)
 }
 
-func (a *App) RemoveServerTransfer(id string) error {
-	return a.servers.RemoveTransfer(id)
+func (a *App) RemoveServerTransfer(ctx context.Context, id string) error {
+	return a.files(ctx).RemoveTransfer(id)
 }
 
 // LocalSelection is what the user picked or dropped, by the folder it is in.
@@ -407,11 +408,11 @@ func (a *App) PickDownloadFolder() (string, error) {
 // WatchFileDrops reports files dropped from the desktop onto an element marked
 // with data-file-drop-target, by that element's id. It is no method, so that it
 // does not become a binding.
-func WatchFileDrops(a *App, window *application.WebviewWindow) {
+func WatchFileDrops(window *application.WebviewWindow) {
 	window.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
 		target := e.Context().DropTargetDetails()
 		if files := e.Context().DroppedFiles(); target != nil && len(files) > 0 {
-			a.emit("servers:files-dropped", target.ElementID, groupByFolder(files))
+			dispatch(window, "servers:files-dropped", target.ElementID, groupByFolder(files))
 		}
 	})
 }

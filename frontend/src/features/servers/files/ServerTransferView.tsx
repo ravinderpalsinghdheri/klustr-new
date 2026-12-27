@@ -234,13 +234,14 @@ function LinkState({ link, connecting }: { link: FileLink | undefined; connectin
   )
 }
 
-function ConnectForm({
-  server, login, link, connecting, onChange, onConnect,
+export function ConnectForm({
+  server, login, link, connecting, sftpOnly, onChange, onConnect,
 }: {
   server: Server
   login: FileLogin
   link: FileLink | undefined
   connecting: boolean
+  sftpOnly?: boolean
   onChange: (login: FileLogin) => void
   onConnect: (login: FileLogin, secret: string) => void
 }) {
@@ -273,7 +274,7 @@ function ConnectForm({
         }}
       >
         {link?.failure && !connecting && <LinkDiagnostics link={link} failure={link.failure} serverName={server.name} />}
-        <LabeledField label="Protocol">
+        {!sftpOnly && <LabeledField label="Protocol">
           <OptionSelect
             label="Protocol"
             options={PROTOCOLS}
@@ -281,7 +282,7 @@ function ConnectForm({
             disabled={connecting}
             onChange={(protocol) => onChange(standardLogin(server, protocol))}
           />
-        </LabeledField>
+        </LabeledField>}
         <div className="grid grid-cols-[1fr_6rem] gap-3">
           <LabeledField label="Host name or IP address">
             <Input value={login.host} disabled={sftp || connecting} spellCheck={false} autoComplete="off" onChange={(e) => set({ host: e.target.value })} />

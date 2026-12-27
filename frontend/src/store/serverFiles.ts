@@ -11,15 +11,16 @@ export type { FileEntry, FileLink, Transfer }
 // because they outlive the view: a copy goes on, and both folders stay open,
 // while the user looks at something else.
 
-// left and right belong to the file manager, local and remote to the window of one server.
-export type Side = 'left' | 'right' | 'local' | 'remote'
-const ACROSS: Record<Side, Side> = { left: 'right', right: 'left', local: 'remote', remote: 'local' }
+// left and right belong to the file manager, local and remote to the window of
+// one server, first and second to the Dedicated FTP/SFTP window.
+export type Side = 'left' | 'right' | 'local' | 'remote' | 'first' | 'second'
+const ACROSS: Record<Side, Side> = { left: 'right', right: 'left', local: 'remote', remote: 'local', first: 'second', second: 'first' }
 export const SIDES = Object.keys(ACROSS) as Side[]
 export const otherSide = (side: Side): Side => ACROSS[side]
 
-// Hidden files are shown or not only in the FTP / SFTP window, and that is
+// Hidden files are shown or not only in the two FTP / SFTP windows, and that is
 // remembered for a server whatever the protocol, and for this computer ('').
-export const canHide = (side: Side) => side === 'local' || side === 'remote'
+export const canHide = (side: Side) => side !== 'left' && side !== 'right'
 const placeKey = (serverId: string | null) => (serverId ?? '').replace(/^s?ftp:/, '')
 const HIDDEN_KEY = 'klustr.files.showHidden'
 function readShowHidden(): string[] {
@@ -54,7 +55,7 @@ export type Pane = {
   sort: Sort
 }
 
-const EMPTY: Pane = {
+export const EMPTY: Pane = {
   serverId: null, path: '', home: '', entries: [], loaded: false, loading: false, error: null, back: [], forward: [],
   selected: [], anchor: null, query: '', sort: { key: 'name', desc: false },
 }
@@ -72,6 +73,8 @@ type State = {
   patch: (side: Side, next: Partial<Pane>) => void
   toggleHidden: (side: Side) => void
   setServer: (side: Side, serverId: string) => void
+  // Puts another panel in place of one and returns the one before.
+  swap: (side: Side, next: Pane) => Pane
   // Shows a file link in the FTP / SFTP window, in the folder it was left in.
   showLink: (id: string) => void
   // Forgets the folders of the FTP / SFTP window and what was left of a link.
@@ -93,7 +96,7 @@ type State = {
 }
 
 // The latest request of each panel; an answer to an earlier one is dropped.
-const requests: Record<Side, number> = { left: 0, right: 0, local: 0, remote: 0 }
+const requests: Record<Side, number> = { left: 0, right: 0, local: 0, remote: 0, first: 0, second: 0 }
 
 // The remote panel of each link that is not on screen.
 const parked = new Map<string, Pane>()
@@ -139,7 +142,7 @@ export const useServerFiles = create<State>((set, get) => {
       const same = pane.path === listing.path
       rememberFolders(serverId, listing.path, listing.entries)
       // Only the Files page lists recent folders, and it has neither of these.
-      const listed = serverId !== '' && !serverId.startsWith('ftp:')
+      const listed = serverId !== '' && !serverId.startsWith('ftp:') && side !== 'first' && side !== 'second'
       if (!same && path !== '' && listed) useFolderPlaces.getState().visited(serverId, listing.path)
       patch(side, {
         selected: same ? pane.selected.filter((name) => names.has(name)) : [],
@@ -169,7 +172,7 @@ export const useServerFiles = create<State>((set, get) => {
   }
 
   return {
-    panes: { left: EMPTY, right: EMPTY, local: { ...EMPTY, serverId: '' }, remote: EMPTY },
+    panes: { left: EMPTY, right: EMPTY, local: { ...EMPTY, serverId: '' }, remote: EMPTY, first: { ...EMPTY, serverId: '' }, second: EMPTY },
     ratio: 0.5,
     transfers: [],
     links: {},
@@ -178,8 +181,11 @@ export const useServerFiles = create<State>((set, get) => {
     patch,
     toggleHidden: (side) => {
       const key = placeKey(get().panes[side].serverId)
+      const on = get().showHidden.includes(key)
+      // The other window saves here too.
+      const others = readShowHidden().filter((k) => k !== key)
       set((s) => {
-        const showHidden = s.showHidden.includes(key) ? s.showHidden.filter((k) => k !== key) : [...s.showHidden, key]
+        const showHidden = on ? others : [...others, key]
         return { showHidden, panes: { ...s.panes, [side]: unselectHidden({ ...s, showHidden }, side) } }
       })
       try {
@@ -191,6 +197,12 @@ export const useServerFiles = create<State>((set, get) => {
     setServer: (side, serverId) => {
       requests[side]++
       patch(side, { ...EMPTY, serverId, sort: get().panes[side].sort })
+    },
+    swap: (side, next) => {
+      const before = get().panes[side]
+      requests[side]++
+      patch(side, { ...next, loading: false })
+      return before
     },
     showLink: (id) => {
       const { remote } = get().panes
