@@ -12,6 +12,7 @@ import { useUIStore } from '@/store/ui'
 import { readServerRefresh, SERVER_REFRESH_KEY } from '@/store/ui.persistence'
 import { AllServersView } from './AllServersView'
 import { GroupsView } from './GroupsView'
+import { connectionHealth } from './health'
 import { KeysView } from './KeysView'
 import { PowerDialog } from './PowerDialog'
 import { ServerDialog } from './ServerDialog'
@@ -391,21 +392,17 @@ it('keeps the key of a server when it is not in the saved list', async () => {
   expect(mocked.updateServer).toHaveBeenCalledWith(expect.objectContaining({ keyPath: '/old/key' }))
 })
 
-it('shows the connection of every server in the status bar', async () => {
-  useServersStore.setState({
-    servers: ['full', 'out', 'bad', 'key', 'new'].map((id) => server(id)),
-    status: {
-      full: reading(),
-      out: reading({ state: 'disconnected' }),
-      bad: reading({ state: 'auth' }),
-      key: reading({ state: 'hostkey' }),
-    },
-  })
+it('names the connection alone, whatever the disks say', () => {
+  const states = [reading(), reading({ state: 'disconnected' }), reading({ state: 'auth' }), reading({ state: 'hostkey' }), undefined]
+  expect(states.map((s) => connectionHealth(s).label)).toEqual(['Online', 'Offline', 'Offline', 'Confirm key', 'Checking…'])
+})
+
+it('counts servers in the status bar without naming them', async () => {
+  useServersStore.setState({ servers: [server('full'), server('out')], status: { full: reading(), out: reading({ state: 'offline' }) } })
   await render(<ServersStatusBar />)
-  const items = () => [...container.querySelectorAll('li')].map((li) => li.textContent)
-  expect(items()).toEqual(['fullOnline', 'outOffline', 'badOffline', 'keyConfirm key', 'newChecking…'])
+  expect(container.textContent).toBe('1 of 2 servers reachable0 SSH sessions open')
   await act(async () => useServersStore.setState((s) => ({ status: { ...s.status, full: reading({ state: 'offline' }) } })))
-  expect(items()[0]).toBe('fullOffline')
+  expect(container.textContent).toContain('0 of 2 servers reachable')
 })
 
 it('changes, remembers and shows the refresh interval', async () => {

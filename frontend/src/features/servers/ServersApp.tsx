@@ -9,12 +9,11 @@ import { ThemePicker } from '@/features/_shared/ThemePicker'
 import { DedicatedShellButton } from '@/features/shell/DedicatedShellButton'
 import { api } from '@/lib/api'
 import { EventsOn } from '@/lib/runtime'
-import { cn } from '@/lib/utils'
 import { selectOpenSessions, useServersStore, type ServerTask } from '@/store/servers'
 import { useServerFiles, type FileLink, type Transfer } from '@/store/serverFiles'
 import { useUIStore } from '@/store/ui'
 import { AllServersView } from './AllServersView'
-import { connectionHealth, HEALTH_DOT, HEALTH_TEXT, isReachable } from './health'
+import { isReachable } from './health'
 import { announceTransfer } from './files/transferText'
 import { FilesView } from './files/FilesView'
 import { ServerTransferView } from './files/ServerTransferView'
@@ -141,24 +140,6 @@ export function ServersStatusBar() {
   const reachable = servers.filter((s) => isReachable(status[s.id])).length
   return (
     <footer className="flex h-6 shrink-0 items-center gap-3 border-t border-border bg-background px-3 text-[10px] text-muted-foreground">
-      {servers.length > 0 && (
-        <ul aria-label="Server connections" className="flex min-w-0 items-center gap-3 overflow-x-auto [scrollbar-width:none]">
-          {servers.map((s) => {
-            const health = connectionHealth(status[s.id])
-            return (
-              <li
-                key={s.id}
-                className="inline-flex shrink-0 items-center gap-1.5"
-                title={health.detail ? `${s.name}: ${health.detail}` : s.name}
-              >
-                <span aria-hidden className={cn('inline-block size-2 rounded-full', HEALTH_DOT[health.kind])} />
-                <span className="max-w-40 truncate font-medium">{s.name}</span>
-                <span className={cn('font-mono', HEALTH_TEXT[health.kind])}>{health.label}</span>
-              </li>
-            )
-          })}
-        </ul>
-      )}
       <span className="inline-flex shrink-0 items-center gap-1.5">
         <Server className="size-3" />
         {reachable} of {servers.length} servers reachable
