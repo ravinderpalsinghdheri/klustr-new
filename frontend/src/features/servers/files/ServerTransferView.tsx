@@ -9,12 +9,14 @@ import { isOverlayOpen } from '@/lib/dom'
 import { formatTimestamp } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { isActive, useServerFiles, type FileLink, type Side } from '@/store/serverFiles'
+import { pendingOf } from '@/store/serverEdits'
 import { serverById, useServersStore, type Server } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
 import { HEALTH_DOT, HEALTH_TEXT } from '../health'
 import { OptionSelect } from '../OptionSelect'
 import { LabeledField } from '../parts'
 import { TransferPane } from './FilePane'
+import { LeaveEditsDialog } from './EditDialogs'
 import { FileWorkspace } from './FilesView'
 import { plural } from './fileInfo'
 import { LinkDiagnostics, LinkHistoryDialog } from './LinkDiagnostics'
@@ -40,6 +42,7 @@ function TransferWindow({ server }: { server: Server }) {
   const [connecting, setConnecting] = useState(false)
   const [history, setHistory] = useState(false)
   const [leaving, setLeaving] = useState(false)
+  const [asking, setAsking] = useState(false)
   const busyRef = useRef(false)
   const leavingRef = useRef(false)
   const id = linkId(server.id, login.protocol)
@@ -186,7 +189,7 @@ function TransferWindow({ server }: { server: Server }) {
             className="text-destructive hover:text-destructive"
             title="Ends this file connection and closes the window. Monitoring and shells stay connected."
             disabled={leaving}
-            onClick={() => void disconnect()}
+            onClick={() => (pendingOf(id).length > 0 ? setAsking(true) : void disconnect())}
           >
             <Unplug />
             Disconnect
@@ -205,6 +208,7 @@ function TransferWindow({ server }: { server: Server }) {
           />
         )}
       </FileWorkspace>
+      {asking && <LeaveEditsDialog action="Disconnect" linkId={id} onLeave={disconnect} onClose={() => setAsking(false)} />}
       {history && <LinkHistoryDialog serverId={server.id} serverName={server.name} onClose={() => setHistory(false)} />}
     </section>
   )

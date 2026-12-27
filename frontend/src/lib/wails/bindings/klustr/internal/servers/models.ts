@@ -74,6 +74,35 @@ export interface Disk {
 }
 
 /**
+ * Edit is a server file open in an application.
+ */
+export interface Edit {
+    "id": string;
+    "linkId": string;
+    "serverId": string;
+    "server": string;
+
+    /**
+     * File is on the server, and Local its copy on this computer.
+     */
+    "file": string;
+    "local": string;
+    "appId": string;
+    "appName": string;
+    "state": string;
+    "problem": string;
+
+    /**
+     * Left is set on what an earlier run could not upload. That waits for the
+     * user, or for the file to be saved again.
+     */
+    "left": boolean;
+    "lastSaved": string;
+    "lastSynced": string;
+    "revision": number;
+}
+
+/**
  * FileAccess is what the permissions dialog needs to know about a place.
  */
 export interface FileAccess {

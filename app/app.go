@@ -7,6 +7,7 @@ import (
 	"os"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"klustr/internal/apps"
@@ -40,6 +41,9 @@ type App struct {
 	// shells holds back the output of a server shell, by its id, until the
 	// frontend listens for it.
 	shells sync.Map
+	// main is the main window, and closing is set once it may close.
+	main    *application.WebviewWindow
+	closing atomic.Bool
 }
 
 func New() *App {
@@ -115,6 +119,10 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 	a.servers.SetFileLinkCallback(func(l servers.FileLink) {
 		a.emit("servers:files-link", l)
 	})
+	a.servers.SetEditCallback(func(e servers.Edit) {
+		a.emit("servers:edit", e)
+	})
+	go a.servers.AdoptEdits()
 	a.servers.SetConnectionCallback(func(id string) {
 		a.emit("servers:connection", id)
 	})

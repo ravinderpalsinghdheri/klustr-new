@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -44,12 +45,28 @@ type Manager struct {
 	onTransfer    func(Transfer)
 	transferSlots chan struct{}
 
+	// edits are the server files open in other applications, and editsDir is where
+	// their copies are.
+	edits        []*edit
+	editsDir     string
+	editEvery    time.Duration
+	editRevision atomic.Int64
+	onEdit       func(Edit)
+	adopting     *time.Timer
+	opening      sync.Mutex
+
 	keepAlive time.Duration
 
 	terminals *terminalManager
 }
 
-func NewManager() *Manager { return newManagerAt(defaultDir()) }
+func NewManager() *Manager {
+	m := newManagerAt(defaultDir())
+	if cache, err := os.UserCacheDir(); err == nil {
+		m.editsDir = filepath.Join(cache, "klustr", "edits")
+	}
+	return m
+}
 
 func newManagerAt(dir string) *Manager {
 	m := &Manager{
@@ -60,6 +77,8 @@ func newManagerAt(dir string) *Manager {
 		terminals: newTerminalManager(),
 		keepAlive: keepAlive,
 		linkRetry: time.Second,
+		editsDir:  filepath.Join(dir, "edits"),
+		editEvery: time.Second,
 		history:   &linkHistory{path: historyPath(dir)},
 
 		transferSlots: make(chan struct{}, maxRunningTransfers),
@@ -318,6 +337,7 @@ func (m *Manager) conn(id string) *conn {
 // Shutdown closes every shell and connection.
 func (m *Manager) Shutdown() {
 	m.terminals.stopAll()
+	m.stopEdits()
 	m.stopTransfers()
 	m.dropLinks("")
 	m.mu.Lock()

@@ -3,20 +3,23 @@ import { toast } from 'sonner'
 import { api, type ServersTransferRequest } from '@/lib/api'
 import { EventsOn } from '@/lib/runtime'
 import { otherSide, useServerFiles, type FileEntry, type Side } from '@/store/serverFiles'
-import { allApps, choiceFor, EDITOR, isBuiltIn, typeOf, useInstalledApps, useOpenWith, VIEWER, type Chosen } from '@/store/openWith'
+import { allApps, choiceFor, EDITOR, isBuiltIn, remoteChoice, typeOf, useInstalledApps, useOpenWith, type Chosen } from '@/store/openWith'
 import { useServersStore } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
 import { CompressDialog, ExtractDialog } from './ArchiveDialogs'
 import { copyPaths } from './copyPath'
 import { CopyDialog } from './CopyDialog'
 import { ConflictDialog, DeleteDialog, HiddenItemsDialog, NameDialog } from './FileDialogs'
-import { isFolder, joinPath, placeKind, placeOf } from './fileInfo'
+import { baseName, isFolder, joinPath, placeKind, placeOf } from './fileInfo'
 import { FilePane } from './FilePane'
 import { ImageDialog, TextFileDialog } from './FileViewer'
 import { ChooseAppDialog, DefaultAppsDialog } from './OpenWithDialogs'
 import { isPathCommand, openCommand, type Command } from './paneActions'
 import { PermissionsDialog } from './PermissionsDialog'
 import { TransferList } from './TransferList'
+import { EditingList } from './EditingList'
+import { ConfirmDialog } from '../parts'
+import { useServerEdits } from '@/store/serverEdits'
 
 type Shown = { command: Command; side: Side; entries: FileEntry[] }
 type Conflict = { request: ServersTransferRequest; names: string[] }
@@ -44,6 +47,8 @@ export function FilesView() {
 // Two panels, what can be done in and between them, and the transfers below.
 export function FileWorkspace({ pair, children }: { pair: [Side, Side]; children: (props: PaneProps) => React.ReactNode }) {
   const [shown, setShown] = useState<Shown | null>(null)
+  // A file that is only opened elsewhere after a question.
+  const [large, setLarge] = useState<{ app: Chosen; file: string; linkId: string } | null>(null)
   const [conflicts, setConflicts] = useState<Conflict[]>([])
   const [folders, setFolders] = useState<ServersTransferRequest[]>([])
   const servers = useServersStore((s) => s.servers)
@@ -96,24 +101,35 @@ export function FileWorkspace({ pair, children }: { pair: [Side, Side]; children
     [upload, pair],
   )
 
-  // A double click: the default application on this computer, and on a server
-  // what Nemesis has itself.
+  // The file itself on this computer, and a copy of one on a server.
+  const openIn = async (app: Chosen, linkId: string, file: string, anySize = false) => {
+    if (linkId === '') return api.openLocalFile(app.id, file)
+    const loading = toast.loading(`Opening ${baseName(file)} in ${app.name}…`)
+    try {
+      useServerEdits.getState().apply(await api.openServerFileWith(linkId, file, app.id, app.name, anySize))
+    } catch (e) {
+      if (!String(e).includes('larger than 20 MB')) throw e
+      setLarge({ app, file, linkId })
+    } finally {
+      toast.dismiss(loading)
+    }
+  }
+
+  // A double click: the default application, and without one on a server what
+  // Nemesis has itself.
   const openFile = async (side: Side, entries: FileEntry[]) => {
     const { serverId, path } = useServerFiles.getState().panes[side]
     const { name } = entries[0]
     const { defaults, added } = useOpenWith.getState()
-    if (serverId !== '') {
-      const command = openCommand(entries[0])
-      setShown({ command: command === 'edit' && defaults[typeOf(name)]?.id === VIEWER.id ? 'view' : command, side, entries })
-      return
-    }
-    await useInstalledApps.getState().load()
-    const { apps, systemDefaults } = useInstalledApps.getState()
-    const { app, missing } = choiceFor(typeOf(name), allApps(apps, added), systemDefaults, defaults)
+    const type = typeOf(name)
+    if (serverId === '' || Object.hasOwn(defaults, type)) await useInstalledApps.getState().load()
+    const { apps: found, systemDefaults } = useInstalledApps.getState()
+    const apps = allApps(found, added)
+    const { app, missing } = serverId === '' ? choiceFor(type, apps, systemDefaults, defaults) : remoteChoice(type, apps, defaults)
     if (missing) toast.warning(`${missing} is not installed any more`, { description: app ? `${name} opens with ${app.name} instead.` : undefined })
-    if (!app) setShown({ command: 'chooseApp', side, entries })
+    if (!app) setShown({ command: serverId === '' ? 'chooseApp' : openCommand(entries[0]), side, entries })
     else if (isBuiltIn(app.id)) setShown({ command: app.id === EDITOR.id ? 'edit' : 'view', side, entries })
-    else await api.openLocalFile(app.id, joinPath(path, name))
+    else await openIn(app, serverId ?? '', joinPath(path, name))
   }
 
   const onCommand = async (side: Side, command: Command, entries: FileEntry[]) => {
@@ -122,7 +138,11 @@ export function FileWorkspace({ pair, children }: { pair: [Side, Side]; children
     try {
       if (command === 'open') await go(side, joinPath(pane.path, entries[0].name))
       else if (command === 'openFile') await openFile(side, entries)
-      else if (command.startsWith('with:')) await api.openLocalFile(command.slice('with:'.length), joinPath(pane.path, entries[0].name))
+      else if (command.startsWith('with:')) {
+        const id = command.slice('with:'.length)
+        const app = allApps(useInstalledApps.getState().apps, useOpenWith.getState().added).find((a) => a.id === id)
+        await openIn({ id, name: app?.name ?? 'the application' }, pane.serverId ?? '', joinPath(pane.path, entries[0].name))
+      }
       else if (command === 'refresh') await refresh(side)
       else if (command === 'copy') copy(side)
       else if (isPathCommand(command)) await copyPaths(command, pane.path, pane.home, entries.map((e) => e.name))
@@ -146,9 +166,20 @@ export function FileWorkspace({ pair, children }: { pair: [Side, Side]; children
       <Panels pair={pair}>
         {(side) => children({ side, onCommand: (...args) => void onCommand(...args), onDropFrom: copy })}
       </Panels>
+      {pair.includes('remote') && <EditingList />}
       <TransferList />
       {shown?.command === 'copyTo' && <CopyDialog side={shown.side} entries={shown.entries} onStart={start} onClose={() => setShown(null)} />}
-      {shown && shown.command !== 'copyTo' && <CommandDialog key={`${shown.command}-${shown.side}`} {...shown} onClose={() => setShown(null)} />}
+      {shown && shown.command !== 'copyTo' && <CommandDialog key={`${shown.command}-${shown.side}`} {...shown} openIn={openIn} onClose={() => setShown(null)} />}
+      {large && (
+        <ConfirmDialog
+          title={`Open ${baseName(large.file)}?`}
+          action="Open"
+          onConfirm={() => void openIn(large.app, large.linkId, large.file, true).catch((e) => toast.error(String(e)))}
+          onClose={() => setLarge(null)}
+        >
+          It is larger than 20 MB. It is copied to this computer first, and uploaded whole every time you save it.
+        </ConfirmDialog>
+      )}
       {folder && !conflict && (
         <HiddenItemsDialog
           key={JSON.stringify(folder)}
@@ -176,7 +207,9 @@ export function FileWorkspace({ pair, children }: { pair: [Side, Side]; children
   )
 }
 
-function CommandDialog({ command, side, entries, onClose }: Shown & { onClose: () => void }) {
+type OpenIn = (app: Chosen, linkId: string, file: string) => Promise<void>
+
+function CommandDialog({ command, side, entries, openIn, onClose }: Shown & { openIn: OpenIn; onClose: () => void }) {
   // The folder the dialog was opened for, wherever the panel goes meanwhile.
   const [{ serverId, path, home, entries: all }] = useState(() => useServerFiles.getState().panes[side])
   const servers = useServersStore((s) => s.servers)
@@ -189,7 +222,7 @@ function CommandDialog({ command, side, entries, onClose }: Shown & { onClose: (
   const shownAs = builtIn ?? command
   // One of the two built in ones takes the place of the dialog.
   const openChosen = async (app: Chosen) => {
-    if (!isBuiltIn(app.id)) return api.openLocalFile(app.id, joinPath(path, entries[0].name))
+    if (!isBuiltIn(app.id)) return openIn(app, server.id, joinPath(path, entries[0].name))
     setBuiltIn(app.id === EDITOR.id ? 'edit' : 'view')
     return false
   }

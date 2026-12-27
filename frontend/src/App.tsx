@@ -100,6 +100,7 @@ import { PortForwardIndicator } from '@/features/portforward/PortForwardIndicato
 import { TerminalButton } from '@/features/terminal/TerminalButton'
 import { TerminalDrawer } from '@/features/terminal/TerminalDrawer'
 import { ServersApp } from '@/features/servers/ServersApp'
+import { EditsHost } from '@/features/servers/files/EditDialogs'
 import { DatabasesApp } from '@/features/databases/DatabasesApp'
 import { useDatabaseMonitor } from '@/features/databases/useDatabaseMonitor'
 import { DedicatedShellButton } from '@/features/shell/DedicatedShellButton'
@@ -326,6 +327,7 @@ function App() {
         </div>
       )}
       {workspace === 'databases' && <DatabasesApp />}
+      <EditsHost />
     </>
   )
 }

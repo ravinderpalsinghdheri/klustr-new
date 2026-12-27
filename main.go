@@ -52,6 +52,7 @@ func main() {
 	})
 
 	app.WatchFileDrops(a, window)
+	app.AskAboutEdits(a, window)
 	app.ReleaseWithMainWindow(a, shells, window)
 
 	if runtime.GOOS == "darwin" {

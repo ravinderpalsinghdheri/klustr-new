@@ -134,6 +134,14 @@ export function allApps(found: AppsApp[], added: AppsApp[]): AppsApp[] {
 
 export type Choice = { app: Chosen | null; missing?: string }
 
+// The same on a server, where only what the user chose replaces Nemesis itself.
+// null is a picture or another file Nemesis has no text for.
+export function remoteChoice(type: string, apps: AppsApp[], defaults: Record<string, Chosen>): Choice {
+  const own = Object.hasOwn(defaults, type) ? defaults[type] : undefined
+  if (own && (isBuiltIn(own.id) || apps.some((a) => a.id === own.id))) return { app: own }
+  return { app: isTextType(type) ? EDITOR : null, missing: own?.name }
+}
+
 // What opens a file of this type on this computer. missing names a default that
 // is not installed any more, which something else then stands in for.
 export function choiceFor(type: string, apps: AppsApp[], systemDefaults: Record<string, string>, defaults: Record<string, Chosen>): Choice {

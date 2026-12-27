@@ -148,6 +148,20 @@ export function CloseFileLink(id: string): $CancellablePromise<servers$0.FileLin
 }
 
 /**
+ * CloseMainWindow closes it without asking about edits again.
+ */
+export function CloseMainWindow(): $CancellablePromise<void> {
+    return $Call.ByID(610045282);
+}
+
+/**
+ * CloseServerEdit deletes the copy, also when it was not uploaded.
+ */
+export function CloseServerEdit(id: string): $CancellablePromise<void> {
+    return $Call.ByID(879251648, id);
+}
+
+/**
  * CompressServerFiles and ExtractServerArchive return at once and report
  * through servers:transfer events.
  */
@@ -239,6 +253,13 @@ export function FetchMetricsServerManifest(): $CancellablePromise<string> {
  */
 export function FileLinkHistory(serverID: string): $CancellablePromise<servers$0.LinkEvent[] | null> {
     return $Call.ByID(1566180069, serverID);
+}
+
+/**
+ * FlushServerEdits waits, and returns what could not be uploaded.
+ */
+export function FlushServerEdits(ids: string[] | null): $CancellablePromise<servers$0.Edit[] | null> {
+    return $Call.ByID(511742595, ids);
 }
 
 export function ForgetServerHostKey(id: string): $CancellablePromise<void> {
@@ -811,6 +832,14 @@ export function IsMetricsServerKlustrManaged(contextName: string): $CancellableP
     return $Call.ByID(1094183081, contextName);
 }
 
+/**
+ * KeepServerEdit asks for a folder and saves the copy there. It returns "" when
+ * the user cancels.
+ */
+export function KeepServerEdit(id: string): $CancellablePromise<string> {
+    return $Call.ByID(1580870011, id);
+}
+
 export function ListAPIServices(name: string): $CancellablePromise<kube$0.APIServiceInfo[] | null> {
     return $Call.ByID(2578789235, name);
 }
@@ -1335,6 +1364,10 @@ export function ListSecrets(name: string, $namespace: string): $CancellablePromi
     return $Call.ByID(1660819166, name, $namespace);
 }
 
+export function ListServerEdits(): $CancellablePromise<servers$0.Edit[] | null> {
+    return $Call.ByID(2632728191);
+}
+
 /**
  * ListServerFiles reads a folder; dir "" is the user's home. In this and the
  * calls below, id is a connected server, a file link, or "" for this computer.
@@ -1491,6 +1524,14 @@ export function OpenLocalTerminal(contextName: string, cols: number, rows: numbe
 
 export function OpenPodExecInSystemTerminal(contextName: string, $namespace: string, podName: string, container: string, shellPath: string, appID: string): $CancellablePromise<void> {
     return $Call.ByID(1881445131, contextName, $namespace, podName, container, shellPath, appID);
+}
+
+/**
+ * OpenServerFileWith opens a file of a server with an application, as a copy
+ * whose changes are uploaded. A large one needs large.
+ */
+export function OpenServerFileWith(linkID: string, file: string, appID: string, appName: string, large: boolean): $CancellablePromise<servers$0.Edit> {
+    return $Call.ByID(2259316532, linkID, file, appID, appName, large);
 }
 
 /**
@@ -1658,6 +1699,10 @@ export function RenewCertificate(contextName: string, $namespace: string, name: 
 
 export function ReplaceKubeconfig(contextName: string, source: kube$0.KubeconfigSource, sourceContext: string): $CancellablePromise<void> {
     return $Call.ByID(2373649732, contextName, source, sourceContext);
+}
+
+export function ReplaceWithServerEdit(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1456473800, id);
 }
 
 export function RerunTektonPipelineRun(contextName: string, $namespace: string, name: string): $CancellablePromise<string> {
@@ -1933,6 +1978,14 @@ export function UpdateServer(server: servers$0.Server): $CancellablePromise<serv
 
 export function UpgradeHelmRelease(opts: kube$0.HelmInstallOptions): $CancellablePromise<kube$0.HelmDryRunResult | null> {
     return $Call.ByID(3162258084, opts);
+}
+
+/**
+ * UploadServerEdit and ReplaceWithServerEdit return at once and report through
+ * servers:edit events.
+ */
+export function UploadServerEdit(id: string): $CancellablePromise<void> {
+    return $Call.ByID(656217967, id);
 }
 
 export function Version(): $CancellablePromise<string> {

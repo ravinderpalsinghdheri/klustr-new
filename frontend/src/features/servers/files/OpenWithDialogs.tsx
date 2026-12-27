@@ -38,8 +38,10 @@ function RefreshButton() {
 }
 
 // Picks an application for a type of file, to open one file or as its default.
-export function ChooseAppDialog({ type, onOpen, onClose }: {
+export function ChooseAppDialog({ type, external, onOpen, onClose }: {
   type: string
+  // Leaves out what is built into Nemesis.
+  external?: boolean
   // Absent when only the default is to be set.
   // false keeps what is on screen, as in FormDialog.
   onOpen?: (app: Chosen) => Promise<false | void>
@@ -54,7 +56,7 @@ export function ChooseAppDialog({ type, onOpen, onClose }: {
   const label = typeLabel(type)
 
   const best = suited(type, apps, systemDefault(type, { apps, systemDefaults })?.id)
-  const builtIn = isTextType(type) ? [EDITOR, VIEWER] : []
+  const builtIn = isTextType(type) && !external ? [EDITOR, VIEWER] : []
   const matches = (a: Chosen) => a.name.toLowerCase().includes(query.trim().toLowerCase())
   const groups: { title: string; list: (Chosen & Partial<AppsApp>)[] }[] = [
     { title: `Recommended for ${label}`, list: [...best, ...builtIn].filter(matches) },
@@ -75,7 +77,7 @@ export function ChooseAppDialog({ type, onOpen, onClose }: {
     <FormDialog
       wide
       title={onOpen ? 'Choose an application' : `Default application for ${label}`}
-      description={onOpen ? `To open this ${label} file.` : `For ${label} files of this computer. Files on a server open inside Nemesis.`}
+      description={onOpen ? `To open this ${label} file.` : `Opens ${label} files when you double-click them, on this computer and on servers.`}
       action={onOpen ? 'Open' : 'Set as Default'}
       disabled={!picked || !(isBuiltIn(picked.id) || apps.some((a) => a.id === picked.id))}
       onSubmit={async () => {
@@ -141,7 +143,7 @@ export function DefaultAppsDialog({ onClose }: { onClose: () => void }) {
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Default applications</DialogTitle>
-          <DialogDescription>For files of this computer; files on a server open inside Nemesis. Types that are not listed open with the application your system uses.</DialogDescription>
+          <DialogDescription>For files on this computer and on servers. Types that are not listed open with the application your system uses, and on servers inside Nemesis.</DialogDescription>
         </DialogHeader>
         <form
           className="flex gap-2"

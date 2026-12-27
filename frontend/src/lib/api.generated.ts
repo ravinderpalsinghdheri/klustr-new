@@ -421,6 +421,7 @@ export type ServersAccessChange = Strict<servers.AccessChange>
 export type ServersAccount = Strict<servers.Account>
 export type ServersCertificate = Strict<servers.Certificate>
 export type ServersDisk = Strict<servers.Disk>
+export type ServersEdit = Strict<servers.Edit>
 export type ServersFileAccess = Strict<servers.FileAccess>
 export type ServersFileEntry = Strict<servers.FileEntry>
 export type ServersFileLink = Strict<servers.FileLink>
@@ -480,6 +481,8 @@ export const generatedApi = {
   clipboardGetText: call(bindings.ClipboardGetText),
   clipboardSetText: call(bindings.ClipboardSetText),
   closeFileLink: call(bindings.CloseFileLink),
+  closeMainWindow: call(bindings.CloseMainWindow),
+  closeServerEdit: call(bindings.CloseServerEdit),
   compressServerFiles: call(bindings.CompressServerFiles),
   cordonNode: call(bindings.CordonNode),
   countHiddenServerFiles: call(bindings.CountHiddenServerFiles),
@@ -497,6 +500,7 @@ export const generatedApi = {
   extractServerArchive: call(bindings.ExtractServerArchive),
   fetchMetricsServerManifest: call(bindings.FetchMetricsServerManifest),
   fileLinkHistory: call(bindings.FileLinkHistory),
+  flushServerEdits: call(bindings.FlushServerEdits),
   forgetServerHostKey: call(bindings.ForgetServerHostKey),
   freeServerSpace: call(bindings.FreeServerSpace),
   getAPIService: call(bindings.GetAPIService),
@@ -638,6 +642,7 @@ export const generatedApi = {
   installServerKey: call(bindings.InstallServerKey),
   installServerUpdates: call(bindings.InstallServerUpdates),
   isMetricsServerKlustrManaged: call(bindings.IsMetricsServerKlustrManaged),
+  keepServerEdit: call(bindings.KeepServerEdit),
   listAPIServices: call(bindings.ListAPIServices),
   listAccessSubjects: call(bindings.ListAccessSubjects),
   listAccessibleKinds: call(bindings.ListAccessibleKinds),
@@ -768,6 +773,7 @@ export const generatedApi = {
   listRunbooks: call(bindings.ListRunbooks),
   listRuntimeClasses: call(bindings.ListRuntimeClasses),
   listSecrets: call(bindings.ListSecrets),
+  listServerEdits: call(bindings.ListServerEdits),
   listServerFiles: call(bindings.ListServerFiles),
   listServerFolders: call(bindings.ListServerFolders),
   listServerGroups: call(bindings.ListServerGroups),
@@ -804,6 +810,7 @@ export const generatedApi = {
   openLocalFile: call(bindings.OpenLocalFile),
   openLocalTerminal: call(bindings.OpenLocalTerminal),
   openPodExecInSystemTerminal: call(bindings.OpenPodExecInSystemTerminal),
+  openServerFileWith: call(bindings.OpenServerFileWith),
   openServerTerminal: call(bindings.OpenServerTerminal),
   patchDeploymentPaused: call(bindings.PatchDeploymentPaused),
   patchHPAReplicas: call(bindings.PatchHPAReplicas),
@@ -839,6 +846,7 @@ export const generatedApi = {
   renameServerFile: call(bindings.RenameServerFile),
   renewCertificate: call(bindings.RenewCertificate),
   replaceKubeconfig: call(bindings.ReplaceKubeconfig),
+  replaceWithServerEdit: call(bindings.ReplaceWithServerEdit),
   rerunTektonPipelineRun: call(bindings.RerunTektonPipelineRun),
   resizeExec: call(bindings.ResizeExec),
   resizeLocalTerminal: call(bindings.ResizeLocalTerminal),
@@ -904,5 +912,6 @@ export const generatedApi = {
   updateHelmRepos: call(bindings.UpdateHelmRepos),
   updateServer: call(bindings.UpdateServer),
   upgradeHelmRelease: call(bindings.UpgradeHelmRelease),
+  uploadServerEdit: call(bindings.UploadServerEdit),
   version: call(bindings.Version),
 }

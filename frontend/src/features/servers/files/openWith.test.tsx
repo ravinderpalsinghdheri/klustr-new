@@ -103,7 +103,7 @@ it('suggests what suits a type and falls back when a default is gone', () => {
   expect(pick('constructor').app?.id).toBe('gnome-text-editor')
 })
 
-it('lists the applications of this computer, and only Nemesis for a server', () => {
+it('lists the applications of this computer, and Nemesis first for a server', () => {
   const menu = (name: string, kind: 'local' | 'sftp', own = {}) =>
     openWithMenu(name, kind, { apps, systemDefaults: defaults, defaults: own }).map((e) => (e === '-' ? '-' : `${e.checked ? '✓' : ''}${e.command}`))
   expect(menu('a.yaml', 'local', { '.yaml': code })).toEqual(['with:gnome-text-editor', '✓with:code', 'with:kate', 'edit', 'view', '-', 'setDefault', 'chooseApp', 'manageApps'])
@@ -111,7 +111,9 @@ it('lists the applications of this computer, and only Nemesis for a server', () 
   // Chosen although it does not say it opens this type.
   expect(menu('b.png', 'local', { '.png': vlc })).toEqual(['with:loupe', '✓with:vlc', '-', 'setDefault', 'chooseApp', 'manageApps'])
   expect(menu('c.bin', 'local')).toEqual(['setDefault', 'chooseApp', 'manageApps'])
-  expect(menu('r.yaml', 'sftp', { '.yaml': code })).toEqual(['✓edit', 'view', '-', 'setDefault', 'manageApps'])
+  expect(menu('r.yaml', 'sftp')).toEqual(['with:gnome-text-editor', 'with:code', 'with:kate', '✓edit', 'view', '-', 'setDefault', 'chooseApp', 'manageApps'])
+  expect(menu('r.yaml', 'sftp', { '.yaml': code })[1]).toBe('✓with:code')
+  expect(menu('r.png', 'sftp')).toEqual(['with:loupe', '-', 'setDefault', 'chooseApp', 'manageApps'])
 })
 
 it('opens the file itself with its default application', async () => {
@@ -125,7 +127,7 @@ it('opens the file itself with its default application', async () => {
   expect(warn).toHaveBeenCalledWith('Gone is not installed any more', { description: 'a.yaml opens with Text Editor instead.' })
   expect(vi.mocked(api.startServerTransfer)).not.toHaveBeenCalled()
 
-  act(() => useOpenWith.getState().setDefault('.yaml', code))
+  act(() => useOpenWith.getState().restore())
   vi.mocked(api.openLocalFile).mockClear()
   await twice('r.yaml')
   expect(vi.mocked(api.readServerTextFile)).toHaveBeenLastCalledWith('sftp:web', '/srv/r.yaml')

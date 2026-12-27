@@ -14,6 +14,8 @@ export function joinPath(dir: string, name: string): string {
 export const rootOf = (path: string) => /^[A-Za-z]:\//.exec(path)?.[0] ?? '/'
 export const isRoot = (path: string) => path === rootOf(path)
 
+export const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
+
 export function parentPath(path: string): string {
   const root = rootOf(path)
   return path.slice(0, Math.max(path.lastIndexOf('/'), root.length)) || root

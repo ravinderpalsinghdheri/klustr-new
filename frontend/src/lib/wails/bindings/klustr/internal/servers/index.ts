@@ -6,6 +6,7 @@ export type {
     Account,
     Certificate,
     Disk,
+    Edit,
     FileAccess,
     FileEntry,
     FileLink,
