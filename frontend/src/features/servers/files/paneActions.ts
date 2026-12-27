@@ -9,7 +9,7 @@ import { archiveFormat, imageMime, isFolder, type PlaceKind } from './fileInfo'
 export type PathCommand = 'pathAbsolute' | 'pathRelative' | 'pathName' | 'pathParent'
 export type Command =
   | PathCommand | 'compress' | 'extract'
-  | 'open' | 'edit' | 'view' | 'image' | 'copy' | 'rename' | 'delete' | 'refresh' | 'newFolder' | 'permissions'
+  | 'open' | 'edit' | 'view' | 'image' | 'copy' | 'copyTo' | 'rename' | 'delete' | 'refresh' | 'newFolder' | 'permissions'
   | 'newFile' | 'uploadFiles' | 'uploadFolders' | 'download'
 
 export type MenuEntry =
@@ -76,17 +76,44 @@ export function paneMenu(selected: FileEntry[], target: string | null, readOnly:
     },
     '-',
     ...only(['server', 'local', 'sftp'], { command: 'newFile', label: 'New File', icon: FilePlus, disabled: readOnly }),
+    ...only(['local', 'sftp', 'ftp'], { command: 'copyTo', label: 'Copy to target directory…', icon: Copy, disabled: none || copy.blocked || target === null }),
     ...only(['server', 'sftp', 'ftp'], { command: 'uploadFiles', label: 'Upload files…', icon: Upload, disabled: readOnly }),
     ...only(['server', 'sftp', 'ftp'], { command: 'uploadFolders', label: 'Upload folders…', icon: FolderUp, disabled: readOnly }),
     ...only(['server'], { command: 'download', label: 'Download…', icon: Download, disabled: none }),
   ]
 }
 
+const FOR_THE_FOLDER: Command[] = ['newFolder', 'newFile', 'uploadFiles', 'uploadFolders']
+
+// The right-click menu of the FTP / SFTP window. What makes no sense for the
+// selection is left out; what is only not possible now stays, with the reason.
+export function smartMenu(selected: FileEntry[], target: string | null, readOnly: boolean, kind: PlaceKind): { entries: MenuEntry[]; notes: string[] } {
+  const possible = paneMenu(selected, 'any', false, kind)
+  const fits = (e: MenuEntry, i: number) => {
+    const best = possible[i]
+    if (e === '-' || best === '-') return true
+    return !best.disabled && !(selected.length > 1 && 'command' in e && FOR_THE_FOLDER.includes(e.command))
+  }
+  const entries = paneMenu(selected, target, readOnly, kind)
+    .filter(fits)
+    .filter((e, i, all) => e !== '-' || (i > 0 && i < all.length - 1 && all[i + 1] !== '-'))
+  const off = entries.flatMap((e) => (e !== '-' && e.disabled ? ['command' in e ? e.command : e.label] : []))
+  const copies = off.includes('copyTo')
+  const lost = copies && target === null
+  return {
+    entries,
+    notes: [
+      ...(readOnly && off.some((c) => c !== 'copyTo' && c !== 'copy') ? ['Read-only mode is on'] : []),
+      ...(lost ? ['The other panel is not connected'] : []),
+    ],
+  }
+}
+
 // The Actions dropdown: the same entries in an order of their own.
 export function actionsMenu(...args: Parameters<typeof paneMenu>): MenuEntry[] {
   const all = paneMenu(...args)
   const groups = [
-    ['copy', 'compress', 'extract', 'Copy Path'],
+    ['copy', 'copyTo', 'compress', 'extract', 'Copy Path'],
     ['newFolder', 'newFile', 'uploadFiles', 'uploadFolders', 'download'],
     ['permissions', 'refresh'],
   ]

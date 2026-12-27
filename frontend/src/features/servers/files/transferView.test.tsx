@@ -10,7 +10,7 @@ import { useServersStore, type Server } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
 import { crumbs, ownerText, ownerTitle, parentPath, placeKind, placeOf, sortEntries } from './fileInfo'
 import { savedLogin, saveLogin, standardLogin } from './linkLogin'
-import { paneMenu } from './paneActions'
+import { paneMenu, smartMenu } from './paneActions'
 import { ServerTransferView } from './ServerTransferView'
 
 vi.mock('@/lib/api', () => {
@@ -409,7 +409,7 @@ it('says how many hidden files come along in a folder before it starts', async (
   listing([dir('site'), entry('a')], [dir('logs')])
   await show()
   const dialog = () => document.querySelector('[role=dialog]')
-  vi.mocked(api.countHiddenServerFiles).mockResolvedValue({ count: 4, complete: true })
+  vi.mocked(api.countHiddenServerFiles).mockResolvedValue({ count: 4, items: 9, bytes: 1, complete: true })
   await click(row('site'))
   await click(button('Upload'))
   expect(vi.mocked(api.countHiddenServerFiles).mock.calls).toEqual([['', '/home/u', ['site']]])
@@ -422,13 +422,13 @@ it('says how many hidden files come along in a folder before it starts', async (
   await click([...dialog()!.querySelectorAll('button')].find((b) => b.textContent === 'Upload')!)
   expect(vi.mocked(api.startServerTransfer)).toHaveBeenCalledTimes(1)
 
-  vi.mocked(api.countHiddenServerFiles).mockResolvedValue({ count: 9, complete: false })
+  vi.mocked(api.countHiddenServerFiles).mockResolvedValue({ count: 9, items: 9, bytes: 1, complete: false })
   await click(row('logs'))
   await click(button('Download'))
   expect(dialog()?.textContent).toContain('Download with at least 9 hidden items?')
   await click([...dialog()!.querySelectorAll('button')].find((b) => b.textContent === 'Cancel')!)
   // Nothing to say: it just starts. Single files are not looked into.
-  vi.mocked(api.countHiddenServerFiles).mockResolvedValue({ count: 0, complete: true })
+  vi.mocked(api.countHiddenServerFiles).mockResolvedValue({ count: 0, items: 1, bytes: 0, complete: true })
   await click(button('Download'))
   expect([dialog(), vi.mocked(api.startServerTransfer).mock.calls.length]).toEqual([null, 2])
   const counted = vi.mocked(api.countHiddenServerFiles).mock.calls.length
@@ -480,8 +480,8 @@ it('asks about a host key and a certificate, and never saves a password', async 
 it('offers in each place only what works there', () => {
   const commands = (kind: Parameters<typeof paneMenu>[3]) =>
     paneMenu([entry('a')], 'x', false, kind).map((i) => (i === '-' ? '-' : 'command' in i ? i.command : i.label))
-  expect(commands('local')).toEqual(['open', 'copy', 'rename', 'delete', '-', 'refresh', 'newFolder', 'permissions', '-', 'compress', 'Copy Path', '-', 'newFile'])
-  expect(commands('ftp')).toEqual(['open', 'copy', 'rename', 'delete', '-', 'refresh', 'newFolder', '-', 'Copy Path', '-', 'uploadFiles', 'uploadFolders'])
+  expect(commands('local')).toEqual(['open', 'copy', 'rename', 'delete', '-', 'refresh', 'newFolder', 'permissions', '-', 'compress', 'Copy Path', '-', 'newFile', 'copyTo'])
+  expect(commands('ftp')).toEqual(['open', 'copy', 'rename', 'delete', '-', 'refresh', 'newFolder', '-', 'Copy Path', '-', 'copyTo', 'uploadFiles', 'uploadFolders'])
   expect(commands('sftp')).toContain('permissions')
   expect([placeKind(''), placeKind(null), placeKind('ftp:web'), placeKind('web')]).toEqual(['local', 'server', 'ftp', 'server'])
   expect([placeOf([web], '')?.name, placeOf([web], 'sftp:web')?.name, placeOf([web], 'sftp:gone')]).toEqual(['This computer', 'web', undefined])
@@ -578,4 +578,103 @@ it('makes a new file on this computer', async () => {
   await type(document.querySelector<HTMLInputElement>('[role=dialog] input')!, '.env')
   await click(button('Create'))
   expect(vi.mocked(api.createServerFile)).toHaveBeenCalledWith('', '/home/u', '.env')
+})
+
+const smart = (selected: FileEntry[], kind: 'local' | 'sftp' | 'ftp', target: string | null = 'x', readOnly = false) => {
+  const { entries, notes } = smartMenu(selected, target, readOnly, kind)
+  const name = (e: (typeof entries)[number]) => (e === '-' ? '-' : 'command' in e ? e.command : e.label)
+  return { all: entries.map(name), off: entries.filter((e) => e !== '-' && e.disabled).map(name), notes }
+}
+
+it('offers on a right click only what fits the selection', () => {
+  expect(smart([entry('a')], 'local')).toEqual({
+    all: ['open', 'copy', 'rename', 'delete', '-', 'refresh', 'newFolder', 'permissions', '-', 'compress', 'Copy Path', '-', 'newFile', 'copyTo'],
+    off: [], notes: [],
+  })
+  expect(smart([entry('a.zip')], 'sftp').all).toEqual([
+    'open', 'Open with', 'copy', 'rename', 'delete', '-', 'refresh', 'newFolder', 'permissions', '-', 'compress', 'extract', 'Copy Path', '-',
+    'newFile', 'copyTo', 'uploadFiles', 'uploadFolders',
+  ])
+  expect(smart([dir('d')], 'sftp').all).not.toContain('Open with')
+  expect(smart([entry('a'), dir('d')], 'sftp').all).toEqual(['copy', 'delete', '-', 'refresh', 'permissions', '-', 'compress', 'Copy Path', '-', 'copyTo'])
+  expect(smart([], 'sftp').all).toEqual(['refresh', 'newFolder', '-', 'newFile', 'uploadFiles', 'uploadFolders'])
+  expect(smart([], 'local').all).toEqual(['refresh', 'newFolder', '-', 'newFile'])
+  expect(smart([], 'ftp').all).toEqual(['refresh', 'newFolder', '-', 'uploadFiles', 'uploadFolders'])
+  // What is only not possible now stays, with the reason.
+  expect(smart([entry('a')], 'local', null)).toMatchObject({ off: ['copy', 'copyTo'], notes: ['The other panel is not connected'] })
+  const locked = smart([entry('a')], 'sftp', 'x', true)
+  expect(locked.notes).toEqual(['Read-only mode is on'])
+  expect(locked.off).toContain('delete')
+  expect(locked.off).not.toContain('copyTo')
+})
+
+const context = async (el: Element) => {
+  await act(async () => {
+    el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    await new Promise((done) => requestAnimationFrame(done))
+  })
+  return [...document.querySelectorAll<HTMLElement>('[role=menuitem]')]
+}
+const modal = () => document.querySelector<HTMLElement>('[role=dialog]')
+const answer = (label: string) => click([...modal()!.querySelectorAll('button')].find((b) => b.textContent === label)!)
+const copyTo = async (side: 'local' | 'remote', name: string) => {
+  const items = await context(pane(side).querySelector(`[data-name="${name}"]`)!)
+  await click(items.find((i) => i.textContent === 'Copy to target directory…')!)
+}
+
+it('shows what goes where before a copy, and takes another name', async () => {
+  listing([entry('a.txt', { size: 2048 }), entry('b.txt')], [entry('a.txt'), dir('www')])
+  await show()
+  vi.mocked(api.freeServerSpace).mockResolvedValue(1024)
+  await copyTo('local', 'a.txt')
+  const text = modal()!.textContent!
+  for (const part of ['Copy a.txt', 'From This computer to web', '/home/u', '2.0 KiB', '1.0 KiB', 'a.txt already exists there', 'not enough free space']) expect(text).toContain(part)
+  expect(vi.mocked(api.freeServerSpace).mock.calls).toEqual([['sftp:web', '/srv']])
+  expect(vi.mocked(api.startServerTransfer)).not.toHaveBeenCalled()
+  const name = [...modal()!.querySelectorAll('input')].at(-1)!
+  await type(name, 'x/y')
+  expect([...modal()!.querySelectorAll('button')].find((b) => b.textContent === 'Copy')!.disabled).toBe(true)
+  await type(name, 'new.txt')
+  expect(modal()!.textContent).not.toContain('already exists')
+  await answer('Copy')
+  expect(vi.mocked(api.startServerTransfer).mock.calls).toEqual([
+    [{ fromId: '', fromDir: '/home/u', names: ['a.txt'], toId: 'sftp:web', toDir: '/srv', onConflict: '', as: { 'a.txt': 'new.txt' } }],
+  ])
+  expect(modal()).toBeNull()
+})
+
+it('copies several items at once, and can keep both on a conflict', async () => {
+  listing([entry('up.txt')], [entry('a'), entry('b'), dir('logs')])
+  await show()
+  vi.mocked(api.freeServerSpace).mockResolvedValue(-1)
+  vi.mocked(api.countHiddenServerFiles).mockResolvedValue({ count: 2, items: 12, bytes: 3072, complete: true })
+  await click(row('a'))
+  await act(async () => void row('logs').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })))
+  // A right click on a selected item keeps the others.
+  await copyTo('remote', 'a')
+  expect(useServerFiles.getState().panes.remote.selected).toEqual(['a', 'logs'])
+  const text = modal()!.textContent!
+  for (const part of ['Copy 2 items', 'logs/', '3.0 KiB, 12 items (2 hidden)', 'This computer', 'Not known']) expect(text).toContain(part)
+  vi.mocked(api.checkServerTransfer).mockResolvedValue(['a'])
+  await answer('Copy')
+  expect(vi.mocked(api.startServerTransfer)).not.toHaveBeenCalled()
+  expect(modal()!.textContent).toContain('a already exists')
+  await answer('Rename')
+  expect(vi.mocked(api.startServerTransfer).mock.calls).toEqual([
+    [{ fromId: 'sftp:web', fromDir: '/srv', names: ['logs', 'a'], toId: '', toDir: '/home/u', onConflict: 'rename' }],
+  ])
+})
+
+it('follows each picked item of a transfer', async () => {
+  await show()
+  const part = (name: string, over = {}) => ({ name, doneBytes: 0, totalBytes: 1024, doneItems: 0, totalItems: 1, skippedItems: 0, error: '', ...over })
+  const request = { ...transfer().request, names: ['a', 'b', 'c', 'd'], as: { a: 'a-2' } }
+  await act(async () => useServerFiles.getState().applyTransfer(transfer({
+    request,
+    parts: [part('a', { doneBytes: 1024, doneItems: 1 }), part('b', { doneBytes: 512 }), part('c'), part('d', { error: 'permission denied' })],
+  })))
+  expect(container.querySelector('ul[aria-label=Items]')).toBeNull()
+  await click(button('Items of 4 items: This computer to web'))
+  const rows = [...container.querySelectorAll('ul[aria-label=Items] li')].map((l) => l.textContent)
+  expect(rows).toEqual(['a as a-21.0 KiB of 1.0 KiBDone', 'b512 B of 1.0 KiB50%', 'c0 B of 1.0 KiBWaiting', 'dpermission denied0 B of 1.0 KiBFailed'])
 })

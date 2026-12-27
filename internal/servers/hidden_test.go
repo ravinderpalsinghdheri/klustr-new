@@ -54,11 +54,14 @@ func checkHidden(t *testing.T, m *Manager, id, dir string) {
 		names []string
 		want  int
 	}{{[]string{"tree"}, 5}, {[]string{".profile"}, 0}, {[]string{"tree", ".profile"}, 5}} {
-		if got, err := m.CountHidden(t.Context(), id, dir, c.names); err != nil || got != (HiddenItems{c.want, true}) {
+		if got, err := m.CountHidden(t.Context(), id, dir, c.names); err != nil || got.Count != c.want || !got.Complete {
 			t.Errorf("%v: %+v, %v, want %d", c.names, got, err, c.want)
 		}
 	}
-	if got, err := m.CountHidden(t.Context(), id, dir, []string{"gone", "tree"}); err != nil || got != (HiddenItems{5, false}) {
+	if got, err := m.CountHidden(t.Context(), id, dir, []string{"tree", ".profile"}); err != nil || got.Items < 9 || got.Bytes != 9 {
+		t.Errorf("size of the copy: %+v, %v", got, err)
+	}
+	if got, err := m.CountHidden(t.Context(), id, dir, []string{"gone", "tree"}); err != nil || got.Count != 5 || got.Complete {
 		t.Errorf("with a missing folder: %+v, %v", got, err)
 	}
 	_, err = m.CountHidden(t.Context(), id, dir, []string{"../tree"})

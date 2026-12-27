@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronUp, Pause, Play, RotateCcw, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronUp, Pause, Play, RotateCcw, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
@@ -8,7 +8,7 @@ import { isActive, isFinished, useServerFiles, type Transfer } from '@/store/ser
 import { useServersStore } from '@/store/servers'
 import { formatBytes, HEALTH_TEXT, isReachable } from '../health'
 import { formatLeft, placeKind, plural } from './fileInfo'
-import { transferTitle } from './transferText'
+import { renamed, transferTitle } from './transferText'
 
 async function retry(t: Transfer) {
   try {
@@ -61,7 +61,26 @@ export function TransferList() {
 
 const STATE: Record<string, string> = { waiting: 'Waiting', paused: 'Paused', succeeded: 'Done', failed: 'Failed', cancelled: 'Cancelled' }
 
+function PartRow({ part: p, transfer: t }: { part: NonNullable<Transfer['parts']>[number]; transfer: Transfer }) {
+  const whole = p.totalItems > 0 && p.doneItems >= p.totalItems
+  const state = p.error
+    ? 'Failed'
+    : t.state === 'succeeded' || (whole && !t.counting)
+      ? p.skippedItems > 0 && p.skippedItems >= p.totalItems ? 'Skipped' : 'Done'
+      : p.doneBytes > 0 && p.totalBytes > 0 ? `${Math.min(99, Math.floor((p.doneBytes / p.totalBytes) * 100))}%` : STATE[isActive(t) ? 'waiting' : t.state]
+  return (
+    <li className="flex items-baseline gap-2 py-0.5">
+      <span className="truncate" title={p.name}>{renamed(p.name, t.request.as)}</span>
+      {p.error && <span className="truncate text-destructive" title={p.error}>{p.error}</span>}
+      <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">{formatBytes(p.doneBytes)} of {formatBytes(p.totalBytes)}</span>
+      <span className={cn('w-16 shrink-0 text-right tabular-nums', state === 'Failed' && HEALTH_TEXT.offline, state === 'Done' && HEALTH_TEXT.online)}>{state}</span>
+    </li>
+  )
+}
+
 function TransferRow({ transfer: t }: { transfer: Transfer }) {
+  const [open, setOpen] = useState(false)
+  const parts = t.parts ?? []
   const deleting = t.kind === 'delete'
   const line = t.error || t.current || t.problems[0] || t.note
   const running = t.state === 'running'
@@ -83,6 +102,11 @@ function TransferRow({ transfer: t }: { transfer: Transfer }) {
     <li className="flex items-center gap-3 border-b border-border px-4 py-1.5 text-xs last:border-b-0">
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
+          {parts.length > 0 && (
+            <button type="button" className="shrink-0 self-center" aria-expanded={open} aria-label={`Items of ${transferTitle(t)}`} onClick={() => setOpen(!open)}>
+              {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+            </button>
+          )}
           <span className="truncate font-medium">{transferTitle(t)}</span>
           <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">{facts.join(' · ')}</span>
           <span
@@ -114,6 +138,11 @@ function TransferRow({ transfer: t }: { transfer: Transfer }) {
           >
             {line}
           </div>
+        )}
+        {open && (
+          <ul aria-label="Items" className="mt-1 max-h-24 overflow-y-auto border-l border-border pl-3 text-[11px]">
+            {parts.map((p) => <PartRow key={p.name} part={p} transfer={t} />)}
+          </ul>
         )}
       </div>
       {isActive(t) && t.kind === 'copy' && (

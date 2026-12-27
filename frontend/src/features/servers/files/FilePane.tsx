@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
-  ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuSub,
+  ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuShortcut, ContextMenuSub,
   ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger,
 } from '@/components/ui/context-menu'
 import {
@@ -22,7 +22,7 @@ import { connectionHealth, formatBytes, isReachable } from '../health'
 import { OptionSelect } from '../OptionSelect'
 import { FilterInput, HealthLabel } from '../parts'
 import { crumbs, fileLook, filterEntries, isFolder, isRoot, parentPath, placeKind, placeOf, plural, sortEntries } from './fileInfo'
-import { actionsMenu, openCommand, paneMenu, type Command, type MenuEntry } from './paneActions'
+import { actionsMenu, openCommand, paneMenu, smartMenu, type Command, type MenuEntry } from './paneActions'
 import { PlacesMenu } from './PlacesMenu'
 import { SmartPathInput } from './SmartPathInput'
 import { FileColumnsButton } from './FileColumnsButton'
@@ -585,7 +585,7 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
             </div>
           </div>
         </ContextMenuTrigger>
-        <PaneMenu entries={menu(selected)} target={target} onCommand={(c) => (c === 'open' && selected[0] ? open(selected[0]) : run(c, selected))} />
+        <PaneMenu {...(own ? smartMenu(selected, target, readOnly, kind) : { entries: menu(selected) })} target={target} onCommand={(c) => (c === 'open' && selected[0] ? open(selected[0]) : run(c, selected))} />
       </ContextMenu>
       <div className="flex shrink-0 items-center gap-2 border-t border-border px-4 py-1.5 text-xs text-muted-foreground tabular-nums">
         {pane.query ? `${rows.length} of ${plural(seen.length)}` : plural(seen.length)}
@@ -596,7 +596,7 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
   )
 }
 
-function PaneMenu({ entries, target, onCommand }: { entries: MenuEntry[]; target: string | null; onCommand: (command: Command) => void }) {
+function PaneMenu({ entries, notes = [], target, onCommand }: { entries: MenuEntry[]; notes?: string[]; target: string | null; onCommand: (command: Command) => void }) {
   return (
     <ContextMenuContent className="min-w-56" collisionPadding={8}>
       {entries.map((e, i) => {
@@ -633,6 +633,8 @@ function PaneMenu({ entries, target, onCommand }: { entries: MenuEntry[]; target
           </ContextMenuItem>
         )
       })}
+      {notes.length > 0 && <ContextMenuSeparator />}
+      {notes.map((note) => <ContextMenuLabel key={note}>{note}</ContextMenuLabel>)}
     </ContextMenuContent>
   )
 }

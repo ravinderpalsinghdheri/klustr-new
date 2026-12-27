@@ -324,9 +324,9 @@ func TestFullAndReadOnlyDisks(t *testing.T) {
 	}
 	from := t.TempDir()
 	write(t, from+"/f", noise(3<<20), 0o644)
-	for dir, want := range map[string]error{"/full": errDiskFull, "/readonly": errReadOnlyFS} {
+	for dir, want := range map[string]string{"/full": "disk", "/readonly": errReadOnlyFS.Error()} {
 		got := runTransfer(t, m, TransferRequest{FromDir: from, Names: []string{"f"}, ToID: link.ID, ToDir: dir})
-		if got.State != TransferFailed || !strings.Contains(got.Error, want.Error()) {
+		if got.State != TransferFailed || !strings.Contains(got.Error, want) {
 			t.Errorf("%s: %+v, want %q", dir, got, want)
 		}
 	}

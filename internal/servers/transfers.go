@@ -30,6 +30,9 @@ const (
 	// What to do with files that already exist. Unset, one is an error.
 	ConflictReplace = "replace"
 	ConflictSkip    = "skip"
+	// ConflictRename copies under a free name. It is settled at the start, so a
+	// running transfer never has it.
+	ConflictRename = "rename"
 
 	// A server allows some ten channels per connection, shells and checks
 	// included, and each transfer takes one or two.
@@ -38,8 +41,10 @@ const (
 	blockSize           = 1 << 20
 	maxTransfers        = 50
 	maxProblems         = 20
-	transferEmitEvery   = 500 * time.Millisecond
-	speedSamples        = 10
+	// More picked items than this are only shown as a whole.
+	maxParts          = 200
+	transferEmitEvery = 500 * time.Millisecond
+	speedSamples      = 10
 )
 
 // TransferRequest copies Names from one folder to another. A server ID of ""
@@ -51,9 +56,30 @@ type TransferRequest struct {
 	ToID       string   `json:"toId"`
 	ToDir      string   `json:"toDir"`
 	OnConflict string   `json:"onConflict"`
+	// As gives picked names another name at the target.
+	As map[string]string `json:"as,omitempty"`
 	// Archive is the new file of a compression or the new folder of an
 	// extraction, in ToDir.
 	Archive string `json:"archive,omitempty"`
+}
+
+func (r TransferRequest) nameAt(name string) string {
+	if as := r.As[name]; as != "" {
+		return as
+	}
+	return name
+}
+
+// TransferPart is how far one of several picked items is.
+type TransferPart struct {
+	Name         string `json:"name"`
+	DoneBytes    int64  `json:"doneBytes"`
+	TotalBytes   int64  `json:"totalBytes"`
+	DoneItems    int    `json:"doneItems"`
+	TotalItems   int    `json:"totalItems"`
+	SkippedItems int    `json:"skippedItems"`
+	// Error is the first thing that went wrong with it.
+	Error string `json:"error"`
 }
 
 // Transfer is a copy, a deletion or work on an archive, as the frontend shows it.
@@ -81,12 +107,18 @@ type Transfer struct {
 	SecondsLeft int64  `json:"secondsLeft"`
 	StartedAt   string `json:"startedAt"`
 	EndedAt     string `json:"endedAt"`
+	// Parts follow the picked names of a copy, when there are several.
+	Parts []TransferPart `json:"parts,omitempty"`
 }
 
 // item is one file, folder or link of a copy. It outlives a failed run, so a
 // retry goes on where that one stopped.
 type item struct {
-	rel  string
+	rel string
+	// to is where it goes; it differs from rel under a new name.
+	to string
+	// top is the picked name it belongs to, by position.
+	top  int
 	info fs.FileInfo
 	link string
 	done bool
@@ -123,6 +155,7 @@ func (t *transfer) snapshotLocked() Transfer {
 	info := t.info
 	info.Problems = append([]string{}, info.Problems...)
 	info.Request.Names = append([]string{}, info.Request.Names...)
+	info.Parts = slices.Clone(info.Parts)
 	return info
 }
 
@@ -136,6 +169,30 @@ func (t *transfer) update(fn func(*Transfer)) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	fn(&t.info)
+}
+
+type progress struct {
+	doneBytes, totalBytes          int64
+	doneItems, totalItems, skipped int
+}
+
+// add counts for the whole transfer and for the picked item at top.
+func (t *transfer) add(top int, p progress) {
+	t.update(func(i *Transfer) {
+		i.DoneBytes += p.doneBytes
+		i.TotalBytes += p.totalBytes
+		i.DoneItems += p.doneItems
+		i.TotalItems += p.totalItems
+		i.SkippedItems += p.skipped
+		if top < len(i.Parts) {
+			part := &i.Parts[top]
+			part.DoneBytes += p.doneBytes
+			part.TotalBytes += p.totalBytes
+			part.DoneItems += p.doneItems
+			part.TotalItems += p.totalItems
+			part.SkippedItems += p.skipped
+		}
+	})
 }
 
 func (t *transfer) active() bool {
@@ -176,6 +233,12 @@ func (t *transfer) problem(rel string, err error) {
 	}
 	if len(t.info.Problems) < maxProblems {
 		t.info.Problems = append(t.info.Problems, fmt.Sprintf("%s: %s", rel, err))
+	}
+	picked, _, _ := strings.Cut(rel, "/")
+	for i := range t.info.Parts {
+		if part := &t.info.Parts[i]; part.Name == picked && part.Error == "" {
+			part.Error = err.Error()
+		}
 	}
 }
 
@@ -260,6 +323,17 @@ func (m *Manager) checkRequest(ctx context.Context, r TransferRequest) (Transfer
 			return r, err
 		}
 	}
+	targets := map[string]bool{}
+	for _, name := range r.Names {
+		to := r.nameAt(name)
+		if err := checkName(to); err != nil {
+			return r, err
+		}
+		if targets[to] {
+			return r, fmt.Errorf("two items would be called %s", to)
+		}
+		targets[to] = true
+	}
 	for _, side := range []struct {
 		id  string
 		dir *string
@@ -300,7 +374,7 @@ func (m *Manager) resolveDir(ctx context.Context, id, dir string) (string, error
 	return withFiles(ctx, m, id, func(c *sftp.Client) (string, error) { return resolve(c, dir) })
 }
 
-// TransferConflicts lists the names that already exist where they would go.
+// TransferConflicts lists the names already taken where the items would go.
 func (m *Manager) TransferConflicts(ctx context.Context, r TransferRequest) ([]string, error) {
 	r, err := m.checkRequest(ctx, r)
 	if err != nil {
@@ -311,21 +385,89 @@ func (m *Manager) TransferConflicts(ctx context.Context, r TransferRequest) ([]s
 		return []string{}, err
 	}
 	defer to.Close()
+	taken, err := takenNames(to, r)
+	names := []string{}
+	for i, name := range r.Names {
+		if taken[i] {
+			names = append(names, r.nameAt(name))
+		}
+	}
+	return names, err
+}
+
+// takenNames tells for each picked item whether its name exists at the target.
+func takenNames(to target, r TransferRequest) ([]bool, error) {
 	taken := make([]bool, len(r.Names))
 	errs := make([]error, len(r.Names))
 	each(len(r.Names), 16, func(i int) {
-		_, err := to.Lstat(r.Names[i])
+		_, err := to.Lstat(r.nameAt(r.Names[i]))
 		if taken[i] = err == nil; !taken[i] && !errors.Is(err, fs.ErrNotExist) {
 			errs[i] = fileProblem(err)
 		}
 	})
-	names := []string{}
-	for i, name := range r.Names {
-		if taken[i] {
-			names = append(names, name)
+	return taken, errors.Join(errs...)
+}
+
+// maxRenameTries ends the search for a free name on a server that says yes to
+// every name.
+const maxRenameTries = 1000
+
+// renameTaken gives every item whose name is taken a free one: notes-2.txt.
+func (m *Manager) renameTaken(ctx context.Context, r TransferRequest) (TransferRequest, error) {
+	to, err := m.openTarget(ctx, r.ToID, r.ToDir)
+	if err != nil {
+		return r, err
+	}
+	defer to.Close()
+	taken, err := takenNames(to, r)
+	if err != nil {
+		return r, err
+	}
+	used, as := map[string]bool{}, map[string]string{}
+	for _, name := range r.Names {
+		used[r.nameAt(name)] = true
+		if r.nameAt(name) != name {
+			as[name] = r.nameAt(name)
 		}
 	}
-	return names, errors.Join(errs...)
+	for i, name := range r.Names {
+		if !taken[i] {
+			continue
+		}
+		base, ext := splitName(r.nameAt(name))
+		for n := 2; ; n++ {
+			if n > maxRenameTries {
+				return r, fmt.Errorf("no free name was found for %s", name)
+			}
+			free := fmt.Sprintf("%s-%d%s", base, n, ext)
+			if used[free] {
+				continue
+			}
+			_, err := to.Lstat(free)
+			if errors.Is(err, fs.ErrNotExist) {
+				used[free], as[name] = true, free
+				break
+			}
+			if err != nil {
+				return r, fileProblem(err)
+			}
+		}
+	}
+	r.As, r.OnConflict = as, ""
+	return r, nil
+}
+
+// splitName cuts a name before its extension: .env has none, a.tar.gz has two.
+func splitName(name string) (base, ext string) {
+	ext = path.Ext(name)
+	base = strings.TrimSuffix(name, ext)
+	if strings.Trim(base, ".") == "" {
+		return name, ""
+	}
+	if inner := path.Ext(base); inner == ".tar" && base != inner {
+		return strings.TrimSuffix(base, inner), inner + ext
+	}
+	return base, ext
 }
 
 // each runs fn for 0 to n-1, a few at a time.
@@ -351,6 +493,11 @@ func (m *Manager) StartTransfer(ctx context.Context, r TransferRequest) (Transfe
 	r, err := m.checkRequest(ctx, r)
 	if err != nil {
 		return Transfer{}, err
+	}
+	if r.OnConflict == ConflictRename {
+		if r, err = m.renameTaken(ctx, r); err != nil {
+			return Transfer{}, err
+		}
 	}
 	return m.addTransfer(ctx, TransferCopy, r)
 }
@@ -412,7 +559,20 @@ func (m *Manager) addTransfer(ctx context.Context, kind string, r TransferReques
 		ID: newID(), Kind: kind, Request: r, FromName: from, ToName: to,
 		State: TransferWaiting, SecondsLeft: -1, StartedAt: now(),
 	}}
+	if kind == TransferCopy && len(r.Names) > 1 && len(r.Names) <= maxParts {
+		for _, name := range r.Names {
+			t.info.Parts = append(t.info.Parts, TransferPart{Name: name})
+		}
+	}
 	m.mu.Lock()
+	if kind == TransferCopy {
+		for _, o := range m.transfers {
+			if name := o.copying(r); name != "" {
+				m.mu.Unlock()
+				return Transfer{}, fmt.Errorf("%s is already being copied there", name)
+			}
+		}
+	}
 	if t.emit = m.onTransfer; t.emit == nil {
 		t.emit = func(Transfer) {}
 	}
@@ -427,6 +587,22 @@ func (m *Manager) addTransfer(ctx context.Context, kind string, r TransferReques
 	}
 	m.mu.Unlock()
 	return m.launch(ctx, t), nil
+}
+
+// copying names an item of r that t is copying to the same place right now.
+func (t *transfer) copying(r TransferRequest) string {
+	info := t.snapshot()
+	o := info.Request
+	if info.Kind != TransferCopy || info.State != TransferRunning && info.State != TransferWaiting ||
+		o.FromID != r.FromID || o.FromDir != r.FromDir || o.ToID != r.ToID || o.ToDir != r.ToDir {
+		return ""
+	}
+	for _, name := range r.Names {
+		if slices.Contains(o.Names, name) && o.nameAt(name) == r.nameAt(name) {
+			return name
+		}
+	}
+	return ""
 }
 
 // launch starts t, which must be waiting.
@@ -593,6 +769,9 @@ func (m *Manager) RetryTransfer(ctx context.Context, id string) (Transfer, error
 		return Transfer{}, errors.New("this transfer is not finished")
 	}
 	t.info.State, t.info.Error, t.info.EndedAt, t.info.Problems = TransferWaiting, "", "", nil
+	for i := range t.info.Parts {
+		t.info.Parts[i].Error = ""
+	}
 	t.samples, t.failed, t.first, t.pausing = nil, 0, nil, false
 	t.mu.Unlock()
 	return m.launch(ctx, t), nil
@@ -675,7 +854,7 @@ func (t *transfer) discard(to target, it *item) {
 	if err := to.Remove(it.part); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return
 	}
-	t.update(func(i *Transfer) { i.DoneBytes -= it.offset })
+	t.add(it.top, progress{doneBytes: -it.offset})
 	it.part, it.offset = "", 0
 }
 
@@ -702,12 +881,22 @@ func (m *Manager) runCopy(ctx context.Context, t *transfer, r TransferRequest) e
 			before[it.rel] = it
 		}
 		t.items = nil
-		t.update(func(i *Transfer) { i.Counting, i.TotalBytes, i.TotalItems, i.SkippedItems = true, 0, 0, 0 })
-		if err := t.plan(ctx, from, r.Names, before); err != nil {
+		t.update(func(i *Transfer) {
+			i.Counting, i.TotalBytes, i.TotalItems, i.SkippedItems = true, 0, 0, 0
+			for n := range i.Parts {
+				part := &i.Parts[n]
+				part.TotalBytes, part.TotalItems, part.SkippedItems = 0, 0, 0
+			}
+		})
+		if err := t.plan(ctx, from, r, before); err != nil {
 			return errors.Join(context.Cause(ctx), err)
 		}
 		t.planned = t.failed == 0
 		t.update(func(i *Transfer) { i.Counting = false })
+	}
+
+	if err := t.checkRoom(to, r); err != nil {
+		return err
 	}
 
 	// attempt runs one item. A lost connection ends the transfer; anything
@@ -721,7 +910,7 @@ func (m *Manager) runCopy(ctx context.Context, t *transfer, r TransferRequest) e
 		switch {
 		case err == nil:
 			it.done = true
-			t.update(func(i *Transfer) { i.DoneItems++ })
+			t.add(it.top, progress{doneItems: 1})
 		case ctx.Err() != nil:
 		case isLost(err):
 			abort(errConnectionLost)
@@ -736,7 +925,7 @@ func (m *Manager) runCopy(ctx context.Context, t *transfer, r TransferRequest) e
 	for _, it := range t.items {
 		if it.made {
 			// An earlier run left it with its final mode, which may forbid writing.
-			_ = to.Chmod(it.rel, 0o700)
+			_ = to.Chmod(it.to, 0o700)
 		}
 		switch {
 		case it.info.IsDir():
@@ -761,8 +950,8 @@ func (m *Manager) runCopy(ctx context.Context, t *transfer, r TransferRequest) e
 	// so both come last, the innermost first.
 	for _, it := range slices.Backward(t.items) {
 		if it.made {
-			setTime(to, it.rel, it.info)
-			_ = to.Chmod(it.rel, it.info.Mode().Perm())
+			setTime(to, it.to, it.info)
+			_ = to.Chmod(it.to, it.info.Mode().Perm())
 		}
 	}
 	return nil
@@ -770,7 +959,8 @@ func (m *Manager) runCopy(ctx context.Context, t *transfer, r TransferRequest) e
 
 // plan lists everything there is to copy. The names the user picked are
 // followed when they are links; a link further down is copied as a link.
-func (t *transfer) plan(ctx context.Context, from source, names []string, before map[string]*item) error {
+func (t *transfer) plan(ctx context.Context, from source, r TransferRequest, before map[string]*item) error {
+	top := 0
 	add := func(it *item) {
 		if known := before[it.rel]; known != nil {
 			if it.info.IsDir() {
@@ -778,13 +968,13 @@ func (t *transfer) plan(ctx context.Context, from source, names []string, before
 			}
 			it = known
 		}
+		it.top, it.to = top, r.nameAt(r.Names[top])+strings.TrimPrefix(it.rel, r.Names[top])
 		t.items = append(t.items, it)
-		t.update(func(i *Transfer) {
-			i.TotalItems++
-			if it.link == "" && !it.info.IsDir() {
-				i.TotalBytes += it.info.Size()
-			}
-		})
+		counted := progress{totalItems: 1}
+		if it.link == "" && !it.info.IsDir() {
+			counted.totalBytes = it.info.Size()
+		}
+		t.add(top, counted)
 	}
 	var walk func(rel string, info fs.FileInfo) error
 	walk = func(rel string, info fs.FileInfo) error {
@@ -803,8 +993,8 @@ func (t *transfer) plan(ctx context.Context, from source, names []string, before
 			add(&item{rel: rel, info: info, link: link})
 			return nil
 		case !info.IsDir():
+			t.add(top, progress{skipped: 1})
 			t.update(func(i *Transfer) {
-				i.SkippedItems++
 				if len(i.Problems) < maxProblems {
 					i.Problems = append(i.Problems, rel+": skipped, it is a pipe, socket or device")
 				}
@@ -827,7 +1017,8 @@ func (t *transfer) plan(ctx context.Context, from source, names []string, before
 		}
 		return nil
 	}
-	for _, name := range names {
+	for i, name := range r.Names {
+		top = i
 		info, err := from.Stat(name)
 		if err == nil {
 			err = walk(name, info)
@@ -850,7 +1041,7 @@ func (t *transfer) tolerate(rel string, err error) error {
 }
 
 func (t *transfer) makeDir(to target, it *item) error {
-	info, err := to.Stat(it.rel)
+	info, err := to.Stat(it.to)
 	switch {
 	case err == nil && info.IsDir():
 		return nil
@@ -859,25 +1050,25 @@ func (t *transfer) makeDir(to target, it *item) error {
 	case !errors.Is(err, fs.ErrNotExist):
 		return err
 	}
-	if err := to.Mkdir(it.rel); err != nil {
+	if err := to.Mkdir(it.to); err != nil {
 		return err
 	}
 	it.made = true
 	// Nobody else reads a private folder while it is being filled.
-	return to.Chmod(it.rel, 0o700)
+	return to.Chmod(it.to, 0o700)
 }
 
-// settle decides whether something may be written at rel. The user has been
+// settle decides whether it may be written at its place. The user has been
 // asked about the names they picked; what turns up since is not overwritten.
-func (t *transfer) settle(to target, rel, onConflict string) (write, replace bool, err error) {
-	info, err := to.Lstat(rel)
+func (t *transfer) settle(to target, it *item, onConflict string) (write, replace bool, err error) {
+	info, err := to.Lstat(it.to)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return true, false, nil
 	case err != nil:
 		return false, false, err
 	case onConflict == ConflictSkip:
-		t.update(func(i *Transfer) { i.SkippedItems++ })
+		t.add(it.top, progress{skipped: 1})
 		return false, false, nil
 	case info.IsDir():
 		return false, false, errors.New("a folder with this name is in the way")
@@ -888,28 +1079,28 @@ func (t *transfer) settle(to target, rel, onConflict string) (write, replace boo
 }
 
 func (t *transfer) copyLink(to target, it *item, onConflict string) error {
-	write, replace, err := t.settle(to, it.rel, onConflict)
+	write, replace, err := t.settle(to, it, onConflict)
 	if err != nil || !write {
 		return err
 	}
 	if replace {
-		if err := to.Remove(it.rel); err != nil {
+		if err := to.Remove(it.to); err != nil {
 			return err
 		}
 	}
-	return to.Symlink(it.link, it.rel)
+	return to.Symlink(it.link, it.to)
 }
 
 // copyFile writes next to the final name and moves the file there once it is
 // whole, so an interrupted copy never leaves half a file under that name or
 // damages the one it was to replace.
 func (t *transfer) copyFile(ctx context.Context, from source, to target, it *item, onConflict string) (err error) {
-	write, replace, err := t.settle(to, it.rel, onConflict)
+	write, replace, err := t.settle(to, it, onConflict)
 	if err != nil {
 		return err
 	}
 	if !write {
-		t.update(func(i *Transfer) { i.DoneBytes += it.info.Size() })
+		t.add(it.top, progress{doneBytes: it.info.Size()})
 		return nil
 	}
 	info, err := from.Stat(it.rel)
@@ -929,7 +1120,7 @@ func (t *transfer) copyFile(ctx context.Context, from source, to target, it *ite
 		}
 		if _, partial := to.(interface{ Partial() }); err == nil && same && partial && part.Size() < it.offset {
 			// The end of what was sent never arrived.
-			t.update(func(i *Transfer) { i.DoneBytes -= it.offset - part.Size() })
+			t.add(it.top, progress{doneBytes: part.Size() - it.offset})
 			it.offset = part.Size()
 		}
 		if err != nil || !same || part.Size() < it.offset {
@@ -938,12 +1129,12 @@ func (t *transfer) copyFile(ctx context.Context, from source, to target, it *ite
 			}
 		}
 	}
-	t.update(func(i *Transfer) { i.TotalBytes += info.Size() - it.info.Size() })
+	t.add(it.top, progress{totalBytes: info.Size() - it.info.Size()})
 	it.info = info
 
 	resume := it.part != ""
 	if !resume {
-		it.part = path.Join(path.Dir(it.rel), ".nemesis-"+newID()+".part")
+		it.part = path.Join(path.Dir(it.to), ".nemesis-"+newID()+".part")
 	}
 	dst, err := to.OpenPart(it.part, resume)
 	if err != nil {
@@ -989,9 +1180,9 @@ func (t *transfer) copyFile(ctx context.Context, from source, to target, it *ite
 	setTime(to, it.part, info)
 	_ = to.Chmod(it.part, info.Mode().Perm())
 	if replace {
-		err = to.Replace(it.part, it.rel)
+		err = to.Replace(it.part, it.to)
 	} else {
-		err = to.Place(it.part, it.rel)
+		err = to.Place(it.part, it.to)
 	}
 	if err != nil {
 		return err
@@ -1047,7 +1238,7 @@ func (t *transfer) pump(ctx context.Context, src io.ReaderAt, dst io.WriterAt, i
 					return err
 				}
 				it.offset += int64(len(b.data))
-				t.update(func(i *Transfer) { i.DoneBytes += int64(len(b.data)) })
+				t.add(it.top, progress{doneBytes: int64(len(b.data))})
 			}
 			if errors.Is(b.err, io.EOF) {
 				return nil

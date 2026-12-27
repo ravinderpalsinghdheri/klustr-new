@@ -2,7 +2,9 @@ import { toast } from 'sonner'
 import type { Transfer } from '@/store/serverFiles'
 import { plural } from './fileInfo'
 
-const what = ({ request }: Transfer) => (request.names.length === 1 ? request.names[0] : plural(request.names.length))
+const what = ({ request: { names, as } }: Transfer) => (names.length > 1 ? plural(names.length) : renamed(names[0], as))
+
+export const renamed = (name: string, as: Transfer['request']['as']) => (as?.[name] ? `${name} as ${as[name]}` : name)
 
 export function transferTitle(t: Transfer): string {
   if (t.kind === 'compress') return `Compress ${what(t)} into ${t.request.archive} on ${t.fromName}`

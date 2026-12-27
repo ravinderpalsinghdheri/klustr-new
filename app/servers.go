@@ -328,6 +328,11 @@ func (a *App) CountHiddenServerFiles(id, dir string, names []string) (servers.Hi
 	return a.servers.CountHidden(a.ctx, id, dir, names)
 }
 
+// FreeServerSpace is -1 where the place does not say.
+func (a *App) FreeServerSpace(id, dir string) (int64, error) {
+	return a.servers.FreeSpace(a.ctx, id, dir)
+}
+
 func (a *App) CheckServerTransfer(request servers.TransferRequest) ([]string, error) {
 	return a.servers.TransferConflicts(a.ctx, request)
 }

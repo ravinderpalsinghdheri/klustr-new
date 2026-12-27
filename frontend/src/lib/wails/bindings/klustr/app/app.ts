@@ -242,6 +242,13 @@ export function ForgetServerHostKey(id: string): $CancellablePromise<void> {
     return $Call.ByID(1539381660, id);
 }
 
+/**
+ * FreeServerSpace is -1 where the place does not say.
+ */
+export function FreeServerSpace(id: string, dir: string): $CancellablePromise<number> {
+    return $Call.ByID(2165097914, id, dir);
+}
+
 export function GetAPIService(contextName: string, name: string): $CancellablePromise<kube$0.APIServiceDetail | null> {
     return $Call.ByID(3661082224, contextName, name);
 }

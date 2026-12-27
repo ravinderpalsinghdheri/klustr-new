@@ -7,6 +7,7 @@ import { useServersStore } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
 import { CompressDialog, ExtractDialog } from './ArchiveDialogs'
 import { copyPaths } from './copyPath'
+import { CopyDialog } from './CopyDialog'
 import { ConflictDialog, DeleteDialog, HiddenItemsDialog, NameDialog } from './FileDialogs'
 import { isFolder, joinPath, placeKind, placeOf } from './fileInfo'
 import { FilePane } from './FilePane'
@@ -26,6 +27,8 @@ const track = (transfer: Parameters<ReturnType<typeof useServerFiles.getState>['
 }
 
 type PaneProps = { side: Side; onCommand: (side: Side, command: Command, entries: FileEntry[]) => void; onDropFrom: (from: Side) => void }
+// A copy of the FTP / SFTP window, not one between two servers.
+const usesFileLink = (r: ServersTransferRequest) => [r.fromId, r.toId].some((id) => placeKind(id).endsWith('ftp'))
 const PAIR: [Side, Side] = ['left', 'right']
 
 export function FilesView() {
@@ -55,8 +58,7 @@ export function FileWorkspace({ pair, children }: { pair: [Side, Side]; children
 
   // The FTP / SFTP window can hide files, so it says what comes along in a folder.
   const begin = useCallback((request: ServersTransferRequest, withFolders: boolean) => {
-    const canHideFiles = [request.fromId, request.toId].some((id) => placeKind(id).endsWith('ftp'))
-    if (withFolders && canHideFiles) setFolders((all) => [...all, request])
+    if (withFolders && usesFileLink(request)) setFolders((all) => [...all, request])
     else void start(request)
   }, [start])
 
@@ -121,7 +123,8 @@ export function FileWorkspace({ pair, children }: { pair: [Side, Side]; children
         {(side) => children({ side, onCommand: (...args) => void onCommand(...args), onDropFrom: copy })}
       </Panels>
       <TransferList />
-      {shown && <CommandDialog key={`${shown.command}-${shown.side}`} {...shown} onClose={() => setShown(null)} />}
+      {shown?.command === 'copyTo' && <CopyDialog side={shown.side} entries={shown.entries} onStart={start} onClose={() => setShown(null)} />}
+      {shown && shown.command !== 'copyTo' && <CommandDialog key={`${shown.command}-${shown.side}`} {...shown} onClose={() => setShown(null)} />}
       {folder && !conflict && (
         <HiddenItemsDialog
           key={JSON.stringify(folder)}
@@ -136,6 +139,7 @@ export function FileWorkspace({ pair, children }: { pair: [Side, Side]; children
       {conflict && (
         <ConflictDialog
           {...conflict}
+          canRename={usesFileLink(conflict.request)}
           where={conflict.request.toId ? (placeOf(servers, conflict.request.toId)?.name ?? '') : 'this computer'}
           onAnswer={(onConflict) => {
             setConflicts((all) => all.slice(1))

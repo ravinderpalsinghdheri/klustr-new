@@ -441,6 +441,7 @@ export type ServersSudoAccess = Strict<servers.SudoAccess>
 export type ServersTask = Strict<servers.Task>
 export type ServersTextFile = Strict<servers.TextFile>
 export type ServersTransfer = Strict<servers.Transfer>
+export type ServersTransferPart = Strict<servers.TransferPart>
 export type ServersTransferRequest = Strict<servers.TransferRequest>
 export type ServersTreeCount = Strict<servers.TreeCount>
 export type ServersUpdates = Strict<servers.Updates>
@@ -494,6 +495,7 @@ export const generatedApi = {
   fetchMetricsServerManifest: call(bindings.FetchMetricsServerManifest),
   fileLinkHistory: call(bindings.FileLinkHistory),
   forgetServerHostKey: call(bindings.ForgetServerHostKey),
+  freeServerSpace: call(bindings.FreeServerSpace),
   getAPIService: call(bindings.GetAPIService),
   getArgoAppProject: call(bindings.GetArgoAppProject),
   getArgoApplicationHealth: call(bindings.GetArgoApplicationHealth),

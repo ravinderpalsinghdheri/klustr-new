@@ -19,11 +19,11 @@ const FORMATS = [
   { id: '.tar', label: 'TAR (.tar)' },
 ]
 
-type Listed = { path: string; entries: FileEntry[] }
+export type Listed = { path: string; entries: FileEntry[] }
 
-// Picks a folder on the same computer. A path that was typed counts once it
+// Picks a folder on one computer. A path that was typed counts once it
 // could be read, so what is chosen always exists.
-function FolderField({ serverId, base, home, value, onChange, onTyping }: {
+export function FolderField({ serverId, base, home, value, onChange, onTyping }: {
   serverId: string
   base: string
   home: string

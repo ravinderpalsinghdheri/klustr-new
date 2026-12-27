@@ -146,27 +146,30 @@ export function HiddenItemsDialog({ request, onStart, onClose }: { request: Serv
 }
 
 export function ConflictDialog({
-  request, names, where, onAnswer, onClose,
+  request, names, where, canRename, onAnswer, onClose,
 }: {
   request: ServersTransferRequest
   names: string[]
   where: string
-  onAnswer: (onConflict: 'replace' | 'skip') => void
+  canRename: boolean
+  onAnswer: (onConflict: 'replace' | 'skip' | 'rename') => void
   onClose: () => void
 }) {
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
+      <DialogContent className={canRename ? 'sm:max-w-md' : undefined}>
         <DialogHeader>
           <DialogTitle>{names.length === 1 ? `${names[0]} already exists` : `${plural(names.length)} already exist`}</DialogTitle>
           <DialogDescription className="break-words">
             In <span className="font-mono text-xs">{request.toDir}</span> on {where}. Replace overwrites files with the same
             name. Folders are merged: files that are only there stay.
+            {canRename && ' Rename keeps both and gives the copy a free name, such as notes-2.txt.'}
           </DialogDescription>
         </DialogHeader>
         <NameList names={names} />
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
+          {canRename && <Button variant="outline" onClick={() => onAnswer('rename')}>Rename</Button>}
           <Button variant="outline" onClick={() => onAnswer('skip')}>Skip existing</Button>
           <Button variant="destructive" onClick={() => onAnswer('replace')}>Replace</Button>
         </DialogFooter>

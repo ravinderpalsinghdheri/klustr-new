@@ -241,6 +241,12 @@ export interface HiddenItems {
     "count": number;
 
     /**
+     * Items and Bytes are everything that would be copied.
+     */
+    "items": number;
+    "bytes": number;
+
+    /**
      * Complete is false when not everything could be looked at.
      */
     "complete": boolean;
@@ -541,6 +547,28 @@ export interface Transfer {
     "secondsLeft": number;
     "startedAt": string;
     "endedAt": string;
+
+    /**
+     * Parts follow the picked names of a copy, when there are several.
+     */
+    "parts"?: TransferPart[] | null;
+}
+
+/**
+ * TransferPart is how far one of several picked items is.
+ */
+export interface TransferPart {
+    "name": string;
+    "doneBytes": number;
+    "totalBytes": number;
+    "doneItems": number;
+    "totalItems": number;
+    "skippedItems": number;
+
+    /**
+     * Error is the first thing that went wrong with it.
+     */
+    "error": string;
 }
 
 /**
@@ -554,6 +582,11 @@ export interface TransferRequest {
     "toId": string;
     "toDir": string;
     "onConflict": string;
+
+    /**
+     * As gives picked names another name at the target.
+     */
+    "as"?: { [_ in string]?: string } | null;
 
     /**
      * Archive is the new file of a compression or the new folder of an

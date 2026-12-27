@@ -17,11 +17,14 @@ func isHidden(info fs.FileInfo) bool {
 
 type HiddenItems struct {
 	Count int `json:"count"`
+	// Items and Bytes are everything that would be copied.
+	Items int   `json:"items"`
+	Bytes int64 `json:"bytes"`
 	// Complete is false when not everything could be looked at.
 	Complete bool `json:"complete"`
 }
 
-// CountHidden counts what a user who does not see hidden files would copy
+// CountHidden sizes up a copy, and counts what a user who does not see hidden files would copy
 // unseen with the folders among names: hidden items, and all inside hidden
 // folders. A picked item itself is seen, whatever its name.
 func (m *Manager) CountHidden(ctx context.Context, id, dir string, names []string) (HiddenItems, error) {
@@ -55,6 +58,10 @@ func (m *Manager) CountHidden(ctx context.Context, id, dir string, names []strin
 			if checkName(child.Name()) != nil {
 				continue
 			}
+			found.Items++
+			if child.Mode().IsRegular() {
+				found.Bytes += child.Size()
+			}
 			hidden := unseen || isHidden(child)
 			if hidden {
 				found.Count++
@@ -68,8 +75,13 @@ func (m *Manager) CountHidden(ctx context.Context, id, dir string, names []strin
 		info, err := from.Stat(name)
 		if err != nil {
 			found.Complete = false
-		} else if info.IsDir() {
+			continue
+		}
+		found.Items++
+		if info.IsDir() {
 			walk(name, false)
+		} else if info.Mode().IsRegular() {
+			found.Bytes += info.Size()
 		}
 	}
 	return found, nil
