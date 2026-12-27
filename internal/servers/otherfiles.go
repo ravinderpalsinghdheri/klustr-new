@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -126,6 +127,73 @@ func createLocalFile(o otherFiles, dir, name string) error {
 		return err
 	}
 	return f.Close()
+}
+
+func readLocalText(file string) (TextFile, error) {
+	full := filepath.FromSlash(file)
+	if !filepath.IsAbs(full) {
+		return TextFile{}, errors.New("this is not a full path")
+	}
+	// Opening a pipe would wait for its other end.
+	info, err := os.Stat(full)
+	if err != nil {
+		return TextFile{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return TextFile{}, errors.New("this is not a regular file")
+	}
+	tooBig := fmt.Errorf("this file is larger than %d MB; open it with another application", maxTextFile>>20)
+	if info.Size() > maxTextFile {
+		return TextFile{}, tooBig
+	}
+	f, err := os.Open(full)
+	if err != nil {
+		return TextFile{}, err
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, maxTextFile+1))
+	if err != nil {
+		return TextFile{}, err
+	}
+	if len(raw) > maxTextFile {
+		return TextFile{}, tooBig
+	}
+	return textOf(raw, info), nil
+}
+
+var errChangedHere = errors.New("the file was changed since you opened it")
+
+// saveLocalText writes into the existing file, as SaveTextFile does on a server.
+func saveLocalText(file, text string, opened TextFile, force bool) (TextFile, error) {
+	full := filepath.FromSlash(file)
+	if !filepath.IsAbs(full) {
+		return TextFile{}, errors.New("this is not a full path")
+	}
+	info, err := os.Stat(full)
+	if err != nil {
+		return TextFile{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return TextFile{}, errors.New("this is not a regular file")
+	}
+	if !force && (info.Size() != opened.Size || stamp(info.ModTime()) != opened.Modified) {
+		return TextFile{}, errChangedHere
+	}
+	f, err := os.OpenFile(full, os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		return TextFile{}, err
+	}
+	_, err = f.WriteString(text)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		info, err = os.Stat(full)
+	}
+	if err != nil {
+		return TextFile{}, fmt.Errorf("the file may be incomplete, save it again: %w", err)
+	}
+	return TextFile{Size: info.Size(), Modified: stamp(info.ModTime())}, nil
 }
 
 func renameOther(o otherFiles, dir, name, newName string) error {

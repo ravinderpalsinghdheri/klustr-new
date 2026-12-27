@@ -591,19 +591,26 @@ func readWhole(c *sftp.Client, p string, limit int64) ([]byte, fs.FileInfo, erro
 }
 
 func (m *Manager) ReadTextFile(ctx context.Context, id, file string) (TextFile, error) {
+	if id == "" {
+		return withTimeout(ctx, func() (TextFile, error) { return readLocalText(file) })
+	}
 	return withFiles(ctx, m, id, func(c *sftp.Client) (TextFile, error) {
 		raw, info, err := readWhole(c, file, maxTextFile)
 		if err != nil {
 			return TextFile{}, err
 		}
-		out := TextFile{Size: info.Size(), Modified: stamp(info.ModTime())}
-		if !utf8.Valid(raw) || slices.Contains(raw, 0) {
-			out.Binary = true
-			return out, nil
-		}
-		out.Text = string(raw)
-		return out, nil
+		return textOf(raw, info), nil
 	})
+}
+
+func textOf(raw []byte, info fs.FileInfo) TextFile {
+	out := TextFile{Size: info.Size(), Modified: stamp(info.ModTime())}
+	if !utf8.Valid(raw) || slices.Contains(raw, 0) {
+		out.Binary = true
+	} else {
+		out.Text = string(raw)
+	}
+	return out
 }
 
 func (m *Manager) ReadImageFile(ctx context.Context, id, file string) ([]byte, error) {
@@ -621,6 +628,12 @@ func (m *Manager) SaveTextFile(ctx context.Context, id, file, text string, opene
 	saved := TextFile{}
 	if len(text) > maxTextFile {
 		return saved, errors.New("the text is too large to save here")
+	}
+	if id == "" {
+		if err := m.assertWritable(); err != nil {
+			return saved, err
+		}
+		return withTimeout(ctx, func() (TextFile, error) { return saveLocalText(file, text, opened, force) })
 	}
 	err := m.change(ctx, id, path.Dir(file), path.Base(file), func(c *sftp.Client, full string) error {
 		info, err := c.Stat(full)

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import {
-  ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronRight, CornerLeftUp, Ellipsis, Eye, EyeOff, Monitor,
+  ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, CornerLeftUp, Ellipsis, Eye, EyeOff, Monitor,
   Pencil, RefreshCw, Server as ServerIcon, X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils'
 import { ALL_COLUMNS, DEFAULT_LAYOUT, shownColumns, useFileColumns, type ColumnId, type Layout } from '@/store/fileColumns'
 import { canHide, otherSide, showsHidden, useServerFiles, type FileEntry, type Side } from '@/store/serverFiles'
 import { serverById, useServersStore, type Server } from '@/store/servers'
+import { allApps, useInstalledApps, useOpenWith } from '@/store/openWith'
 import { useUIStore } from '@/store/ui'
 import { ConnectionButton } from '../ConnectionButton'
 import { connectionHealth, formatBytes, isReachable } from '../health'
@@ -23,6 +24,7 @@ import { OptionSelect } from '../OptionSelect'
 import { FilterInput, HealthLabel } from '../parts'
 import { crumbs, fileLook, filterEntries, isFolder, isRoot, parentPath, placeKind, placeOf, plural, sortEntries } from './fileInfo'
 import { actionsMenu, openCommand, paneMenu, smartMenu, type Command, type MenuEntry } from './paneActions'
+import { openWithMenu } from './openWithMenu'
 import { PlacesMenu } from './PlacesMenu'
 import { SmartPathInput } from './SmartPathInput'
 import { FileColumnsButton } from './FileColumnsButton'
@@ -230,12 +232,12 @@ function ActionsMenu({ entries, onCommand, children }: { entries: MenuEntry[]; o
                   {e.label}
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent>
-                  {e.items.map((s) => (
+                  {e.items.flatMap((s) => s === '-' ? [] : [(
                     <DropdownMenuItem key={s.command} onSelect={() => onCommand(s.command)}>
                       <s.icon />
                       {s.label}
                     </DropdownMenuItem>
-                  ))}
+                  )])}
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
             )
@@ -315,7 +317,7 @@ function PathBar({ side }: { side: Side }) {
           </button>
         </div>
       )}
-      {pane.serverId !== null && <PlacesMenu serverId={pane.serverId} path={pane.path} onGo={(to) => void go(side, to)} />}
+      {pane.serverId && (side === 'left' || side === 'right') && <PlacesMenu serverId={pane.serverId} path={pane.path} onGo={(to) => void go(side, to)} />}
     </div>
   )
 }
@@ -379,7 +381,6 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
   const readOnly = useUIStore((s) => s.globalReadOnly)
   const target = useTarget(side)
   const kind = placeKind(pane.serverId)
-  const canRead = kind === 'server' || kind === 'sftp'
   const menu = (entries: FileEntry[]) => paneMenu(entries, target, readOnly, kind)
   const listRef = useRef<HTMLDivElement>(null)
   const [scrolled, setScrolled] = useState(0)
@@ -401,7 +402,19 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
   const chosen = useMemo(() => new Set(pane.selected), [pane.selected])
   const selected = rows.filter((e) => chosen.has(e.name))
   const run = (command: Command, entries: FileEntry[]) => onCommand(side, command, entries)
-  const open = (e: FileEntry) => (isFolder(e) || (canRead && e.type !== 'other')) && run(openCommand(e), [e])
+  const open = (e: FileEntry) => {
+    if (e.type === 'other') return
+    if (isFolder(e) || kind === 'server') run(openCommand(e), [e])
+    else if (kind !== 'ftp') run('openFile', [e])
+  }
+  const single = own && selected.length === 1 ? selected[0].name : ''
+  const { apps, systemDefaults } = useInstalledApps()
+  const { defaults, added } = useOpenWith()
+  const withApps = single ? openWithMenu(single, kind, { apps: allApps(apps, added), systemDefaults, defaults }) : []
+  useEffect(() => {
+    // Without them the menu still has what is built in.
+    if (side === 'local') void useInstalledApps.getState().load().catch(() => {})
+  }, [side])
   const up = () => !isRoot(pane.path) && void go(side, parentPath(pane.path))
 
   useEffect(() => {
@@ -585,7 +598,7 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
             </div>
           </div>
         </ContextMenuTrigger>
-        <PaneMenu {...(own ? smartMenu(selected, target, readOnly, kind) : { entries: menu(selected) })} target={target} onCommand={(c) => (c === 'open' && selected[0] ? open(selected[0]) : run(c, selected))} />
+        <PaneMenu {...(own ? smartMenu(selected, target, readOnly, kind, withApps) : { entries: menu(selected) })} target={target} onCommand={(c) => (c === 'open' && selected[0] ? open(selected[0]) : run(c, selected))} />
       </ContextMenu>
       <div className="flex shrink-0 items-center gap-2 border-t border-border px-4 py-1.5 text-xs text-muted-foreground tabular-nums">
         {pane.query ? `${rows.length} of ${plural(seen.length)}` : plural(seen.length)}
@@ -609,10 +622,11 @@ function PaneMenu({ entries, notes = [], target, onCommand }: { entries: MenuEnt
                 {e.label}
               </ContextMenuSubTrigger>
               <ContextMenuSubContent>
-                {e.items.map((s) => (
+                {e.items.map((s, n) => s === '-' ? <ContextMenuSeparator key={n} /> : (
                   <ContextMenuItem key={s.command} onSelect={() => onCommand(s.command)}>
-                    <s.icon />
-                    {s.label}
+                    {s.image ? <img src={s.image} alt="" className="size-4 object-contain" /> : <s.icon />}
+                    <span className="max-w-64 truncate">{s.label}</span>
+                    {s.checked && <Check className="ml-auto text-primary" aria-label="Default" />}
                   </ContextMenuItem>
                 ))}
               </ContextMenuSubContent>

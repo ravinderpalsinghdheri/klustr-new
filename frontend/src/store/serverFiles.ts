@@ -138,7 +138,9 @@ export const useServerFiles = create<State>((set, get) => {
       const names = new Set(listing.entries.map((e) => e.name))
       const same = pane.path === listing.path
       rememberFolders(serverId, listing.path, listing.entries)
-      if (!same && path !== '') useFolderPlaces.getState().visited(serverId, listing.path)
+      // Only the Files page lists recent folders, and it has neither of these.
+      const listed = serverId !== '' && !serverId.startsWith('ftp:')
+      if (!same && path !== '' && listed) useFolderPlaces.getState().visited(serverId, listing.path)
       patch(side, {
         selected: same ? pane.selected.filter((name) => names.has(name)) : [],
         anchor: same ? pane.anchor : null,

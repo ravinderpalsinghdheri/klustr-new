@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { api, type ServersTransferRequest } from '@/lib/api'
 import { EventsOn } from '@/lib/runtime'
 import { otherSide, useServerFiles, type FileEntry, type Side } from '@/store/serverFiles'
+import { allApps, choiceFor, EDITOR, isBuiltIn, typeOf, useInstalledApps, useOpenWith, VIEWER, type Chosen } from '@/store/openWith'
 import { useServersStore } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
 import { CompressDialog, ExtractDialog } from './ArchiveDialogs'
@@ -12,7 +13,8 @@ import { ConflictDialog, DeleteDialog, HiddenItemsDialog, NameDialog } from './F
 import { isFolder, joinPath, placeKind, placeOf } from './fileInfo'
 import { FilePane } from './FilePane'
 import { ImageDialog, TextFileDialog } from './FileViewer'
-import { isPathCommand, type Command } from './paneActions'
+import { ChooseAppDialog, DefaultAppsDialog } from './OpenWithDialogs'
+import { isPathCommand, openCommand, type Command } from './paneActions'
 import { PermissionsDialog } from './PermissionsDialog'
 import { TransferList } from './TransferList'
 
@@ -94,11 +96,33 @@ export function FileWorkspace({ pair, children }: { pair: [Side, Side]; children
     [upload, pair],
   )
 
+  // A double click: the default application on this computer, and on a server
+  // what Nemesis has itself.
+  const openFile = async (side: Side, entries: FileEntry[]) => {
+    const { serverId, path } = useServerFiles.getState().panes[side]
+    const { name } = entries[0]
+    const { defaults, added } = useOpenWith.getState()
+    if (serverId !== '') {
+      const command = openCommand(entries[0])
+      setShown({ command: command === 'edit' && defaults[typeOf(name)]?.id === VIEWER.id ? 'view' : command, side, entries })
+      return
+    }
+    await useInstalledApps.getState().load()
+    const { apps, systemDefaults } = useInstalledApps.getState()
+    const { app, missing } = choiceFor(typeOf(name), allApps(apps, added), systemDefaults, defaults)
+    if (missing) toast.warning(`${missing} is not installed any more`, { description: app ? `${name} opens with ${app.name} instead.` : undefined })
+    if (!app) setShown({ command: 'chooseApp', side, entries })
+    else if (isBuiltIn(app.id)) setShown({ command: app.id === EDITOR.id ? 'edit' : 'view', side, entries })
+    else await api.openLocalFile(app.id, joinPath(path, name))
+  }
+
   const onCommand = async (side: Side, command: Command, entries: FileEntry[]) => {
     const { panes, go, refresh } = useServerFiles.getState()
     const pane = panes[side]
     try {
       if (command === 'open') await go(side, joinPath(pane.path, entries[0].name))
+      else if (command === 'openFile') await openFile(side, entries)
+      else if (command.startsWith('with:')) await api.openLocalFile(command.slice('with:'.length), joinPath(pane.path, entries[0].name))
       else if (command === 'refresh') await refresh(side)
       else if (command === 'copy') copy(side)
       else if (isPathCommand(command)) await copyPaths(command, pane.path, pane.home, entries.map((e) => e.name))
@@ -158,12 +182,20 @@ function CommandDialog({ command, side, entries, onClose }: Shown & { onClose: (
   const servers = useServersStore((s) => s.servers)
   const server = placeOf(servers, serverId)
   const readOnly = useUIStore((s) => s.globalReadOnly)
+  const [builtIn, setBuiltIn] = useState<'edit' | 'view' | null>(null)
   const refresh = () => void useServerFiles.getState().refresh(side)
   if (!server) return null
   const where = server.id ? server.name : 'this computer'
+  const shownAs = builtIn ?? command
+  // One of the two built in ones takes the place of the dialog.
+  const openChosen = async (app: Chosen) => {
+    if (!isBuiltIn(app.id)) return api.openLocalFile(app.id, joinPath(path, entries[0].name))
+    setBuiltIn(app.id === EDITOR.id ? 'edit' : 'view')
+    return false
+  }
   const taken = all.map((e) => e.name)
   const common = { dir: path, onClose }
-  switch (command) {
+  switch (shownAs) {
     case 'newFolder':
       return <NameDialog {...common} title="New folder" action="Create" taken={taken} onSubmit={(name) => api.createServerFolder(server.id, path, name).then(refresh)} />
     case 'newFile':
@@ -201,10 +233,16 @@ function CommandDialog({ command, side, entries, onClose }: Shown & { onClose: (
       return <CompressDialog {...common} home={home} serverId={server.id} where={where} all={all} entries={entries} onStarted={track} />
     case 'extract':
       return <ExtractDialog {...common} home={home} serverId={server.id} where={where} all={all} entry={entries[0]} onStarted={track} />
+    case 'manageApps':
+      return <DefaultAppsDialog onClose={onClose} />
+    case 'setDefault':
+      return <ChooseAppDialog type={typeOf(entries[0].name)} onClose={onClose} />
+    case 'chooseApp':
+      return <ChooseAppDialog type={typeOf(entries[0].name)} onOpen={openChosen} onClose={onClose} />
     case 'image':
       return <ImageDialog {...common} server={server} name={entries[0].name} />
     default:
-      return <TextFileDialog {...common} server={server} name={entries[0].name} readOnly={readOnly || command === 'view'} onSaved={refresh} />
+      return <TextFileDialog {...common} server={server} name={entries[0].name} readOnly={readOnly || shownAs === 'view'} onSaved={refresh} />
   }
 }
 

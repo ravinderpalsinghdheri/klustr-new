@@ -6,6 +6,7 @@ import { api } from '@/lib/api'
 import { model } from '@/test/model'
 import { showsHidden, useServerFiles, type FileEntry, type FileLink, type Transfer } from '@/store/serverFiles'
 import { DEFAULT_LAYOUT, restoreLayout, shownColumns, useFileColumns } from '@/store/fileColumns'
+import { useFolderPlaces } from '@/store/folderPlaces'
 import { useServersStore, type Server } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
 import { crumbs, ownerText, ownerTitle, parentPath, placeKind, placeOf, sortEntries } from './fileInfo'
@@ -57,6 +58,7 @@ beforeEach(() => {
   vi.mocked(api.listServerFiles).mockImplementation((id) =>
     Promise.resolve(id === '' ? { path: '/home/u', entries: [entry('up.txt')] } : { path: '/srv', entries: [entry('down.txt')] }),
   )
+  vi.mocked(api.listApps).mockResolvedValue({ apps: [], defaults: {} })
   vi.mocked(api.openFileLink).mockResolvedValue(link())
   vi.mocked(api.startServerTransfer).mockResolvedValue(transfer())
   vi.mocked(api.closeFileLink).mockResolvedValue(link({ state: 'disconnected' }))
@@ -480,7 +482,7 @@ it('asks about a host key and a certificate, and never saves a password', async 
 it('offers in each place only what works there', () => {
   const commands = (kind: Parameters<typeof paneMenu>[3]) =>
     paneMenu([entry('a')], 'x', false, kind).map((i) => (i === '-' ? '-' : 'command' in i ? i.command : i.label))
-  expect(commands('local')).toEqual(['open', 'copy', 'rename', 'delete', '-', 'refresh', 'newFolder', 'permissions', '-', 'compress', 'Copy Path', '-', 'newFile', 'copyTo'])
+  expect(commands('local')).toEqual(['open', 'Open with', 'copy', 'rename', 'delete', '-', 'refresh', 'newFolder', 'permissions', '-', 'compress', 'Copy Path', '-', 'newFile', 'copyTo'])
   expect(commands('ftp')).toEqual(['open', 'copy', 'rename', 'delete', '-', 'refresh', 'newFolder', '-', 'Copy Path', '-', 'copyTo', 'uploadFiles', 'uploadFolders'])
   expect(commands('sftp')).toContain('permissions')
   expect([placeKind(''), placeKind(null), placeKind('ftp:web'), placeKind('web')]).toEqual(['local', 'server', 'ftp', 'server'])
@@ -581,14 +583,14 @@ it('makes a new file on this computer', async () => {
 })
 
 const smart = (selected: FileEntry[], kind: 'local' | 'sftp' | 'ftp', target: string | null = 'x', readOnly = false) => {
-  const { entries, notes } = smartMenu(selected, target, readOnly, kind)
+  const { entries, notes } = smartMenu(selected, target, readOnly, kind, [])
   const name = (e: (typeof entries)[number]) => (e === '-' ? '-' : 'command' in e ? e.command : e.label)
   return { all: entries.map(name), off: entries.filter((e) => e !== '-' && e.disabled).map(name), notes }
 }
 
 it('offers on a right click only what fits the selection', () => {
   expect(smart([entry('a')], 'local')).toEqual({
-    all: ['open', 'copy', 'rename', 'delete', '-', 'refresh', 'newFolder', 'permissions', '-', 'compress', 'Copy Path', '-', 'newFile', 'copyTo'],
+    all: ['open', 'Open with', 'copy', 'rename', 'delete', '-', 'refresh', 'newFolder', 'permissions', '-', 'compress', 'Copy Path', '-', 'newFile', 'copyTo'],
     off: [], notes: [],
   })
   expect(smart([entry('a.zip')], 'sftp').all).toEqual([
@@ -677,4 +679,18 @@ it('follows each picked item of a transfer', async () => {
   await click(button('Items of 4 items: This computer to web'))
   const rows = [...container.querySelectorAll('ul[aria-label=Items] li')].map((l) => l.textContent)
   expect(rows).toEqual(['a as a-21.0 KiB of 1.0 KiBDone', 'b512 B of 1.0 KiB50%', 'c0 B of 1.0 KiBWaiting', 'dpermission denied0 B of 1.0 KiBFailed'])
+})
+
+it('has no favourite and recent folders in either panel', async () => {
+  await show()
+  for (const side of ['local', 'remote'] as const) {
+    expect(inPane(side, 'Refresh')).toBeTruthy()
+    expect(inPane(side, 'Edit path')).toBeTruthy()
+    expect(pane(side).querySelector('.lucide-star, [title*="avourite"]')).toBeNull()
+  }
+  useFolderPlaces.setState({ byPlace: {} })
+  vi.mocked(api.listServerFiles).mockImplementation((_, path) => Promise.resolve({ path, entries: [] }))
+  await act(async () => useServerFiles.getState().go('local', '/home/u/docs'))
+  expect(useServerFiles.getState().panes.local.path).toBe('/home/u/docs')
+  expect(useFolderPlaces.getState().byPlace).toEqual({})
 })

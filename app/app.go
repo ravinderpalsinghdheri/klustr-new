@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"klustr/internal/apps"
 	"klustr/internal/kube"
 	"klustr/internal/servers"
 	"klustr/internal/update"
@@ -32,6 +33,7 @@ type App struct {
 	ctx     context.Context
 	clients *kube.ClientManager
 	servers *servers.Manager
+	apps    *apps.Finder
 	// wails is the running application, set in ServiceStartup. Events and
 	// dialogs go through it.
 	wails *application.App
@@ -44,6 +46,7 @@ func New() *App {
 	return &App{
 		clients: kube.NewClientManager(),
 		servers: servers.NewManager(),
+		apps:    apps.New(),
 	}
 }
 

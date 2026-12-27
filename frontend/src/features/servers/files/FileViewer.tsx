@@ -48,10 +48,10 @@ export function TextFileDialog({ server, dir, name, readOnly, onSaved, onClose }
     try {
       const saved = await api.saveServerTextFile(server.id, file, content, { ...opened, text: '' }, force)
       setOpened({ ...saved, text: content })
-      toast.success(`Saved ${name} on ${server.name}`)
+      toast.success(server.id ? `Saved ${name} on ${server.name}` : `Saved ${name}`)
       onSaved()
     } catch (e) {
-      if (String(e).includes('changed on the server')) setAsking('overwrite')
+      if (String(e).includes('since you opened it')) setAsking('overwrite')
       else setError(String(e))
     } finally {
       setBusy(false)
@@ -86,13 +86,13 @@ export function TextFileDialog({ server, dir, name, readOnly, onSaved, onClose }
             {dirty && <span className="ml-2 text-xs font-normal text-muted-foreground">not saved</span>}
           </DialogTitle>
           <DialogDescription className="truncate">
-            <span className="font-mono text-xs">{file}</span> on {server.name}
+            <span className="font-mono text-xs">{file}</span> on {server.id ? server.name : 'this computer'}
             {readOnly && ', read-only'}
           </DialogDescription>
         </DialogHeader>
         <div className="flex h-[60vh] min-w-0 flex-col gap-2">
           {error && <ErrorBox message={error} />}
-          {opened?.binary && <p className="text-sm text-muted-foreground">This is not a text file. Download it to open it.</p>}
+          {opened?.binary && <p className="text-sm text-muted-foreground">{server.id ? 'This is not a text file. Download it to open it.' : 'This is not a text file. Open it with another application.'}</p>}
           {!opened && !error && <p className="text-sm text-muted-foreground">Loading…</p>}
           {opened && !opened.binary && (
             <div className="min-h-0 flex-1 overflow-hidden rounded-md border border-border">
@@ -123,7 +123,7 @@ export function TextFileDialog({ server, dir, name, readOnly, onSaved, onClose }
           </ConfirmDialog>
         )}
         {asking === 'overwrite' && (
-          <ConfirmDialog title={`${name} was changed on the server`} action="Overwrite" destructive onConfirm={() => void save(true)} onClose={() => setAsking(null)}>
+          <ConfirmDialog title={`${name} was changed ${server.id ? 'on the server' : 'meanwhile'}`} action="Overwrite" destructive onConfirm={() => void save(true)} onClose={() => setAsking(null)}>
             Someone or something changed it since you opened it. Overwriting loses that change.
           </ConfirmDialog>
         )}
@@ -152,7 +152,7 @@ export function ImageDialog({ server, dir, name, onClose }: Props) {
         <DialogHeader>
           <DialogTitle>{name}</DialogTitle>
           <DialogDescription className="truncate">
-            <span className="font-mono text-xs">{file}</span> on {server.name}
+            <span className="font-mono text-xs">{file}</span> on {server.id ? server.name : 'this computer'}
           </DialogDescription>
         </DialogHeader>
         <div className="flex h-[60vh] items-center justify-center overflow-hidden rounded-md border border-border bg-muted/30">

@@ -435,3 +435,37 @@ func TestFTPResumes(t *testing.T) {
 		t.Errorf("retry on another account = %v", err)
 	}
 }
+
+func TestLocalTextFiles(t *testing.T) {
+	m := testManager(t)
+	file := t.TempDir() + "/a.conf"
+	write(t, file, "one", 0o640)
+	opened, err := m.ReadTextFile(t.Context(), "", file)
+	if err != nil || opened.Text != "one" || opened.Binary {
+		t.Fatalf("%+v, %v", opened, err)
+	}
+	saved, err := m.SaveTextFile(t.Context(), "", file, "two!", opened, false)
+	if info, _ := os.Stat(file); err != nil || saved.Size != 4 || read(t, file) != "two!" || info.Mode().Perm() != 0o640 {
+		t.Errorf("%+v, %v", saved, err)
+	}
+	// opened is out of date now.
+	_, err = m.SaveTextFile(t.Context(), "", file, "three", opened, false)
+	wantErr(t, err, "was changed since you opened it")
+	if _, err = m.SaveTextFile(t.Context(), "", file, "three", opened, true); err != nil || read(t, file) != "three" {
+		t.Errorf("forced: %v", err)
+	}
+	write(t, file, "a\x00b", 0o640)
+	if got, err := m.ReadTextFile(t.Context(), "", file); err != nil || !got.Binary {
+		t.Errorf("%+v, %v", got, err)
+	}
+	write(t, file, strings.Repeat("x", maxTextFile+1), 0o640)
+	_, err = m.ReadTextFile(t.Context(), "", file)
+	wantErr(t, err, "larger than 2 MB")
+	_, err = m.ReadTextFile(t.Context(), "", filepath.Dir(file))
+	wantErr(t, err, "not a regular file")
+	_, err = m.ReadTextFile(t.Context(), "", "a.conf")
+	wantErr(t, err, "not a full path")
+	m.SetReadOnly(true)
+	_, err = m.SaveTextFile(t.Context(), "", file, "x", opened, true)
+	wantErr(t, err, "read-only")
+}

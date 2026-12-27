@@ -7,6 +7,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as apps$0 from "../internal/apps/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as kube$0 from "../internal/kube/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -820,6 +823,14 @@ export function ListAccessibleKinds(contextName: string): $CancellablePromise<st
     return $Call.ByID(3817921338, contextName);
 }
 
+/**
+ * ListApps finds the installed applications that take files. They are looked
+ * for once, and again with refresh.
+ */
+export function ListApps(refresh: boolean): $CancellablePromise<apps$0.List> {
+    return $Call.ByID(382220021, refresh);
+}
+
 export function ListArgoAppProjects(contextName: string, $namespace: string): $CancellablePromise<kube$0.ArgoAppProjectInfo[] | null> {
     return $Call.ByID(4293405793, contextName, $namespace);
 }
@@ -1467,6 +1478,13 @@ export function OpenInSystemTerminal(contextName: string, appID: string): $Cance
     return $Call.ByID(2528413627, contextName, appID);
 }
 
+/**
+ * OpenLocalFile opens a file of this computer with one of those applications.
+ */
+export function OpenLocalFile(appID: string, file: string): $CancellablePromise<void> {
+    return $Call.ByID(719304038, appID, file);
+}
+
 export function OpenLocalTerminal(contextName: string, cols: number, rows: number): $CancellablePromise<string> {
     return $Call.ByID(3802093176, contextName, cols, rows);
 }
@@ -1502,6 +1520,13 @@ export function PauseKEDAScaledObject(contextName: string, $namespace: string, n
 
 export function PauseServerTransfer(id: string): $CancellablePromise<void> {
     return $Call.ByID(304239421, id);
+}
+
+/**
+ * PickApp asks for a program. Its ID is "" when the user cancels.
+ */
+export function PickApp(): $CancellablePromise<apps$0.App> {
+    return $Call.ByID(3251437367);
 }
 
 /**
