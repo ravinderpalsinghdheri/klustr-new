@@ -205,6 +205,19 @@ export interface FileLogin {
 }
 
 /**
+ * FolderNames are the folders in Path, and links that lead to one.
+ */
+export interface FolderNames {
+    "path": string;
+    "names": string[] | null;
+
+    /**
+     * More is set when there are too many to list.
+     */
+    "more": boolean;
+}
+
+/**
  * Group names a set of saved servers by ID. It never holds a server, so no
  * change to a group can change or delete one.
  */

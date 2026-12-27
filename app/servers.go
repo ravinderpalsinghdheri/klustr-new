@@ -264,6 +264,11 @@ func (a *App) RenameServerFile(id, dir, name, newName string) error {
 	return a.servers.RenameFile(a.ctx, id, dir, name, newName)
 }
 
+// ListServerFolders names the folders in dir, to complete a typed path.
+func (a *App) ListServerFolders(id, dir string) (servers.FolderNames, error) {
+	return a.servers.ListFolders(a.ctx, id, dir)
+}
+
 // ServerFileAccess reads who owns files, and their permissions.
 func (a *App) ServerFileAccess(id, dir string, names []string) (servers.FileAccess, error) {
 	return a.servers.ReadAccess(a.ctx, id, dir, names)

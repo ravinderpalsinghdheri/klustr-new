@@ -423,6 +423,7 @@ export type ServersFileEntry = Strict<servers.FileEntry>
 export type ServersFileLink = Strict<servers.FileLink>
 export type ServersFileListing = Strict<servers.FileListing>
 export type ServersFileLogin = Strict<servers.FileLogin>
+export type ServersFolderNames = Strict<servers.FolderNames>
 export type ServersGroup = Strict<servers.Group>
 export type ServersHiddenItems = Strict<servers.HiddenItems>
 export type ServersHostKey = Strict<servers.HostKey>
@@ -762,6 +763,7 @@ export const generatedApi = {
   listRuntimeClasses: call(bindings.ListRuntimeClasses),
   listSecrets: call(bindings.ListSecrets),
   listServerFiles: call(bindings.ListServerFiles),
+  listServerFolders: call(bindings.ListServerFolders),
   listServerGroups: call(bindings.ListServerGroups),
   listServerServices: call(bindings.ListServerServices),
   listServerTasks: call(bindings.ListServerTasks),

@@ -161,6 +161,9 @@ func (l localFiles) list(dir string) (FileListing, error) {
 	}
 	infos, err := localSource{listing.Path}.ReadDir(".")
 	if err != nil {
+		if info, statErr := os.Stat(filepath.FromSlash(listing.Path)); statErr == nil && !info.IsDir() {
+			err = errNotAFolder
+		}
 		return listing, err
 	}
 	for _, info := range infos {

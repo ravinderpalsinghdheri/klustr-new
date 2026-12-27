@@ -150,7 +150,7 @@ export function FileWorkspace({ pair, children }: { pair: [Side, Side]; children
 
 function CommandDialog({ command, side, entries, onClose }: Shown & { onClose: () => void }) {
   // The folder the dialog was opened for, wherever the panel goes meanwhile.
-  const [{ serverId, path, entries: all }] = useState(() => useServerFiles.getState().panes[side])
+  const [{ serverId, path, home, entries: all }] = useState(() => useServerFiles.getState().panes[side])
   const servers = useServersStore((s) => s.servers)
   const server = placeOf(servers, serverId)
   const readOnly = useUIStore((s) => s.globalReadOnly)
@@ -194,9 +194,9 @@ function CommandDialog({ command, side, entries, onClose }: Shown & { onClose: (
         />
       )
     case 'compress':
-      return <CompressDialog {...common} serverId={server.id} where={where} all={all} entries={entries} onStarted={track} />
+      return <CompressDialog {...common} home={home} serverId={server.id} where={where} all={all} entries={entries} onStarted={track} />
     case 'extract':
-      return <ExtractDialog {...common} serverId={server.id} where={where} all={all} entry={entries[0]} onStarted={track} />
+      return <ExtractDialog {...common} home={home} serverId={server.id} where={where} all={all} entry={entries[0]} onStarted={track} />
     case 'image':
       return <ImageDialog {...common} server={server} name={entries[0].name} />
     default:

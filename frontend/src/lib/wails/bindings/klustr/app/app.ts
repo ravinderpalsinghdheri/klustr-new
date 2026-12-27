@@ -1325,6 +1325,13 @@ export function ListServerFiles(id: string, dir: string): $CancellablePromise<se
     return $Call.ByID(2561615293, id, dir);
 }
 
+/**
+ * ListServerFolders names the folders in dir, to complete a typed path.
+ */
+export function ListServerFolders(id: string, dir: string): $CancellablePromise<servers$0.FolderNames> {
+    return $Call.ByID(4043091619, id, dir);
+}
+
 export function ListServerGroups(): $CancellablePromise<servers$0.Group[] | null> {
     return $Call.ByID(919263386);
 }

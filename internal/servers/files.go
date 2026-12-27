@@ -196,6 +196,8 @@ func isLost(err error) bool {
 }
 
 // fileProblem words an SFTP error for the user.
+var errNotAFolder = errors.New("this is a file, not a folder")
+
 func fileProblem(err error) error {
 	var status *sftp.StatusError
 	var said *textproto.Error
@@ -319,6 +321,9 @@ func (m *Manager) ListFiles(ctx context.Context, id, dir string) (FileListing, e
 		}
 		infos, err := c.ReadDir(listing.Path)
 		if err != nil {
+			if info, statErr := c.Stat(listing.Path); statErr == nil && !info.IsDir() {
+				err = errNotAFolder
+			}
 			return listing, err
 		}
 		for _, info := range infos {

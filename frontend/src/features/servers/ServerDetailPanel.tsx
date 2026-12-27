@@ -10,6 +10,7 @@ import { Chips, Field, Section } from '@/features/_shared/DetailPrimitives'
 import { UsageBar } from '@/features/_shared/UsageBar'
 import { ErrorBox } from '@/features/contexts/ErrorBox'
 import { api } from '@/lib/api'
+import { useFolderPlaces } from '@/store/folderPlaces'
 import { useUIStore } from '@/store/ui'
 import { INSTALL_TITLE, useServersStore, type Server, type ServerStatus, type UpdatesState } from '@/store/servers'
 import { canOpenShell, formatBytes, formatReadTime, formatUptime, HEALTH_TEXT, isReachable, rebootNeeded, securityCount, updateCount } from './health'
@@ -57,7 +58,10 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
   const remove = () => {
     api
       .removeServer(server.id)
-      .then(load)
+      .then(() => {
+        useFolderPlaces.getState().forget(server.id)
+        return load()
+      })
       .catch((e) => toast.error(`Could not remove ${server.name}`, { description: String(e) }))
   }
 

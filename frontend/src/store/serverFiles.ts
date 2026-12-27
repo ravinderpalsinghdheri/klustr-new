@@ -2,6 +2,8 @@ import { create } from 'zustand'
 import {
   api, type ServersFileEntry as FileEntry, type ServersFileLink as FileLink, type ServersTransfer as Transfer,
 } from '@/lib/api'
+import { forgetFolders, rememberFolders } from './folderCache'
+import { useFolderPlaces } from './folderPlaces'
 
 export type { FileEntry, FileLink, Transfer }
 
@@ -75,6 +77,11 @@ type State = {
   // Forgets the folders of the FTP / SFTP window and what was left of a link.
   endSession: (id: string) => void
   go: (side: Side, path: string) => Promise<void>
+  // Like go for a path that was typed: a failure changes nothing and is
+  // returned. Undefined when something else came first.
+  visit: (side: Side, path: string) => Promise<string | null | undefined>
+  // Drops the answer that is still awaited.
+  stay: (side: Side) => void
   back: (side: Side) => Promise<void>
   forward: (side: Side) => Promise<void>
   refresh: (side: Side) => Promise<void>
@@ -116,17 +123,22 @@ export const useServerFiles = create<State>((set, get) => {
       return { panes: { ...panes, [side]: unselectHidden({ ...s, panes }, side) } }
     })
 
-  const read = async (side: Side, path: string, arrive: (pane: Pane) => Partial<Pane>) => {
+  const leave = (path: string) => (pane: Pane): Partial<Pane> =>
+    pane.path === path ? {} : { back: [...pane.back, pane.path].slice(-50), forward: [] }
+
+  const read = async (side: Side, path: string, arrive: (pane: Pane) => Partial<Pane>, typed = false): Promise<string | null | undefined> => {
     const { serverId } = get().panes[side]
     if (serverId === null) return
     const request = ++requests[side]
-    patch(side, { loading: true, error: null })
+    patch(side, typed ? { loading: true } : { loading: true, error: null })
     try {
       const listing = await api.listServerFiles(serverId, path)
       if (request !== requests[side]) return
       const pane = get().panes[side]
       const names = new Set(listing.entries.map((e) => e.name))
       const same = pane.path === listing.path
+      rememberFolders(serverId, listing.path, listing.entries)
+      if (!same && path !== '') useFolderPlaces.getState().visited(serverId, listing.path)
       patch(side, {
         selected: same ? pane.selected.filter((name) => names.has(name)) : [],
         anchor: same ? pane.anchor : null,
@@ -137,9 +149,15 @@ export const useServerFiles = create<State>((set, get) => {
         entries: listing.entries,
         loaded: true,
         loading: false,
+        error: null,
       })
+      return null
     } catch (e) {
       if (request !== requests[side]) return
+      if (typed) {
+        patch(side, { loading: false })
+        return String(e)
+      }
       const pane = get().panes[side]
       // A folder that cannot be opened leaves the user where they were; one
       // that can no longer be read must not go on showing its old content.
@@ -185,10 +203,14 @@ export const useServerFiles = create<State>((set, get) => {
       requests.remote++
       set((s) => ({ panes: { ...s.panes, remote: { ...EMPTY, sort: s.panes.remote.sort } } }))
     },
-    go: (side, path) =>
-      read(side, path, (pane) =>
-        pane.path === path ? {} : { back: [...pane.back, pane.path].slice(-50), forward: [] },
-      ),
+    go: async (side, path) => {
+      await read(side, path, leave(path))
+    },
+    visit: (side, path) => read(side, path, leave(path), true),
+    stay: (side) => {
+      requests[side]++
+      patch(side, { loading: false })
+    },
     back: async (side) => {
       const to = get().panes[side].back.at(-1)
       if (to) await read(side, to, (p) => ({ back: p.back.slice(0, -1), forward: [p.path, ...p.forward] }))
@@ -197,7 +219,9 @@ export const useServerFiles = create<State>((set, get) => {
       const to = get().panes[side].forward[0]
       if (to) await read(side, to, (p) => ({ back: [...p.back, p.path], forward: p.forward.slice(1) }))
     },
-    refresh: (side) => read(side, get().panes[side].path, () => ({})),
+    refresh: async (side) => {
+      await read(side, get().panes[side].path, () => ({}))
+    },
     setRatio: (ratio) => set({ ratio: Math.min(0.8, Math.max(0.2, ratio)) }),
 
     // Events may have arrived while the list was on its way; those are newer.
@@ -214,6 +238,7 @@ export const useServerFiles = create<State>((set, get) => {
       }))
       if (isActive(transfer)) return
       const changed = transfer.kind === 'delete' ? transfer.request.fromId : transfer.request.toId
+      forgetFolders(changed)
       for (const side of SIDES) {
         const pane = get().panes[side]
         if (pane.serverId === changed && pane.loaded) void get().refresh(side)

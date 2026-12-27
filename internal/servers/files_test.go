@@ -5,6 +5,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -538,5 +539,60 @@ func TestBusyConnectionIsNotDead(t *testing.T) {
 	}
 	if !alive(client, c.traffic(), time.Second) {
 		t.Error("a healthy connection counts as dead")
+	}
+}
+
+func TestListingAFileSaysSo(t *testing.T) {
+	ts := newTestServer(t)
+	m, ids := signedIn(t, ts)
+	write(t, ts.home+"/f", "x", 0o644)
+	for _, id := range []string{"", ids[0]} {
+		_, err := m.ListFiles(t.Context(), id, ts.home+"/f")
+		wantErr(t, err, "this is a file, not a folder")
+		_, err = m.ListFiles(t.Context(), id, ts.home+"/gone")
+		wantErr(t, err, "no such file or directory")
+		_, err = m.ListFiles(t.Context(), id, "home/x")
+		wantErr(t, err, "not a full path")
+	}
+}
+
+func TestListFolders(t *testing.T) {
+	ts := newTestServer(t)
+	m, ids := signedIn(t, ts)
+	for _, d := range []string{"b two", ".hid", "a"} {
+		if err := os.Mkdir(ts.home+"/"+d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, ts.home+"/file", "x", 0o644)
+	_ = os.Symlink("a", ts.home+"/way")
+	_ = os.Symlink("file", ts.home+"/tofile")
+	for _, id := range []string{"", ids[0]} {
+		got, err := m.ListFolders(t.Context(), id, ts.home)
+		if want := []string{".hid", "a", "b two", "way"}; err != nil || !slices.Equal(got.Names, want) || got.More {
+			t.Errorf("%q: %+v, %v", id, got, err)
+		}
+		_, err = m.ListFolders(t.Context(), id, ts.home+"/gone")
+		wantErr(t, err, "no such file")
+	}
+}
+
+func TestArchiveNeedsAWritableFolder(t *testing.T) {
+	notRoot(t)
+	ts := newTestServer(t)
+	m, ids := signedIn(t, ts)
+	write(t, ts.home+"/f", "x", 0o644)
+	shut := ts.home + "/shut"
+	if err := os.Mkdir(shut, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"", ids[0]} {
+		_, err := m.CompressFiles(t.Context(), id, ts.home, []string{"f"}, shut, "a.zip", false)
+		wantErr(t, err, "cannot write in "+shut+": permission denied")
+		_, err = m.CompressFiles(t.Context(), id, ts.home, []string{"f"}, ts.home+"/gone", "a.zip", false)
+		wantErr(t, err, "no such file")
+	}
+	if all := m.Transfers(); len(all) != 0 {
+		t.Errorf("started all the same: %+v", all)
 	}
 }

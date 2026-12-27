@@ -105,7 +105,20 @@ func (m *Manager) startArchive(ctx context.Context, kind string, r TransferReque
 	if _, err := settleArchive(to, r); err != nil {
 		return Transfer{}, err
 	}
+	if err := mayWrite(to); err != nil {
+		return Transfer{}, fmt.Errorf("cannot write in %s: %w", r.ToDir, fileProblem(err))
+	}
 	return m.addTransfer(ctx, kind, r)
+}
+
+// mayWrite tries it with an empty file, as permission bits do not tell all.
+func mayWrite(to target) error {
+	name := ".nemesis-" + newID() + ".part"
+	f, err := to.OpenPart(name, false)
+	if err != nil {
+		return err
+	}
+	return errors.Join(f.Close(), to.Remove(name))
 }
 
 // settleArchive says whether the result takes the place of a file.

@@ -522,3 +522,52 @@ it('draws only the visible part of a huge folder', async () => {
   })
   expect(names('Left')).toContain('f2500')
 })
+
+it('goes to a path that is typed, and stays where it is when that fails', async () => {
+  await show()
+  const bar = (side: 'Left' | 'Right') => panel(side).querySelector<HTMLInputElement>('input[aria-label="Path"]')
+  const press = (k: string) => act(async () => void bar('Left')!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })))
+  const pane = () => useServerFiles.getState().panes.left
+  await click(labelled(panel('Left'), 'Edit path'))
+  expect(bar('Left')!.value).toBe('/home/me')
+  expect(bar('Right')).toBeNull()
+  vi.mocked(api.listServerFiles).mockClear()
+  await fill(bar('Left')!, ' /home/me/src ')
+  await press('Enter')
+  expect(vi.mocked(api.listServerFiles).mock.calls).toEqual([['web', '/home/me/src']])
+  expect(names('Left')).toEqual(['main.go'])
+  expect(bar('Left')).toBeNull()
+  expect(pane().back.at(-1)).toBe('/home/me')
+
+  // The last part of the path opens the field too, the ones before it go there.
+  await click(labelled(panel('Left'), 'src'))
+  const before = pane()
+  await fill(bar('Left')!, '/root')
+  await press('Enter')
+  expect(panel('Left').querySelector('[role=alert]')!.textContent).toBe('/root: permission denied')
+  expect(names('Left')).toEqual(['main.go'])
+  expect({ ...pane() }).toEqual({ ...before })
+  await press('Escape')
+  expect([bar('Left'), pane().path]).toEqual([null, '/home/me/src'])
+
+  await click(labelled(panel('Left'), 'Edit path'))
+  await fill(bar('Left')!, '/home')
+  await act(async () => bar('Left')!.blur())
+  expect([bar('Left'), pane().path]).toEqual([null, '/home/me/src'])
+  await click(labelled(panel('Left'), 'me'))
+  expect(pane().path).toBe('/home/me')
+})
+
+it('drops a typed path that is given up while it is looked for', async () => {
+  await show()
+  await click(labelled(panel('Left'), 'Edit path'))
+  let answer = (_: unknown) => {}
+  vi.mocked(api.listServerFiles).mockReturnValueOnce(new Promise((r) => (answer = r)) as never)
+  const input = panel('Left').querySelector<HTMLInputElement>('input[aria-label="Path"]')!
+  await fill(input, '/slow')
+  const press = (k: string) => act(async () => void input.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })))
+  await press('Enter')
+  await press('Escape')
+  await act(async () => answer({ path: '/slow', entries: [] }))
+  expect(useServerFiles.getState().panes.left).toMatchObject({ path: '/home/me', loading: false })
+})

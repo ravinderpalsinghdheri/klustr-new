@@ -11,6 +11,7 @@ export type {
     FileLink,
     FileListing,
     FileLogin,
+    FolderNames,
     Group,
     HiddenItems,
     HostKey,

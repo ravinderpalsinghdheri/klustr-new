@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronRight, ChevronsUpDown, CornerLeftUp, Ellipsis, Eye, EyeOff, Monitor,
-  RefreshCw, Server as ServerIcon, X,
+  Pencil, RefreshCw, Server as ServerIcon, X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -23,6 +23,9 @@ import { OptionSelect } from '../OptionSelect'
 import { FilterInput, HealthLabel } from '../parts'
 import { crumbs, fileLook, filterEntries, isFolder, isRoot, parentPath, placeKind, placeOf, plural, sortEntries } from './fileInfo'
 import { actionsMenu, openCommand, paneMenu, type Command, type MenuEntry } from './paneActions'
+import { PlacesMenu } from './PlacesMenu'
+import { SmartPathInput } from './SmartPathInput'
+import { resolveTyped } from './typedPath'
 
 const ROW = 33
 // Shorter lists are drawn whole; the rest only around what is in view.
@@ -248,10 +251,14 @@ function PathBar({ side }: { side: Side }) {
   const pane = useServerFiles((s) => s.panes[side])
   const { go, back, forward, refresh } = useServerFiles.getState()
   const endRef = useRef<HTMLDivElement>(null)
+  // The folder the path is being edited in; moving on from it ends that.
+  const [editing, setEditing] = useState<string | null>(null)
+  const place = `${pane.serverId}:${pane.path}`
+  const edit = () => setEditing(place)
   // The folder itself matters more than where its path begins.
   useEffect(() => {
     if (endRef.current) endRef.current.scrollLeft = endRef.current.scrollWidth
-  }, [pane.path])
+  }, [pane.path, editing])
   const nav = [
     { label: 'Back', icon: ArrowLeft, disabled: pane.back.length === 0, run: () => back(side) },
     { label: 'Forward', icon: ArrowRight, disabled: pane.forward.length === 0, run: () => forward(side) },
@@ -265,27 +272,97 @@ function PathBar({ side }: { side: Side }) {
           <Icon className={label === 'Refresh' && pane.loading ? 'animate-spin' : undefined} />
         </Button>
       ))}
-      <div ref={endRef} className="ml-1 min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
-        <nav aria-label="Path" className="flex w-max items-center text-xs">
-          {pane.path &&
-            crumbs(pane.path).map((c, i, all) => (
-              <span key={c.path} className="flex items-center">
-                {i > 1 && <ChevronRight className="size-3 text-muted-foreground" aria-hidden />}
-                <button
-                  type="button"
-                  aria-current={i === all.length - 1 ? 'page' : undefined}
-                  onClick={() => void go(side, c.path)}
-                  className={cn(
-                    'rounded px-1 py-0.5 whitespace-pre hover:bg-muted hover:text-foreground',
-                    i === all.length - 1 ? 'font-medium' : 'text-muted-foreground',
-                  )}
-                >
-                  {c.name}
-                </button>
-              </span>
-            ))}
-        </nav>
-      </div>
+      {editing === place ? (
+        <PathInput side={side} onClose={() => setEditing(null)} />
+      ) : (
+        <div className="group/path ml-1 flex h-7 min-w-0 flex-1 items-center rounded-md border border-transparent hover:border-border hover:bg-muted/40">
+          <div ref={endRef} className="min-w-0 overflow-x-auto [scrollbar-width:none]">
+            <nav aria-label="Path" className="flex w-max items-center text-xs">
+              {pane.path &&
+                crumbs(pane.path).map((c, i, all) => (
+                  <span key={c.path} className="flex items-center">
+                    {i > 1 && <ChevronRight className="size-3 text-muted-foreground" aria-hidden />}
+                    <button
+                      type="button"
+                      aria-current={i === all.length - 1 ? 'page' : undefined}
+                      title={i === all.length - 1 ? 'Click to type a path' : undefined}
+                      onClick={() => (i === all.length - 1 ? edit() : void go(side, c.path))}
+                      className={cn(
+                        'rounded px-1 py-0.5 whitespace-pre hover:bg-muted hover:text-foreground',
+                        i === all.length - 1 ? 'font-medium' : 'text-muted-foreground',
+                      )}
+                    >
+                      {c.name}
+                    </button>
+                  </span>
+                ))}
+            </nav>
+          </div>
+          <button
+            type="button"
+            aria-label="Edit path"
+            title="Click to type a path"
+            disabled={pane.serverId === null}
+            onClick={edit}
+            className="group/edit flex h-full min-w-6 flex-1 cursor-text items-center pl-1.5 outline-none"
+          >
+            <Pencil className="size-3 text-muted-foreground opacity-0 group-hover/path:opacity-100 group-focus-visible/edit:opacity-100" aria-hidden />
+          </button>
+        </div>
+      )}
+      {pane.serverId !== null && <PlacesMenu serverId={pane.serverId} path={pane.path} onGo={(to) => void go(side, to)} />}
+    </div>
+  )
+}
+
+function PathInput({ side, onClose }: { side: Side; onClose: () => void }) {
+  const { path, home, serverId } = useServerFiles((s) => s.panes[side])
+  const [text, setText] = useState(path)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const { visit, stay } = useServerFiles.getState()
+  const cancel = () => {
+    if (busy) stay(side)
+    onClose()
+  }
+  const submit = async (typed: string) => {
+    if (busy) return
+    setText(typed)
+    if (!typed.trim()) return setError('Type a path, such as /home')
+    const to = resolveTyped(typed.trim(), path, home)
+    setBusy(true)
+    setError('')
+    const problem = await visit(side, to)
+    if (!problem) return onClose()
+    setBusy(false)
+    setError(`${to}: ${problem}`)
+  }
+  return (
+    <div className="relative ml-1 flex min-w-0 flex-1">
+      <SmartPathInput
+        label="Path"
+        serverId={serverId ?? ''}
+        base={path}
+        home={home}
+        value={text}
+        onChange={(next) => {
+          setText(next)
+          setError('')
+        }}
+        onGo={(typed) => void submit(typed)}
+        enterGoes
+        onEscape={cancel}
+        onBlur={cancel}
+        busy={busy}
+        invalid={error !== ''}
+        autoSelect
+        className="h-7 px-1.5 text-xs md:text-xs"
+      />
+      {error && (
+        <p role="alert" className="absolute inset-x-0 top-full z-20 mt-1 rounded-md border border-destructive/40 bg-popover px-2 py-1.5 text-xs break-words text-destructive shadow-md">
+          {error}
+        </p>
+      )}
     </div>
   )
 }

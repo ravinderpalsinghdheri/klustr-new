@@ -11,7 +11,7 @@ export function joinPath(dir: string, name: string): string {
 }
 
 // A Windows path starts with its drive.
-const rootOf = (path: string) => /^[A-Za-z]:\//.exec(path)?.[0] ?? '/'
+export const rootOf = (path: string) => /^[A-Za-z]:\//.exec(path)?.[0] ?? '/'
 export const isRoot = (path: string) => path === rootOf(path)
 
 export function parentPath(path: string): string {
