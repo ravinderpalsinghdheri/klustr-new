@@ -5,6 +5,7 @@ const THRESHOLD = 4
 const EDGE = 28
 const SCROLL_STEP = 6
 
+// Along the direction of the drag: in a column, left is the top and width the height.
 export type Box = { id: string; left: number; width: number }
 
 type Drag = { id: string; offset: number; slot: { left: number; width: number }; shifts: Record<string, number> }
@@ -31,9 +32,17 @@ export function planMove(boxes: Box[], from: number, offset: number) {
   return { to, offset: left - dragged.left, slot: { left: slotLeft, width: dragged.width }, shifts }
 }
 
-// Reorders a row of tabs by dragging. Pointer events, because the HTML drag and
+const AXIS = {
+  x: { pointer: 'clientX', scroll: 'scrollLeft', offset: 'offsetLeft', size: 'offsetWidth', start: 'left', end: 'right', move: 'translateX' },
+  y: { pointer: 'clientY', scroll: 'scrollTop', offset: 'offsetTop', size: 'offsetHeight', start: 'top', end: 'bottom', move: 'translateY' },
+} as const
+
+type Options = { axis?: keyof typeof AXIS; onMove: (id: string, to: number) => void; onDone?: () => void }
+
+// Reorders a row of tabs, or a column of cards, by dragging. Pointer events, because the HTML drag and
 // drop of WebKitGTK shows its own ghost image and cannot animate the row.
-export function useTabReorder({ onMove, onDone }: { onMove: (id: string, to: number) => void; onDone: () => void }) {
+export function useTabReorder({ axis: direction = 'x', onMove, onDone }: Options) {
+  const axis = AXIS[direction]
   const rowRef = useRef<HTMLDivElement>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
   const stop = useRef(() => {})
@@ -44,9 +53,10 @@ export function useTabReorder({ onMove, onDone }: { onMove: (id: string, to: num
       const row = rowRef.current
       if (event.button !== 0 || !row || (event.target as Element).closest('[data-no-drag]')) return
       stop.current()
-      const tab = event.currentTarget
-      const startX = event.clientX + row.scrollLeft
-      let clientX = event.clientX
+      const tab = event.currentTarget.closest<HTMLElement>('[data-tab]')
+      if (!tab) return
+      const start = event[axis.pointer] + row[axis.scroll]
+      let pointer = event[axis.pointer]
       let boxes: Box[] = []
       let from = -1
       let to = -1
@@ -54,21 +64,21 @@ export function useTabReorder({ onMove, onDone }: { onMove: (id: string, to: num
 
       const tabs = () => [...row.querySelectorAll<HTMLElement>('[data-tab]')]
       const update = () => {
-        const plan = planMove(boxes, from, clientX + row.scrollLeft - startX)
+        const plan = planMove(boxes, from, pointer + row[axis.scroll] - start)
         to = plan.to
         setDrag({ id, offset: plan.offset, slot: plan.slot, shifts: plan.shifts })
       }
       // Reaches the tabs out of sight when there are more than fit.
       const scrollAtEdge = () => {
-        const { left, right } = row.getBoundingClientRect()
-        const step = clientX < left + EDGE ? -SCROLL_STEP : clientX > right - EDGE ? SCROLL_STEP : 0
-        const before = row.scrollLeft
-        if (step) row.scrollLeft += step
-        if (row.scrollLeft !== before) update()
+        const rect = row.getBoundingClientRect()
+        const step = pointer < rect[axis.start] + EDGE ? -SCROLL_STEP : pointer > rect[axis.end] - EDGE ? SCROLL_STEP : 0
+        const before = row[axis.scroll]
+        if (step) row[axis.scroll] += step
+        if (row[axis.scroll] !== before) update()
         frame = requestAnimationFrame(scrollAtEdge)
       }
       const begin = () => {
-        boxes = tabs().map((el) => ({ id: el.dataset.tab!, left: el.offsetLeft, width: el.offsetWidth }))
+        boxes = tabs().map((el) => ({ id: el.dataset.tab!, left: el[axis.offset], width: el[axis.size] }))
         from = boxes.findIndex((box) => box.id === id)
         if (from < 0 || boxes.length < 2) {
           stop.current()
@@ -89,24 +99,24 @@ export function useTabReorder({ onMove, onDone }: { onMove: (id: string, to: num
         window.addEventListener('click', swallow, { capture: true, once: true })
         setTimeout(() => window.removeEventListener('click', swallow, { capture: true }))
 
-        const before = tab.getBoundingClientRect().left
+        const before = tab.getBoundingClientRect()[axis.start]
         const unchanged = tabs().every((el, i) => el.dataset.tab === boxes[i]?.id)
         flushSync(() => {
           if (drop && unchanged && to !== from) onMove(id, to)
           setDrag(null)
         })
-        const rest = before - tab.getBoundingClientRect().left
+        const rest = before - tab.getBoundingClientRect()[axis.start]
         if (rest && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-          tab.animate?.([{ transform: `translateX(${rest}px)` }, { transform: 'none' }], { duration: 150, easing: 'ease-out' })
+          tab.animate?.([{ transform: `${axis.move}(${rest}px)` }, { transform: 'none' }], { duration: 150, easing: 'ease-out' })
         }
-        onDone()
+        onDone?.()
       }
 
       const move = (e: PointerEvent) => {
         // The button was let go where the app could not see it.
         if (e.buttons === 0) return finish(from >= 0)
-        clientX = e.clientX
-        if (from < 0 && (Math.abs(clientX + row.scrollLeft - startX) < THRESHOLD || !begin())) return
+        pointer = e[axis.pointer]
+        if (from < 0 && (Math.abs(pointer + row[axis.scroll] - start) < THRESHOLD || !begin())) return
         update()
       }
       const up = () => finish(true)
@@ -132,13 +142,14 @@ export function useTabReorder({ onMove, onDone }: { onMove: (id: string, to: num
         stop.current = () => {}
       }
     },
-    [onMove, onDone],
+    [axis, onMove, onDone],
   )
 
   const styleOf = (id: string): CSSProperties | undefined => {
     if (!drag) return undefined
     const x = drag.id === id ? drag.offset : drag.shifts[id]
-    return x ? { transform: `translateX(${x}px)` } : undefined
+    return x ? { transform: `${axis.move}(${x}px)` } : undefined
   }
-  return { rowRef, onPointerDown, styleOf, draggedId: drag?.id ?? null, slot: drag?.slot ?? null }
+  const slot: CSSProperties | null = drag && (direction === 'x' ? drag.slot : { top: drag.slot.left, height: drag.slot.width })
+  return { rowRef, onPointerDown, styleOf, draggedId: drag?.id ?? null, slot }
 }

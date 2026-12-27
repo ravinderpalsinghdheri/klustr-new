@@ -15,6 +15,7 @@ import { INSTALL_TITLE, useServersStore, type Server, type ServerStatus, type Up
 import { canOpenShell, formatBytes, formatReadTime, formatUptime, HEALTH_TEXT, isReachable, rebootNeeded, securityCount, updateCount } from './health'
 import { ConfirmDialog, HealthLabel } from './parts'
 import { ConnectionButton } from './ConnectionButton'
+import { DetailCards, LayoutControls } from './DetailCards'
 import { LogsDialog } from './LogsDialog'
 import { PowerDialog } from './PowerDialog'
 import { SERVICE_STATE } from './serviceState'
@@ -66,6 +67,72 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
     </Button>
   )
 
+  const cards = {
+    usage: status?.state === 'online' && (
+      <Section title="Usage">
+        <div className="space-y-3">
+          <Meter label="CPU" percent={status.cpuPercent} detail={status.cpus > 0 ? `${status.cpus} cores` : ''} />
+          <Meter
+            label="Memory"
+            percent={status.memPercent}
+            detail={status.memTotalBytes > 0 ? `${formatBytes(status.memUsedBytes)} of ${formatBytes(status.memTotalBytes)}` : ''}
+          />
+          {status.disks.map((disk) => (
+            <Meter
+              key={disk.mount}
+              label={`Disk ${disk.mount}`}
+              percent={disk.percent}
+              note={[disk.device, disk.fsType].filter(Boolean).join(' · ')}
+              problem={disk.problem}
+              detail={`${formatBytes(disk.usedBytes)} used · ${formatBytes(disk.availBytes)} available · ${formatBytes(disk.totalBytes)} total`}
+            />
+          ))}
+          {unmounted.map(({ mount, since }) => (
+            <div key={mount} className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="min-w-0 flex-1 break-words">
+                Disk {mount} is no longer mounted, since {formatReadTime(since)}.
+              </span>
+              {iconButton(`Dismiss the note about ${mount}`, <X className="size-3.5" />, () => dismissDisk(server.id, mount))}
+            </div>
+          ))}
+        </div>
+      </Section>
+    ),
+    system: status && <SystemSection status={status} updates={online ? updates : undefined} />,
+    services: status?.state === 'online' && <ServicesSection status={status} onShowAll={() => setView('services')} />,
+    connection: (
+      <Section title="Connection">
+        <Field label="Last updated">{formatReadTime(lastRead)}</Field>
+        <Field label="Address" mono>
+          <span className="allow-select">
+            <Copyable value={`${server.user}@${server.host}${server.port === 22 ? '' : `:${server.port}`}`} title="Copy" />
+          </span>
+        </Field>
+        <Field label="Connected From" mono={!!status?.connectedFrom}>
+          <span title="The client address the server sees this SSH connection come from">
+            {status?.connectedFrom ? <Copyable value={status.connectedFrom} title="Copy" /> : 'Unknown'}
+          </span>
+        </Field>
+        <Field label="SSH Port" mono>
+          <span className="allow-select">
+            <Copyable value={String(server.port)} title="Copy" />
+          </span>
+        </Field>
+        <Field label="Local System LAN IP" mono={!!status?.lanIP}>
+          <span title="This computer's own address on its Ethernet or Wi-Fi network">
+            {status?.lanIP ? <Copyable value={status.lanIP} title="Copy" /> : 'Unknown'}
+          </span>
+        </Field>
+        {server.role && <Field label="Role">{server.role}</Field>}
+        {server.tags.length > 0 && (
+          <Field label="Tags">
+            <Chips items={Object.fromEntries(server.tags.map((tag) => [tag, '']))} />
+          </Field>
+        )}
+      </Section>
+    ),
+  }
+
   return (
     <aside
       id="server-detail-panel"
@@ -98,9 +165,12 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
           <h2 className="truncate text-sm font-semibold" title={server.name}>
             {server.name}
           </h2>
-          <p className="text-xs">
-            <HealthLabel status={status} detailed />
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
+            <p className="min-w-0">
+              <HealthLabel status={status} detailed />
+            </p>
+            <LayoutControls server={server} />
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -152,73 +222,9 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
           </Button>
         </div>
       </header>
-      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-4">
+      <DetailCards serverId={server.id} cards={cards}>
         <ConnectionHelp server={server} status={status} />
-        {status?.state === 'online' && (
-          <>
-            <Section title="Usage">
-              <div className="space-y-3">
-                <Meter label="CPU" percent={status.cpuPercent} detail={status.cpus > 0 ? `${status.cpus} cores` : ''} />
-                <Meter
-                  label="Memory"
-                  percent={status.memPercent}
-                  detail={status.memTotalBytes > 0 ? `${formatBytes(status.memUsedBytes)} of ${formatBytes(status.memTotalBytes)}` : ''}
-                />
-                {status.disks.map((disk) => (
-                  <Meter
-                    key={disk.mount}
-                    label={`Disk ${disk.mount}`}
-                    percent={disk.percent}
-                    note={[disk.device, disk.fsType].filter(Boolean).join(' · ')}
-                    problem={disk.problem}
-                    detail={`${formatBytes(disk.usedBytes)} used · ${formatBytes(disk.availBytes)} available · ${formatBytes(disk.totalBytes)} total`}
-                  />
-                ))}
-                {unmounted.map(({ mount, since }) => (
-                  <div key={mount} className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <span className="min-w-0 flex-1 break-words">
-                      Disk {mount} is no longer mounted, since {formatReadTime(since)}.
-                    </span>
-                    {iconButton(`Dismiss the note about ${mount}`, <X className="size-3.5" />, () => dismissDisk(server.id, mount))}
-                  </div>
-                ))}
-              </div>
-            </Section>
-            <SystemSection status={status} updates={updates} />
-            <ServicesSection status={status} onShowAll={() => setView('services')} />
-          </>
-        )}
-        {status && !online && <SystemSection status={status} updates={undefined} />}
-        <Section title="Connection">
-          <Field label="Last updated">{formatReadTime(lastRead)}</Field>
-          <Field label="Address" mono>
-            <span className="allow-select">
-              <Copyable value={`${server.user}@${server.host}${server.port === 22 ? '' : `:${server.port}`}`} title="Copy" />
-            </span>
-          </Field>
-          <Field label="Connected From" mono={!!status?.connectedFrom}>
-            <span title="The client address the server sees this SSH connection come from">
-              {status?.connectedFrom ? <Copyable value={status.connectedFrom} title="Copy" /> : 'Unknown'}
-            </span>
-          </Field>
-          <Field label="SSH Port" mono>
-            <span className="allow-select">
-              <Copyable value={String(server.port)} title="Copy" />
-            </span>
-          </Field>
-          <Field label="Local System LAN IP" mono={!!status?.lanIP}>
-            <span title="This computer's own address on its Ethernet or Wi-Fi network">
-              {status?.lanIP ? <Copyable value={status.lanIP} title="Copy" /> : 'Unknown'}
-            </span>
-          </Field>
-          {server.role && <Field label="Role">{server.role}</Field>}
-          {server.tags.length > 0 && (
-            <Field label="Tags">
-              <Chips items={Object.fromEntries(server.tags.map((tag) => [tag, '']))} />
-            </Field>
-          )}
-        </Section>
-      </div>
+      </DetailCards>
 
       {dialog === 'logs' && <LogsDialog server={server} onClose={() => setDialog(null)} />}
       {(dialog === 'reboot' || dialog === 'shutdown') && (
