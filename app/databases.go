@@ -108,7 +108,7 @@ func given(secret string, set bool) *string {
 
 func (d *Databases) RemoveDatabase(id string) error { return d.manager.Remove(id) }
 
-func (d *Databases) TestDatabase(in databases.Instance, secret string, setSecret bool) ([]databases.Check, error) {
+func (d *Databases) TestDatabase(in databases.Instance, secret string, setSecret bool) (databases.TestResult, error) {
 	return d.manager.Test(d.ctx, in, given(secret, setSecret))
 }
 

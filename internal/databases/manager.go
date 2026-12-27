@@ -257,6 +257,7 @@ func (m *Manager) instance(id string) (Instance, error) {
 
 // Save adds or changes a database. A nil secret keeps the one it has.
 func (m *Manager) Save(in Instance, secret *string) (Instance, error) {
+	in, secret = takeAccount(in, secret)
 	in, err := normalize(in)
 	if err != nil {
 		return in, err
@@ -402,7 +403,7 @@ func (m *Manager) Section(ctx context.Context, id, name string) ([]Table, error)
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, sectionTimeout)
+	ctx, cancel := context.WithTimeout(ctx, w.in.atLeast(sectionTimeout))
 	defer cancel()
 	// A connection of its own, so that a slow tab does not delay the collector.
 	w.mu.Lock()

@@ -113,6 +113,8 @@ type reading struct {
 	*Status
 	counters map[string]float64
 	slow     bool // Whether to read the costly figures too.
+	// source is the server that answered, where it need not be the same each time.
+	source string
 }
 
 func (r *reading) gauge(name string, v float64) {
@@ -145,12 +147,15 @@ func (e authError) Unwrap() error { return e.err }
 
 func classify(err error) string {
 	var route routeError
+	var mongo mongoFailure
 	var auth authError
 	var dns *net.DNSError
 	var op *net.OpError
 	switch {
 	case errors.As(err, &route), errors.As(err, &dns), errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.ENETDOWN):
 		return StateUnreachable
+	case errors.As(err, &mongo):
+		return mongo.state()
 	case errors.As(err, &auth):
 		return StateAuth
 	case errors.As(err, &op), errors.Is(err, context.DeadlineExceeded), errors.Is(err, syscall.ECONNREFUSED), errors.Is(err, syscall.ECONNRESET),
@@ -178,6 +183,7 @@ type monitor struct {
 
 	// Only the collector itself uses these.
 	last        map[string]float64
+	source      string
 	lastAt      time.Time
 	lastHost    *hostRaw
 	slowAt      time.Time
@@ -249,7 +255,7 @@ func (w *monitor) engine() (engine, error) {
 }
 
 func (w *monitor) collect(parent context.Context) {
-	ctx, cancel := context.WithTimeout(parent, collectTimeout)
+	ctx, cancel := context.WithTimeout(parent, w.in.atLeast(collectTimeout))
 	defer cancel()
 	before := w.snapshot()
 	st := blankStatus(w.in.ID)
@@ -377,6 +383,10 @@ func (w *monitor) rates(r *reading, now time.Time) {
 			}
 		}
 	}
+	if r.source != w.source {
+		// Its counters are others.
+		w.source, w.last = r.source, nil
+	}
 	last, seconds := w.last, now.Sub(w.lastAt).Seconds()
 	w.last, w.lastAt = r.counters, now
 	delta := func(name string) (float64, bool) {
@@ -388,6 +398,7 @@ func (w *monitor) rates(r *reading, now time.Time) {
 	for counter, metric := range map[string]string{
 		"queries": "qps", "transactions": "tps", "errors": "errors_ps", "rows_read": "rows_read_ps", "rows_written": "rows_written_ps",
 		"db_rx": "db_rx_bps", "db_tx": "db_tx_bps", "wal": "wal_bps", "new_connections": "connections_ps",
+		"reads": "reads_ps", "inserts": "inserts_ps", "updates": "updates_ps", "deletes": "deletes_ps",
 	} {
 		if d, ok := delta(counter); ok {
 			r.Metrics[metric] = d / seconds

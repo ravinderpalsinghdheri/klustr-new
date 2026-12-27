@@ -26,7 +26,10 @@ GRANT SELECT ON system.* TO db_monitor;`
       return `// In mongosh, on the primary. For a sharded cluster on a mongos, and once more on
 // each shard that is monitored directly. It asks for the password.
 use admin
-db.createUser({ user: "db_monitor", pwd: passwordPrompt(), roles: ["clusterMonitor"] })`
+db.createUser({ user: "db_monitor", pwd: passwordPrompt(), roles: ["clusterMonitor"] })
+
+// On MongoDB Atlas, add the user in the Atlas console instead: Database Access,
+// Add New Database User, Specific Privileges, clusterMonitor.`
     default:
       return `ACL SETUSER db_monitor on >choose-a-password ~* -@all +ping +info +client|list +client|info +client|setname +slowlog|get +config|get +cluster|info +cluster|nodes`
   }

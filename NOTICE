@@ -1,2 +1,8 @@
 Klustr
 Copyright 2026 Samet Kum and the Klustr contributors
+
+The bundled terminal fonts JetBrains Mono, Fira Code, Cascadia Code, Source Code
+Pro, Roboto Mono, Inconsolata and IBM Plex Mono are under the SIL Open Font
+License 1.1, Ubuntu Mono under the Ubuntu Font Licence 1.0, Hack under the MIT
+and Bitstream Vera licences, and DejaVu Sans Mono under the Bitstream Vera
+licence. Their texts are in frontend/public/font-licenses.txt.

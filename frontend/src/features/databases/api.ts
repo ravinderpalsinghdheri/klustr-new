@@ -15,6 +15,7 @@ export type {
   DatabasesRule as Rule,
   DatabasesSeries as Series,
   DatabasesStatus as Status,
+  DatabasesTestResult as TestResult,
 } from '@/lib/api'
 
 // Written out, as the cells can hold anything.

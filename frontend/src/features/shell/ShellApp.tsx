@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Copy, Eraser, Maximize, Plus, type LucideIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Toaster } from '@/components/ui/sonner'
+import { TerminalAppearanceControls } from '@/features/_shared/TerminalAppearanceControls'
 import { ConfirmDialog } from '@/features/servers/parts'
 import { EventsOn } from '@/lib/runtime'
 import { shellApi, type ShellInfo } from './api'
@@ -62,6 +63,7 @@ export function ShellApp() {
           onReordered={focus}
         />
         <div role="toolbar" aria-label="Terminal" className="flex shrink-0 items-center gap-0.5">
+          <TerminalAppearanceControls sessionId={activeId} onDone={focus} />
           <Tool icon={Copy} label="Copy output" disabled={!active} onClick={() => pane()?.copyOutput()} />
           <Tool icon={Eraser} label="Clear terminal" disabled={!active} onClick={() => pane()?.clear()} />
           <Tool

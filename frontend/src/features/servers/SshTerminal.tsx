@@ -4,6 +4,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { toast } from 'sonner'
 import { TerminalContextMenu } from '@/features/_shared/TerminalContextMenu'
+import { followAppearance, initialAppearance } from '@/features/_shared/terminalAppearance'
 import { SHELL_TERMINAL_OPTIONS } from '@/features/_shared/terminalOptions'
 import { copySelection, installClipboardBindings, writeClipboard } from '@/features/_shared/xtermClipboard'
 import { xtermThemeFor } from '@/features/_shared/xtermTheme'
@@ -55,6 +56,7 @@ function resetModes(term: Terminal) {
 function createEngine(host: HTMLElement, sessionId: string, serverId: string): Engine {
   const term = new Terminal({
     ...SHELL_TERMINAL_OPTIONS,
+    ...initialAppearance(sessionId),
     // xterm asks for this before it lets highlightShell colour the text.
     allowProposedApi: true,
     theme: xtermThemeFor(useUIStore.getState().themeId),
@@ -71,9 +73,12 @@ function createEngine(host: HTMLElement, sessionId: string, serverId: string): E
 
   const fit = () => {
     if (host.offsetWidth === 0) return
+    appearance.apply()
     fitAddon.fit()
     if (shellId) api.resizeServerTerminal(shellId, term.cols, term.rows).catch(() => {})
   }
+
+  const appearance = followAppearance(term, host, sessionId, fit)
 
   const ended = (note: string) => {
     shellId = null
@@ -135,6 +140,7 @@ function createEngine(host: HTMLElement, sessionId: string, serverId: string): E
     recolor: () => {
       term.options.theme = xtermThemeFor(useUIStore.getState().themeId)
       highlight.refresh()
+      appearance.apply()
     },
     focus: () => term.focus(),
     copyOutput: () => {
@@ -162,6 +168,7 @@ function createEngine(host: HTMLElement, sessionId: string, serverId: string): E
     },
     dispose: () => {
       drop()
+      appearance.dispose()
       observer.disconnect()
       term.dispose()
     },
@@ -206,7 +213,7 @@ export function SshTerminal({ sessionId, serverId, active, visible, ref }: Props
   return (
     <div className={cn('flex min-h-0 flex-1 flex-col', !active && 'hidden')}>
       <TerminalContextMenu terminal={() => engine.current?.term ?? null}>
-        <div ref={hostRef} className="min-h-0 flex-1 overflow-hidden bg-background px-2 py-1" />
+        <div ref={hostRef} className="min-h-0 flex-1 overflow-hidden bg-background" />
       </TerminalContextMenu>
     </div>
   )

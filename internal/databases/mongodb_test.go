@@ -154,7 +154,7 @@ func TestMongoProblem(t *testing.T) {
 		t.Error("a missing right is not a refused sign-in")
 	}
 	e.dialer.last = refused
-	if err := e.problem(errors.New("server selection error")); err != refused {
+	if err := e.problem(errors.New("server selection error")); err.Error() != refused.Error() || classify(err) != StateOffline {
 		t.Error(err)
 	}
 }

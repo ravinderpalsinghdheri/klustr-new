@@ -101,6 +101,6 @@ export function SaveDatabaseRule(rule: databases$0.Rule): $CancellablePromise<vo
     return $Call.ByID(2834422996, rule);
 }
 
-export function TestDatabase($in: databases$0.Instance, secret: string, setSecret: boolean): $CancellablePromise<databases$0.Check[] | null> {
+export function TestDatabase($in: databases$0.Instance, secret: string, setSecret: boolean): $CancellablePromise<databases$0.TestResult> {
     return $Call.ByID(1703408327, $in, secret, setSecret);
 }

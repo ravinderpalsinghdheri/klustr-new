@@ -44,22 +44,28 @@ const (
 	minInterval     = 5
 	defaultInterval = 15
 	maxNameLen      = 128
+	maxTimeout      = 60
 )
 
 var defaultPorts = map[string]int{Postgres: 5432, MySQL: 3306, MariaDB: 3306, ClickHouse: 8123, Redis: 6379, MongoDB: 27017}
 
 // Instance is one saved database server. It never holds a secret.
 type Instance struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Engine      string   `json:"engine"`
-	Host        string   `json:"host"`
-	Port        int      `json:"port"`
-	User        string   `json:"user"`
-	Database    string   `json:"database"`
-	TLS         string   `json:"tls"`
-	Environment string   `json:"environment"`
-	Tags        []string `json:"tags"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Engine string `json:"engine"`
+	Host   string `json:"host"`
+	Port   int    `json:"port"`
+	// URI is a MongoDB connection string without its account. Host and Port then
+	// follow from it, and Port is 0 when DNS tells the ports.
+	URI string `json:"uri"`
+	// TimeoutSeconds is how long to wait for a connection, 0 for the default.
+	TimeoutSeconds int      `json:"timeoutSeconds"`
+	User           string   `json:"user"`
+	Database       string   `json:"database"`
+	TLS            string   `json:"tls"`
+	Environment    string   `json:"environment"`
+	Tags           []string `json:"tags"`
 	// Cluster is the name the user gave the cluster this belongs to. Without
 	// one, members that replicate from each other are still shown together.
 	Cluster string `json:"cluster"`
@@ -172,7 +178,12 @@ func normalize(in Instance) (Instance, error) {
 	if defaultPorts[in.Engine] == 0 {
 		return in, errors.New("choose a database engine")
 	}
-	if in.Port == 0 {
+	in, err := normalizeURI(in)
+	if err != nil {
+		return in, err
+	}
+	srv := in.URI != "" && in.Port == 0
+	if in.Port == 0 && !srv {
 		in.Port = defaultPorts[in.Engine]
 	}
 	if in.IntervalSeconds == 0 {
@@ -199,7 +210,7 @@ func normalize(in Instance) (Instance, error) {
 		return in, errors.New("enter a host name or IP address")
 	case strings.ContainsAny(in.Host, " \t/@,?"):
 		return in, fmt.Errorf("%q is not a host name or IP address", in.Host)
-	case in.Port < 1 || in.Port > 65535:
+	case !srv && in.Port < 1 || in.Port > 65535:
 		return in, fmt.Errorf("port %d is out of range", in.Port)
 	case len(in.Name) > maxNameLen:
 		return in, errors.New("the name is too long")

@@ -22,5 +22,6 @@ export type {
     Series,
     Status,
     Summary,
-    Table
+    Table,
+    TestResult
 } from "./models.js";

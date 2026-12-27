@@ -144,7 +144,7 @@ func (m *Manager) Logs(ctx context.Context, id, kind string, lines int) (Log, er
 		return Log{}, err
 	}
 	lines = max(10, min(lines, maxLogLines))
-	ctx, cancel := context.WithTimeout(ctx, sectionTimeout)
+	ctx, cancel := context.WithTimeout(ctx, w.in.atLeast(sectionTimeout))
 	defer cancel()
 	path := w.in.LogPath
 	if kind != LogServer || path == "" {

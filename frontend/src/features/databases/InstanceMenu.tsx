@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { MoreHorizontal, Pause, Pencil, Play, RefreshCcw, Trash2 } from 'lucide-react'
+import { MoreHorizontal, Pencil, Plug, RefreshCcw, Trash2, Unplug } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { ConfirmDialog } from '@/features/servers/parts'
@@ -26,7 +26,7 @@ export function InstanceMenu({ instance }: { instance: Instance }) {
             <Pencil /> Edit
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void attempt('Could not change the database', dbApi.save({ ...instance, paused: !instance.paused }, '', false))}>
-            {instance.paused ? <Play /> : <Pause />} {instance.paused ? 'Resume monitoring' : 'Pause monitoring'}
+            {instance.paused ? <Plug /> : <Unplug />} {instance.paused ? 'Reconnect' : 'Disconnect'}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" onSelect={() => setDialog('remove')}>

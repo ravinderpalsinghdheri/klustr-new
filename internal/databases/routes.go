@@ -195,12 +195,30 @@ func (m *Manager) dialer(in Instance) dialFunc {
 			return conn, nil
 		}
 	default:
-		d := &net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}
+		d := &net.Dialer{Timeout: in.patience(), KeepAlive: 30 * time.Second}
 		return d.DialContext
 	}
 }
 
-func (in Instance) address() string { return net.JoinHostPort(in.Host, strconv.Itoa(in.Port)) }
+func (in Instance) address() string {
+	if in.Port == 0 {
+		return in.Host
+	}
+	return net.JoinHostPort(in.Host, strconv.Itoa(in.Port))
+}
+
+// patience is how long to wait for a connection.
+func (in Instance) patience() time.Duration {
+	if in.TimeoutSeconds > 0 {
+		return time.Duration(in.TimeoutSeconds) * time.Second
+	}
+	return dialTimeout
+}
+
+// atLeast leaves time for the reading itself after a slow connection.
+func (in Instance) atLeast(d time.Duration) time.Duration {
+	return max(d, in.patience()+12*time.Second)
+}
 
 // command runs a read-only shell script on the machine of in.
 func (m *Manager) command(ctx context.Context, in Instance, script string) (string, error) {

@@ -30,7 +30,7 @@ func newEngine(in Instance, secret string, dial dialFunc) (engine, error) {
 	case ClickHouse:
 		return newClickHouse(in, secret, dial), nil
 	case MongoDB:
-		return newMongoDB(in, secret, dial)
+		return newMongoDB(in, secret, dial), nil
 	default:
 		return nil, fmt.Errorf("unknown engine %q", in.Engine)
 	}

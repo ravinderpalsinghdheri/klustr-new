@@ -14,6 +14,7 @@ import { DatabaseDialog } from './DatabaseDialog'
 import { PasswordForm } from './PasswordForm'
 import { addressOf, CHARTS, engineLabel, metricLabel, roleLabel } from './format'
 import { LogPanel } from './LogPanel'
+import { readUri, URI_KIND } from './mongoUri'
 import { HealthLabel, MetricValue, Page, Panel, Problem, StateLabel, Tile } from './parts'
 import { QueryTiles } from './QueriesView'
 import { RangePicker } from './RangePicker'
@@ -106,17 +107,21 @@ const GROUPS: { title: string; metrics: string[] }[] = [
   { title: 'Connections and size', metrics: ['connections', 'connections_active', 'connections_max', 'databases', 'size_bytes', 'wal_bytes'] },
 ]
 
+const MONGODB = { title: 'MongoDB', metrics: ['engine_mem_bytes', 'reads_ps', 'inserts_ps', 'updates_ps', 'deletes_ps', 'cache_used_bytes', 'cache_max_bytes', 'replication_lag_s'] }
+
 function Overview({ instance, status }: { instance: Instance; status: Status | undefined }) {
   const alerts = useDatabasesStore((s) => s.alerts)
   const open = alerts.filter((a) => a.instanceId === instance.id && isOpen(a))
   const route = { direct: 'Direct', ssh: 'Through an SSH server', kubernetes: `Kubernetes, ${instance.kubeContext}` }[instance.route]
+  const uri = readUri(instance.uri)
   const facts: [string, React.ReactNode][] = [
     ['Engine', engineLabel(instance.engine)],
     ['Version', status?.version || 'N/A'],
-    ['Host name or IP', <span className="font-mono text-xs">{instance.host}</span>],
-    ['Port', instance.port],
+    ...(uri
+      ? ([['Connection URI', <span className="font-mono text-xs break-all">{uri.rest}</span>], ['URI type', URI_KIND[uri.kind]]] as [string, React.ReactNode][])
+      : ([['Host name or IP', <span className="font-mono text-xs">{instance.host}</span>], ['Port', instance.port]] as [string, React.ReactNode][])),
     ['Connection', route],
-    ['Encryption', { off: 'Off', require: 'TLS', verify: 'TLS, certificate checked' }[instance.tls]],
+    ['Encryption', { off: uri ? (uri.tls ? 'TLS, by the URI' : 'Off') : 'Off', require: 'TLS', verify: 'TLS, certificate checked' }[instance.tls]],
     ['Uptime', <MetricValue status={status} metric="uptime_s" />],
     ['Replication role', roleLabel(status?.replication.role ?? '')],
     ['Environment', instance.environment || '–'],
@@ -136,7 +141,7 @@ function Overview({ instance, status }: { instance: Instance; status: Status | u
           </ul>
         </Panel>
       )}
-      {GROUPS.map((g) => (
+      {(instance.engine === 'mongodb' ? [...GROUPS, MONGODB] : GROUPS).map((g) => (
         <section key={g.title} aria-label={g.title} className="space-y-2">
           <h2 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">{g.title}</h2>
           <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-4">
@@ -163,7 +168,7 @@ function Overview({ instance, status }: { instance: Instance; status: Status | u
 function Replication({ id, status }: { id: string; status: Status | undefined }) {
   const cluster = useDatabasesStore((s) => s.clusters.find((c) => c.nodes.some((n) => n.instanceId === id)))
   if (cluster) return <ClusterDetail cluster={cluster} />
-  return <p className="text-xs text-muted-foreground">{status?.replication.problem || 'This database does not replicate.'}</p>
+  return <p className="text-xs text-muted-foreground">{status?.replication.problem || (status?.replication.kind ? 'This server is monitored more than once. Clusters shows its cluster.' : 'This database does not replicate.')}</p>
 }
 
 function Metrics({ instance }: { instance: Instance }) {
@@ -184,6 +189,6 @@ function Metrics({ instance }: { instance: Instance }) {
 }
 
 const EXTRA = [
-  'disk_latency_ms', 'disk_busy_pct', 'connections_active', 'slow_queries', 'blocked', 'errors_ps', 'tps', 'rows_read_ps', 'rows_written_ps', 'wal_bps', 'engine_mem_bytes',
+  'reads_ps', 'inserts_ps', 'updates_ps', 'deletes_ps', 'cache_used_bytes', 'disk_latency_ms', 'disk_busy_pct', 'connections_active', 'slow_queries', 'blocked', 'errors_ps', 'tps', 'rows_read_ps', 'rows_written_ps', 'wal_bps', 'engine_mem_bytes',
   'memory_limit_pct', 'keys', 'parts', 'merges', 'mutations_pending', 'replication_queue', 'galera_flow_control',
 ]

@@ -28,6 +28,7 @@ export type DatabasesSeries = Strict<databases.Series>
 export type DatabasesStatus = Strict<databases.Status>
 export type DatabasesSummary = Strict<databases.Summary>
 export type DatabasesTable = Strict<databases.Table>
+export type DatabasesTestResult = Strict<databases.TestResult>
 export type APIServiceDetail = Strict<kube.APIServiceDetail>
 export type APIServiceInfo = Strict<kube.APIServiceInfo>
 export type AccessSubject = Strict<kube.AccessSubject>

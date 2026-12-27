@@ -2,6 +2,7 @@ import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { toast } from 'sonner'
+import { followAppearance, initialAppearance } from '@/features/_shared/terminalAppearance'
 import { SHELL_TERMINAL_OPTIONS } from '@/features/_shared/terminalOptions'
 import { clipboardActionFor, copySelection, IS_MAC, pasteClipboard, writeClipboard } from '@/features/_shared/xtermClipboard'
 import { xtermThemeFor } from '@/features/_shared/xtermTheme'
@@ -60,6 +61,7 @@ function bindKeys(term: Terminal) {
 export function createShellTerminal(host: HTMLElement, id: string): ShellTerminal {
   const term = new Terminal({
     ...SHELL_TERMINAL_OPTIONS,
+    ...initialAppearance(id),
     // xterm asks for this before it lets highlightShell colour the text.
     allowProposedApi: true,
     theme: xtermThemeFor(useUIStore.getState().themeId),
@@ -73,10 +75,12 @@ export function createShellTerminal(host: HTMLElement, id: string): ShellTermina
 
   const fit = () => {
     if (host.offsetWidth === 0) return
+    appearance.apply()
     const { cols, rows } = term
     fitAddon.fit()
     if (term.cols !== cols || term.rows !== rows) void shellApi.resize(id, term.cols, term.rows).catch(() => {})
   }
+  const appearance = followAppearance(term, host, id, fit)
   const observer = new ResizeObserver(fit)
   observer.observe(host)
   term.onData((data) => void shellApi.send(id, data).catch(() => {}))
@@ -112,6 +116,7 @@ export function createShellTerminal(host: HTMLElement, id: string): ShellTermina
     },
     dispose: () => {
       stopOutput()
+      appearance.dispose()
       observer.disconnect()
       term.dispose()
     },

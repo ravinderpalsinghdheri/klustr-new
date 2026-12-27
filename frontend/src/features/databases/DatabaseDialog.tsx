@@ -14,13 +14,14 @@ import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useDatabasesStore } from '@/store/databases'
 import { useServersStore } from '@/store/servers'
-import { dbApi, type Check, type Instance } from './api'
+import { dbApi, type Check, type Instance, type TestResult } from './api'
 import { ENGINES, engineLabel, TONE_TEXT, type HealthTone } from './format'
 import { monitoringAccount } from './monitoringAccount'
+import { readUri, URI_KIND, uriKind } from './mongoUri'
 import { missing } from './steps'
 
 const EMPTY: Instance = {
-  id: '', name: '', engine: 'postgresql', host: '', port: 5432, user: '', database: '', tls: 'off', environment: '', tags: [], cluster: '',
+  id: '', name: '', engine: 'postgresql', uri: '', timeoutSeconds: 0, host: '', port: 5432, user: '', database: '', tls: 'off', environment: '', tags: [], cluster: '',
   route: 'direct', serverId: '', kubeContext: '', kubeNamespace: '', kubeService: '',
   hostSource: 'none', prometheusUrl: '', prometheusInstance: '', intervalSeconds: 15, paused: false, logPath: '',
   backupSource: 'none', backupPath: '', backupMaxAgeHours: 26,
@@ -40,19 +41,29 @@ export function DatabaseDialog({ instance, onClose }: { instance: Instance | nul
   const [step, setStep] = useState(0)
   const [form, setForm] = useState<Instance>(instance ?? EMPTY)
   const [password, setPassword] = useState('')
-  const [checks, setChecks] = useState<Check[] | null>(null)
+  const [result, setResult] = useState<TestResult | null>(null)
   const [interval, setIntervalText] = useState(String(form.intervalSeconds))
   const [port, setPort] = useState(String(form.port))
+  const [timeout, setTimeoutText] = useState(form.timeoutSeconds ? String(form.timeoutSeconds) : '')
+  const [mode, setMode] = useState<'uri' | 'host'>(instance && !instance.uri ? 'host' : 'uri')
   const [tags, setTags] = useState(form.tags.join(', '))
   const set = (change: Partial<Instance>) => {
     setForm((f) => ({ ...f, ...change }))
-    setChecks(null)
+    setResult(null)
   }
-  const value: Instance = { ...form, port: Number(port), intervalSeconds: Number(interval), tags: tags.split(',') }
+  const mongo = form.engine === 'mongodb'
+  const byUri = mongo && mode === 'uri' && form.route !== 'kubernetes'
+  const uri = byUri ? readUri(form.uri) : null
+  const takeAccount = () => {
+    if (!uri || uri.rest === form.uri) return
+    if (uri.password) setPassword(uri.password)
+    set({ uri: uri.rest, user: uri.user || form.user })
+  }
+  const value: Instance = { ...form, uri: byUri ? form.uri : '', timeoutSeconds: mongo ? Number(timeout) : 0, port: Number(port), intervalSeconds: Number(interval), tags: tags.split(',') }
   // An empty field keeps the password a saved database has.
   const setSecret = !instance || password !== ''
 
-  const test = useMutation({ mutationFn: () => dbApi.test(value, password, setSecret), onSuccess: setChecks })
+  const test = useMutation({ mutationFn: () => dbApi.test(value, password, setSecret), onSuccess: setResult })
   const save = useMutation({
     mutationFn: async () => {
       const saved = await dbApi.save(value, password, setSecret)
@@ -62,7 +73,7 @@ export function DatabaseDialog({ instance, onClose }: { instance: Instance | nul
     onSuccess: onClose,
   })
   const busy = test.isPending || save.isPending
-  const problem = [0, 1, 2].map((s) => missing(s, value))
+  const problem = [0, 1, 2].map((s) => missing(s, value, byUri))
   const last = step === STEPS.length - 1
   const complete = problem.every((p) => !p)
 
@@ -73,8 +84,9 @@ export function DatabaseDialog({ instance, onClose }: { instance: Instance | nul
     else if (!problem[step]) go(step + 1)
   }
   const go = (to: number) => {
+    takeAccount()
     setStep(to)
-    if (to === STEPS.length - 1 && !checks) test.mutate()
+    if (to === STEPS.length - 1 && !result) test.mutate()
   }
 
   return (
@@ -123,6 +135,17 @@ export function DatabaseDialog({ instance, onClose }: { instance: Instance | nul
                     }}
                   />
                 </Labeled>
+                {mongo && form.route !== 'kubernetes' && (
+                  <SegmentedSwitch
+                    label="How to name it"
+                    options={[
+                      { id: 'uri', label: 'Connection URI' },
+                      { id: 'host', label: 'Host and port' },
+                    ]}
+                    value={mode}
+                    onChange={(m) => { setMode(m); setResult(null) }}
+                  />
+                )}
                 <Labeled label="How to reach it">
                   <SegmentedSwitch
                     label="How to reach it"
@@ -140,6 +163,31 @@ export function DatabaseDialog({ instance, onClose }: { instance: Instance | nul
                 ) : (
                   <>
                     {form.route === 'ssh' && <ServerSelect label="SSH server" form={form} set={set} />}
+                    {byUri ? (
+                      <LabeledField label="Connection URI" note={uri ? undefined : 'A user name and password in it are moved to the next step.'}>
+                        <Input
+                          value={form.uri}
+                          onChange={(e) => set({ uri: e.target.value })}
+                          onPaste={(e) => {
+                            // Handled here so that a pasted password never shows.
+                            const el = e.currentTarget
+                            const whole = el.selectionStart === 0 && el.selectionEnd === el.value.length
+                            const pasted = whole ? readUri(e.clipboardData.getData('text')) : null
+                            if (!pasted) return
+                            e.preventDefault()
+                            if (pasted.password) setPassword(pasted.password)
+                            set({ uri: pasted.rest, user: pasted.user || form.user })
+                          }}
+                          onBlur={takeAccount}
+                          placeholder="mongodb+srv://cluster0.example.mongodb.net/"
+                          autoComplete="off"
+                          spellCheck={false}
+                          autoFocus
+                          className={MONO}
+                        />
+                        <UriNote uri={form.uri} />
+                      </LabeledField>
+                    ) : (
                     <div className="grid grid-cols-[1fr_7rem] gap-3">
                       <LabeledField label="Host name or IP address" note={form.route === 'ssh' ? 'As the SSH server sees it. 127.0.0.1 is the server itself.' : undefined}>
                         <Input
@@ -152,19 +200,27 @@ export function DatabaseDialog({ instance, onClose }: { instance: Instance | nul
                         />
                       </LabeledField>
                       <LabeledField label={form.engine === 'clickhouse' ? 'HTTP port' : 'Port'}>
-                        <Input inputMode="numeric" value={port} onChange={(e) => { setPort(e.target.value); setChecks(null) }} className={MONO} />
+                        <Input inputMode="numeric" value={port} onChange={(e) => { setPort(e.target.value); setResult(null) }} className={MONO} />
                       </LabeledField>
                     </div>
+                    )}
                   </>
                 )}
-                <LabeledField label="Name">
-                  <Input value={form.name} onChange={(e) => set({ name: e.target.value })} placeholder={form.kubeService || form.host || 'orders-db'} />
-                </LabeledField>
+                <div className={mongo ? 'grid grid-cols-[1fr_12rem] gap-3' : 'contents'}>
+                  <LabeledField label="Name">
+                    <Input value={form.name} onChange={(e) => set({ name: e.target.value })} placeholder={form.kubeService || (byUri ? uri?.hosts[0] : form.host) || 'orders-db'} />
+                  </LabeledField>
+                  {mongo && (
+                    <LabeledField label="Connection timeout (seconds)">
+                      <Input inputMode="numeric" value={timeout} onChange={(e) => { setTimeoutText(e.target.value); setResult(null) }} placeholder="8" />
+                    </LabeledField>
+                  )}
+                </div>
               </>
             )}
-            {step === 1 && <SignInStep form={form} set={set} password={password} setPassword={(p) => { setPassword(p); setChecks(null) }} saved={!!instance} />}
+            {step === 1 && <SignInStep form={form} set={set} password={password} setPassword={(p) => { setPassword(p); setResult(null) }} saved={!!instance} uriTls={uri ? uri.tls : null} />}
             {step === 2 && (
-              <MonitoringStep form={form} set={set} interval={interval} setInterval={(v) => { setIntervalText(v); setChecks(null) }} tags={tags} setTags={setTags} />
+              <MonitoringStep form={form} set={set} interval={interval} setInterval={(v) => { setIntervalText(v); setResult(null) }} tags={tags} setTags={setTags} atlas={!!uri?.atlas} />
             )}
             {last && (
               <>
@@ -174,7 +230,12 @@ export function DatabaseDialog({ instance, onClose }: { instance: Instance | nul
                   </p>
                 )}
                 {test.error && <ErrorBox message={String(test.error)} />}
-                {checks && !test.isPending && <Checks checks={checks} />}
+                {result && !test.isPending && (
+                  <>
+                    <Outcome result={result} />
+                    <Checks checks={result.checks} />
+                  </>
+                )}
                 {!test.isPending && (
                   <Button type="button" size="sm" variant="outline" className="self-start" onClick={() => test.mutate()}>
                     Test connection
@@ -196,7 +257,7 @@ export function DatabaseDialog({ instance, onClose }: { instance: Instance | nul
             )}
             <Button type="submit" disabled={busy || (last ? !complete : !!problem[step])}>
               {save.isPending && <Spinner />}
-              {last ? (instance ? 'Save' : checks?.some((c) => c.state === 'failed') ? 'Add anyway' : 'Add database') : 'Next'}
+              {last ? (instance ? 'Save' : result?.checks.some((c) => c.state === 'failed') ? 'Add anyway' : 'Add database') : 'Next'}
             </Button>
           </DialogFooter>
         </form>
@@ -283,7 +344,7 @@ function KubernetesFields({ form, port, set, setPort }: Fields & { port: string;
   )
 }
 
-function SignInStep({ form, set, password, setPassword, saved }: Fields & { password: string; setPassword: (p: string) => void; saved: boolean }) {
+function SignInStep({ form, set, password, setPassword, saved, uriTls }: Fields & { password: string; setPassword: (p: string) => void; saved: boolean; uriTls: boolean | null }) {
   const [help, setHelp] = useState(false)
   const account = monitoringAccount(form.engine)
   return (
@@ -297,14 +358,14 @@ function SignInStep({ form, set, password, setPassword, saved }: Fields & { pass
         </LabeledField>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <LabeledField label={{ redis: 'Database number (optional)', mongodb: 'Sign-in database (optional)' }[form.engine] ?? 'Database (optional)'}>
-          <Input value={form.database} onChange={(e) => set({ database: e.target.value })} placeholder={{ postgresql: 'postgres', redis: '0', clickhouse: 'default', mongodb: 'admin' }[form.engine] ?? ''} spellCheck={false} />
+        <LabeledField label={{ redis: 'Database number (optional)', mongodb: 'Authentication database (optional)' }[form.engine] ?? 'Database (optional)'}>
+          <Input value={form.database} onChange={(e) => set({ database: e.target.value })} placeholder={uriTls !== null ? 'As in the URI' : { postgresql: 'postgres', redis: '0', clickhouse: 'default', mongodb: 'admin' }[form.engine] ?? ''} spellCheck={false} />
         </LabeledField>
         <Labeled label="Encryption">
           <OptionSelect
             label="Encryption"
             options={[
-              { id: 'off', label: 'Off' },
+              { id: 'off', label: uriTls === null ? 'Off' : uriTls ? 'TLS, as the URI says' : 'Off, as the URI says' },
               { id: 'require', label: 'TLS, any certificate' },
               { id: 'verify', label: 'TLS, check the certificate' },
             ]}
@@ -331,7 +392,7 @@ function SignInStep({ form, set, password, setPassword, saved }: Fields & { pass
   )
 }
 
-function MonitoringStep({ form, set, interval, setInterval, tags, setTags }: Fields & { interval: string; setInterval: (v: string) => void; tags: string; setTags: (v: string) => void }) {
+function MonitoringStep({ form, set, interval, setInterval, tags, setTags, atlas }: Fields & { atlas: boolean; interval: string; setInterval: (v: string) => void; tags: string; setTags: (v: string) => void }) {
   const load = useServersStore((s) => s.load)
   useEffect(() => {
     void load()
@@ -348,6 +409,11 @@ function MonitoringStep({ form, set, interval, setInterval, tags, setTags }: Fie
       <Labeled label="CPU, RAM and disk come from">
         <OptionSelect label="CPU, RAM and disk come from" options={sources} value={form.hostSource} onChange={(hostSource) => set({ hostSource, backupSource: hostSource === 'server' || hostSource === 'local' ? form.backupSource : 'none' })} />
       </Labeled>
+      {atlas && (
+        <p className="text-[11px] text-muted-foreground">
+          Atlas does not tell CPU, RAM and disk over a connection URI. They need the monitoring API of Atlas, which is not supported here, and show as N/A.
+        </p>
+      )}
       {form.hostSource === 'server' && <ServerSelect label="Server the database runs on" note="Uses a connection of its own. No SSH session has to be open." form={form} set={set} />}
       {form.hostSource === 'prometheus' && (
         <div className="grid grid-cols-2 gap-3">
@@ -413,6 +479,33 @@ const CHECK: Record<string, { icon: typeof CircleCheck; tone: HealthTone; label:
   warning: { icon: TriangleAlert, tone: 'warning', label: 'Warning' },
   failed: { icon: CircleAlert, tone: 'bad', label: 'Failed' },
   skipped: { icon: CircleMinus, tone: 'none', label: 'Skipped' },
+}
+
+const OUTCOME: Record<string, { label: string; tone: HealthTone }> = {
+  ok: { label: 'Connection Successful', tone: 'good' },
+  permissions: { label: 'Insufficient Permissions', tone: 'warning' },
+  auth: { label: 'Authentication Failed', tone: 'bad' },
+  dns: { label: 'DNS Resolution Failed', tone: 'bad' },
+  tls: { label: 'TLS/SSL Error', tone: 'bad' },
+  timeout: { label: 'Connection Timeout', tone: 'bad' },
+  uri: { label: 'Invalid Connection URI', tone: 'bad' },
+}
+
+function Outcome({ result }: { result: TestResult }) {
+  const { label, tone } = OUTCOME[result.outcome] ?? { label: 'Connection Failed', tone: 'bad' }
+  const Icon = tone === 'good' ? CircleCheck : tone === 'warning' ? TriangleAlert : CircleAlert
+  return (
+    <p role="status" className={cn('flex items-center gap-2 text-sm font-medium', TONE_TEXT[tone])}>
+      <Icon className="size-4" /> {label}
+      {result.latencyMs !== null && <span className="ml-auto text-xs font-normal text-muted-foreground tabular-nums">Latency {result.latencyMs.toFixed(1)} ms</span>}
+    </p>
+  )
+}
+
+function UriNote({ uri }: { uri: string }) {
+  const kind = uriKind(uri)
+  if (!kind) return null
+  return <span className="self-start rounded border border-border bg-muted/50 px-1.5 py-0.5 text-[11px] font-medium">{URI_KIND[kind]}</span>
 }
 
 function Checks({ checks }: { checks: Check[] }) {

@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useRef, useState } from 'react'
 import { Copy, Eraser, Maximize2, Minimize2, Minus, RefreshCw, X, type LucideIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { TerminalAppearanceControls } from '@/features/_shared/TerminalAppearanceControls'
 import { useDrawerResize } from '@/features/terminal/useDrawerResize'
 import { selectOpenSessions, serverById, useServersStore, type SSHSession } from '@/store/servers'
 import { useTerminalStore } from '@/store/terminals'
@@ -106,6 +107,7 @@ export function SessionDrawer() {
             </SessionTabs>
             {active && (
               <div role="toolbar" aria-label="Terminal" className="flex shrink-0 items-center gap-0.5 border-r border-border pr-1">
+                <TerminalAppearanceControls sessionId={active.id} onDone={focusTerminal} />
                 <Tool icon={Copy} label="Copy output" onClick={() => terminal()?.copyOutput()} />
                 <Tool icon={Eraser} label="Clear terminal" onClick={() => terminal()?.clear()} />
                 <Tool icon={RefreshCw} label="Reconnect" disabled={readOnly} onClick={() => terminal()?.reconnect()} />

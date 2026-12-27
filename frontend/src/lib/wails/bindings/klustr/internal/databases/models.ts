@@ -152,6 +152,17 @@ export interface Instance {
     "engine": string;
     "host": string;
     "port": number;
+
+    /**
+     * URI is a MongoDB connection string without its account. Host and Port then
+     * follow from it, and Port is 0 when DNS tells the ports.
+     */
+    "uri": string;
+
+    /**
+     * TimeoutSeconds is how long to wait for a connection, 0 for the default.
+     */
+    "timeoutSeconds": number;
     "user": string;
     "database": string;
     "tls": string;
@@ -389,4 +400,14 @@ export interface Table {
     "columns": Column[] | null;
     "rows": (any[] | null)[] | null;
     "note": string;
+}
+
+export interface TestResult {
+    "outcome": string;
+
+    /**
+     * LatencyMS is a round trip to the database, nil when it was not measured.
+     */
+    "latencyMs": number | null;
+    "checks": Check[] | null;
 }

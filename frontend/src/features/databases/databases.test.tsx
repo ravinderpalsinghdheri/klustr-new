@@ -6,8 +6,9 @@ import { useDatabasesStore } from '@/store/databases'
 import { dbApi, type Alert, type Cluster, type ClusterNode, type Instance, type Series, type Status } from './api'
 import { niceMax, segments } from './chart'
 import { DatabasesApp } from './DatabasesApp'
-import { alertMessage, average, formatMetric, metricText, onePerMachine, toCSV } from './format'
+import { addressOf, alertMessage, average, formatMetric, metricText, onePerMachine, toCSV } from './format'
 import { monitoringAccount } from './monitoringAccount'
+import { readUri } from './mongoUri'
 import { missing } from './steps'
 import { sortRows } from './table'
 import { layout } from './topologyLayout'
@@ -28,7 +29,7 @@ vi.stubGlobal('ResizeObserver', class {
 
 const instance = (id: string, over: Partial<Instance> = {}) =>
   ({
-    id, name: id, engine: 'postgresql', host: '10.0.0.1', port: 5432, user: 'mon', database: '', tls: 'off', environment: '', tags: [], cluster: '',
+    id, name: id, engine: 'postgresql', uri: '', timeoutSeconds: 0, host: '10.0.0.1', port: 5432, user: 'mon', database: '', tls: 'off', environment: '', tags: [], cluster: '',
     route: 'direct', serverId: '', kubeContext: '', kubeNamespace: '', kubeService: '', hostSource: 'none', prometheusUrl: '', prometheusInstance: '',
     intervalSeconds: 15, paused: false, logPath: '', backupSource: 'none', backupPath: '', backupMaxAgeHours: 26, ...over,
   }) as Instance
@@ -108,6 +109,24 @@ it('checks every step of the wizard', () => {
   expect(missing(1, instance('a', { user: '', engine: 'redis' }))).toBe('')
   expect(missing(2, instance('a', { backupSource: 'folder', backupPath: '/b' }))).not.toBe('')
   expect(missing(2, instance('a'))).toBe('')
+})
+
+describe('MongoDB URI', () => {
+  it('moves the account out', () => {
+    expect(readUri('mongodb://mon:p%40ss@a:27017,b:27018/admin?replicaSet=rs0')).toMatchObject({ kind: 'standard', user: 'mon', password: 'p@ss', rest: 'mongodb://a:27017,b:27018/admin?replicaSet=rs0', hosts: ['a:27017', 'b:27018'], tls: false })
+    expect(readUri(' mongodb+srv://mon:p@s%s@c.x.mongodb.net/?w=majority ')).toMatchObject({ kind: 'srv', password: 'p@s%s', rest: 'mongodb+srv://c.x.mongodb.net/?w=majority', atlas: true, tls: true })
+    expect(readUri('mongodb+srv://mon:<db_password>@c.x.mongodb.net/?tls=false')).toMatchObject({ user: 'mon', password: '', tls: false })
+    expect(readUri('postgres://a')).toBeNull()
+  })
+  it('does not ask for a host or port beside it', () => {
+    const at = (uri: string) => missing(0, instance('a', { engine: 'mongodb', host: '', port: 0, uri }), true)
+    expect(at('mongodb+srv://c.x.net/')).toBe('')
+    expect(at('mongodb+srv://c.x.net:27017/')).toContain('no port')
+    expect(at('c.x.net')).toContain('mongodb://')
+  })
+  it('shows an SRV address without a port', () => {
+    expect(addressOf(instance('a', { host: 'c.x.net', port: 0, uri: 'mongodb+srv://c.x.net/' }))).toBe('c.x.net')
+  })
 })
 
 it('suggests accounts that cannot write', () => {

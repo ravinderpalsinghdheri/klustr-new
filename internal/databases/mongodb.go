@@ -3,6 +3,7 @@ package databases
 import (
 	"cmp"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -16,6 +17,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 )
 
 const (
@@ -26,21 +28,34 @@ const (
 
 type mongoEngine struct {
 	in     Instance
-	client *mongo.Client
+	secret string
 	dialer *mongoDialer
+	client *mongo.Client
+	// direct is a client that talks to one server only.
+	direct bool
+	pref   *readpref.ReadPref
 	setID  string
 }
 
-// mongoDialer tells at once that it failed, and why. The driver would go on
-// trying and then only say that it found no server.
+// mongoDialer remembers why it failed. With one server it also ends the wait at
+// once, where the driver would go on trying.
 type mongoDialer struct {
 	dial dialFunc
 	mu   sync.Mutex
 	last error
 	stop context.CancelFunc
+	// open ends with the client. Disconnecting would otherwise wait for a dial.
+	open context.Context
+	end  context.CancelFunc
 }
 
 func (d *mongoDialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	d.mu.Lock()
+	open := d.open
+	d.mu.Unlock()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(open, cancel)()
 	conn, err := d.dial(ctx, network, addr)
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -51,26 +66,227 @@ func (d *mongoDialer) DialContext(ctx context.Context, network, addr string) (ne
 	return conn, err
 }
 
-func newMongoDB(in Instance, secret string, dial dialFunc) (engine, error) {
-	d := &mongoDialer{dial: dial}
-	// Direct, or the driver would move on to the other members by itself.
-	o := options.Client().SetHosts([]string{in.address()}).SetDirect(true).SetDialer(d).SetAppName(appName).SetTLSConfig(in.tlsConfig()).
-		SetMaxPoolSize(2).SetConnectTimeout(dialTimeout).SetServerSelectionTimeout(dialTimeout).SetServerMonitoringMode("poll").SetHeartbeatInterval(30 * time.Second).
+func newMongoDB(in Instance, secret string, dial dialFunc) engine {
+	return &mongoEngine{in: in, secret: secret, dialer: &mongoDialer{dial: dial}, pref: readpref.PrimaryPreferred()}
+}
+
+// settle sets what does not come from the user.
+func (e *mongoEngine) settle(o *options.ClientOptions) *options.ClientOptions {
+	o.SetDialer(e.dialer).SetAppName(appName).SetMaxPoolSize(2).SetMinPoolSize(0).SetServerMonitoringMode("poll").SetHeartbeatInterval(30 * time.Second).
 		SetRetryReads(false).SetRetryWrites(false)
-	if in.User != "" {
-		o.SetAuth(options.Credential{Username: in.User, Password: secret, PasswordSet: true, AuthSource: cmp.Or(in.Database, "admin")})
+	if t := o.ConnectTimeout; e.in.TimeoutSeconds > 0 || t == nil || *t <= 0 || *t > maxTimeout*time.Second {
+		o.SetConnectTimeout(e.in.patience())
 	}
+	if t := o.ServerSelectionTimeout; e.in.TimeoutSeconds > 0 || t == nil || *t <= 0 || *t > maxTimeout*time.Second {
+		o.SetServerSelectionTimeout(e.in.patience())
+	}
+	return o
+}
+
+func (e *mongoEngine) connect(ctx context.Context) error {
+	if e.client != nil {
+		return nil
+	}
+	if e.in.URI == "" {
+		o := options.Client().SetHosts([]string{e.in.address()}).SetTLSConfig(e.in.tlsConfig())
+		if e.in.User != "" {
+			o.SetAuth(options.Credential{Username: e.in.User, Password: e.secret, PasswordSet: true, AuthSource: cmp.Or(e.in.Database, "admin")})
+		}
+		return e.open(e.settle(o), true)
+	}
+	u, err := parseMongoURI(e.in.URI)
+	if err != nil {
+		return err
+	}
+	if u.SRV {
+		// The driver looks this up too, but without a limit in time.
+		if _, _, err := lookupMongo(ctx, u); err != nil {
+			return err
+		}
+	}
+	if e.in.Database != "" {
+		u = u.with("authSource=" + escaped(e.in.Database))
+	}
+	o, err := applyURI(ctx, u.write(e.in.User, e.secret))
+	if err != nil {
+		return err
+	}
+	switch e.in.TLS {
+	case TLSRequire, TLSVerify:
+		c := &tls.Config{MinVersion: tls.VersionTLS12}
+		if o.TLSConfig != nil {
+			c = o.TLSConfig.Clone()
+		}
+		c.InsecureSkipVerify = e.in.TLS == TLSRequire // #nosec G402 -- The user chose encryption without a check.
+		o.SetTLSConfig(c)
+	}
+	if o.ReadPreference != nil {
+		e.pref = o.ReadPreference
+	}
+	if u.direct() {
+		o.SetDirect(true)
+		return e.open(e.settle(o), true)
+	}
+	if err := e.open(e.settle(o), false); err != nil {
+		return err
+	}
+	h, err := e.hello(ctx)
+	if err != nil {
+		return err
+	}
+	if h.router() && (o.LoadBalanced == nil || !*o.LoadBalanced) && len(o.Hosts) > 1 {
+		return e.pin(ctx, o)
+	}
+	return nil
+}
+
+// pin stays with one of several routers. Each has counters of its own, which
+// would otherwise be mixed.
+func (e *mongoEngine) pin(ctx context.Context, from *options.ClientOptions) error {
+	var err error
+	for _, host := range from.Hosts {
+		e.close()
+		o := options.Client().SetHosts([]string{host}).SetTLSConfig(from.TLSConfig)
+		if from.Auth != nil {
+			o.SetAuth(*from.Auth)
+		}
+		if err = e.open(e.settle(o), true); err == nil {
+			if _, err = e.hello(ctx); err == nil {
+				return nil
+			}
+		}
+	}
+	return err
+}
+
+func (e *mongoEngine) open(o *options.ClientOptions, direct bool) error {
+	if direct {
+		o.SetDirect(true)
+	}
+	e.dialer.mu.Lock()
+	e.dialer.last, e.dialer.stop = nil, nil
+	e.dialer.open, e.dialer.end = context.WithCancel(context.Background())
+	e.dialer.mu.Unlock()
 	client, err := mongo.Connect(o)
 	if err != nil {
-		return nil, err
+		e.dialer.end()
+		return e.problem(err)
 	}
-	return &mongoEngine{in: in, client: client, dialer: d}, nil
+	e.client, e.direct = client, direct
+	return nil
+}
+
+func applyURI(ctx context.Context, uri string) (*options.ClientOptions, error) {
+	type answer struct {
+		o   *options.ClientOptions
+		err error
+	}
+	done := make(chan answer, 1)
+	go func() {
+		o := options.Client().ApplyURI(uri)
+		done <- answer{o, o.Validate()}
+	}()
+	select {
+	case a := <-done:
+		if a.err != nil {
+			var dnsErr *net.DNSError
+			if errors.As(a.err, &dnsErr) {
+				return nil, dnsFailure(dnsErr)
+			}
+			if strings.Contains(a.err.Error(), "SRV record") || strings.Contains(a.err.Error(), "TXT") {
+				return nil, mongoFailure{mongoDNS, "the DNS records of the URI are not valid: " + withoutURI(a.err.Error(), uri)}
+			}
+			return nil, mongoFailure{mongoBadURI, "the connection URI is not valid: " + withoutURI(a.err.Error(), uri)}
+		}
+		return a.o, nil
+	case <-ctx.Done():
+		return nil, mongoFailure{mongoDNS, "DNS did not answer in time"}
+	}
+}
+
+// withoutURI takes what the driver quotes out of an error.
+func withoutURI(text, uri string) string {
+	text = strings.ReplaceAll(text, uri, "?")
+	if u, err := parseMongoURI(uri); err == nil {
+		for _, secret := range []string{u.Password, escaped(u.Password)} {
+			if secret != "" {
+				text = strings.ReplaceAll(text, secret, "?")
+			}
+		}
+	}
+	return clip(text)
 }
 
 func (e *mongoEngine) close() {
+	if e.client == nil {
+		return
+	}
+	e.dialer.end()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	_ = e.client.Disconnect(ctx)
+	e.client = nil
+}
+
+// lookupMongo resolves the SRV and TXT records of a mongodb+srv URI.
+func lookupMongo(ctx context.Context, u mongoURI) (hosts []string, options string, err error) {
+	service, ok := u.option("srvServiceName")
+	if !ok {
+		service = "mongodb"
+	}
+	ctx, cancel := context.WithTimeout(ctx, dnsTimeout)
+	defer cancel()
+	_, records, err := net.DefaultResolver.LookupSRV(ctx, service, "tcp", u.Hosts[0])
+	if err != nil {
+		return nil, "", dnsFailure(err)
+	}
+	for _, r := range records {
+		hosts = append(hosts, net.JoinHostPort(strings.TrimSuffix(r.Target, "."), strconv.Itoa(int(r.Port))))
+	}
+	if len(hosts) == 0 {
+		return nil, "", mongoFailure{mongoDNS, "DNS has no SRV record for " + u.Hosts[0]}
+	}
+	// Many have none, which is not an error.
+	txt, _ := net.DefaultResolver.LookupTXT(ctx, u.Hosts[0])
+	return hosts, strings.Join(txt, "&"), nil
+}
+
+const dnsTimeout = 10 * time.Second
+
+func dnsFailure(err error) error {
+	var d *net.DNSError
+	switch {
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &d) && d.IsTimeout:
+		return mongoFailure{mongoDNS, "DNS did not answer in time"}
+	case d != nil && d.IsNotFound:
+		return mongoFailure{mongoDNS, "DNS does not know " + d.Name + ". Check the host name in the URI."}
+	default:
+		return mongoFailure{mongoDNS, "DNS failed: " + clip(err.Error())}
+	}
+}
+
+// What kept a connection from working.
+const (
+	mongoBadURI  = "uri"
+	mongoDNS     = "dns"
+	mongoTLS     = "tls"
+	mongoTimeout = "timeout"
+	mongoNetwork = "network"
+)
+
+type mongoFailure struct{ kind, text string }
+
+func (f mongoFailure) Error() string { return f.text }
+
+func (f mongoFailure) state() string {
+	switch f.kind {
+	case mongoDNS:
+		return StateUnreachable
+	case mongoTimeout, mongoNetwork:
+		return StateOffline
+	default:
+		return StateError
+	}
 }
 
 func mongoCode(err error) int32 {
@@ -81,39 +297,114 @@ func mongoCode(err error) int32 {
 	return 0
 }
 
+// denied is a command the account may not run, or Atlas does not offer.
+func denied(err error) bool {
+	code := mongoCode(err)
+	return code == 13 || code == 8000 || code == 59 && strings.Contains(err.Error(), "Atlas")
+}
+
+var lastErrors = regexp.MustCompile(`Last error: ([^}]*)`)
+
 func (e *mongoEngine) problem(err error) error {
 	text := err.Error()
 	switch {
-	case mongoCode(err) == 13 && e.in.User == "":
+	case mongoCode(err) == 13 && e.in.User == "" && !strings.Contains(e.in.URI, "authMechanism="):
 		return authError{errors.New("the server asks for a user name and a password")}
-	case mongoCode(err) == 18, strings.Contains(text, "AuthenticationFailed"), strings.Contains(text, "unable to authenticate"):
-		return authError{errors.New("the user name or password is wrong")}
+	case e.in.User != "" && e.secret == "" && !strings.Contains(e.in.URI, "authMechanism=") && (mongoCode(err) == 18 || strings.Contains(text, "unable to authenticate")):
+		return authError{errors.New("the password is missing")}
+	case mongoCode(err) == 18, strings.Contains(text, "AuthenticationFailed"), strings.Contains(text, "unable to authenticate"), strings.Contains(text, "bad auth"):
+		return authError{errors.New("the user name or password is wrong, or the account is of another authentication database")}
+	}
+	if mongoCode(err) != 0 {
+		return err
 	}
 	e.dialer.mu.Lock()
 	last := e.dialer.last
 	e.dialer.mu.Unlock()
-	if last != nil && mongoCode(err) == 0 {
+	var route routeError
+	if errors.As(last, &route) {
 		return last
 	}
-	if _, why, ok := strings.Cut(text, "Last error: "); ok {
-		why, _, _ = strings.Cut(why, " }")
-		return errors.New(why)
+	why := []string{}
+	for _, m := range lastErrors.FindAllStringSubmatch(text, -1) {
+		if w := strings.TrimSpace(m[1]); w != "" && !slices.Contains(why, w) {
+			why = append(why, w)
+		}
 	}
-	return err
+	if len(why) == 0 && last != nil {
+		why = []string{last.Error()}
+	}
+	if len(why) > 0 {
+		text = strings.Join(why, "; ")
+	}
+	if e.secret != "" {
+		text = strings.ReplaceAll(strings.ReplaceAll(text, escaped(e.secret), "?"), e.secret, "?")
+	}
+	f := mongoFailure{text: clip(text)}
+	has := func(words ...string) bool {
+		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(text, w) })
+	}
+	switch {
+	case has("x509:", "tls:", "certificate"):
+		f.kind = mongoTLS
+	case has("no such host", "server misbehaving", "lookup "):
+		f.kind = mongoDNS
+	case has("connection refused", "no route to host", "network is unreachable"):
+		f.kind = mongoNetwork
+	case has("EOF", "connection reset", "broken pipe", "socket was unexpectedly closed"):
+		f.kind = mongoNetwork
+		if e.in.encrypted() && !e.atlas() {
+			f.kind, f.text = mongoTLS, "The server closed the connection during the TLS handshake. It may not offer TLS."
+		} else if !e.in.encrypted() {
+			f.text = "The server closed the connection. It may ask for TLS."
+		}
+	case has("i/o timeout", "deadline exceeded", "timed out", "server selection timeout") || errors.Is(err, context.DeadlineExceeded):
+		f.kind = mongoTimeout
+		f.text = fmt.Sprintf("The server did not answer within %d seconds. Check the address, the port and the firewall.", int(e.in.patience().Seconds()))
+	case len(why) > 0:
+		f.kind = mongoNetwork
+	default:
+		return errors.New(f.text)
+	}
+	if e.atlas() && (f.kind == mongoTimeout || has("internal error", "EOF", "connection reset")) {
+		f.text = "Atlas did not let this computer in. Add its public IP address under Network Access in Atlas, and check that outgoing port 27017 is open. " + f.text
+	}
+	return f
 }
 
-// run sends one command. The driver hands the deadline on to the server. Only reading ones are used in this file.
-func (e *mongoEngine) run(ctx context.Context, db string, command ...bson.E) (bson.Raw, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	e.dialer.mu.Lock()
-	last := e.dialer.last
-	e.dialer.stop = cancel
-	e.dialer.mu.Unlock()
-	if last != nil {
-		return nil, last
+func (e *mongoEngine) atlas() bool {
+	u, err := parseMongoURI(e.in.URI)
+	return err == nil && u.atlas()
+}
+
+// encrypted tells whether TLS is on, by the settings or by the URI.
+func (in Instance) encrypted() bool {
+	if in.TLS != TLSOff {
+		return true
 	}
-	raw, err := e.client.Database(db).RunCommand(ctx, bson.D(command)).Raw()
+	u, err := parseMongoURI(in.URI)
+	return err == nil && u.tls()
+}
+
+// run sends one command. The driver hands the deadline on to the server. Only
+// reading ones are used in this file.
+func (e *mongoEngine) run(ctx context.Context, db string, command ...bson.E) (bson.Raw, error) {
+	if err := e.connect(ctx); err != nil {
+		return nil, err
+	}
+	if e.direct {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		e.dialer.mu.Lock()
+		last := e.dialer.last
+		e.dialer.stop = cancel
+		e.dialer.mu.Unlock()
+		if last != nil {
+			return nil, e.problem(last)
+		}
+	}
+	raw, err := e.client.Database(db).RunCommand(ctx, bson.D(command), options.RunCmd().SetReadPreference(e.pref)).Raw()
 	if err != nil {
 		return nil, e.problem(err)
 	}
@@ -194,7 +485,7 @@ func (e *mongoEngine) collect(ctx context.Context, r *reading) error {
 	}
 	status, err := e.run(ctx, "admin", bson.E{Key: "serverStatus", Value: 1})
 	switch {
-	case mongoCode(err) == 13 || err != nil && h.Arbiter:
+	case denied(err) || err != nil && h.Arbiter:
 		for _, k := range []string{"connections", "qps", "latency_ms", "cache_hit_pct", "uptime_s", "errors_ps", "rows_read_ps", "rows_written_ps"} {
 			r.note(k, why)
 		}
@@ -202,6 +493,12 @@ func (e *mongoEngine) collect(ctx context.Context, r *reading) error {
 		return err
 	default:
 		mongoStatus(r, status)
+		r.source = mongoText(status, "host")
+	}
+	if e.atlas() {
+		for _, k := range []string{"cpu_pct", "mem_pct", "disk_pct", "disk_read_bps", "disk_write_bps", "net_rx_bps", "net_tx_bps"} {
+			r.note(k, "Atlas does not tell this over a MongoDB connection, only through its own monitoring API.")
+		}
 	}
 	r.note("slow_queries", "MongoDB does not count slow queries. Its log lists them.")
 	r.note("deadlocks", "MongoDB does not count deadlocks. It retries or aborts on a conflict.")
@@ -286,6 +583,12 @@ func mongoStatus(r *reading, s bson.Raw) {
 	gauge("engine_mem_bytes", 1<<20, "mem", "resident")
 	counter("new_connections", 1, []string{"connections", "totalCreated"})
 	counter("queries", 1, []string{"opcounters", "insert"}, []string{"opcounters", "query"}, []string{"opcounters", "update"}, []string{"opcounters", "delete"}, []string{"opcounters", "getmore"}, []string{"opcounters", "command"})
+	counter("reads", 1, []string{"opcounters", "query"})
+	counter("inserts", 1, []string{"opcounters", "insert"})
+	counter("updates", 1, []string{"opcounters", "update"})
+	counter("deletes", 1, []string{"opcounters", "delete"})
+	gauge("cache_used_bytes", 1, "wiredTiger", "cache", "bytes currently in the cache")
+	gauge("cache_max_bytes", 1, "wiredTiger", "cache", "maximum bytes configured")
 	counter("query_ms", 1e-3, []string{"opLatencies", "reads", "latency"}, []string{"opLatencies", "writes", "latency"})
 	counter("timed_queries", 1, []string{"opLatencies", "reads", "ops"}, []string{"opLatencies", "writes", "ops"})
 	counter("transactions", 1, []string{"transactions", "totalCommitted"})
@@ -370,7 +673,7 @@ func (e *mongoEngine) replicaSet(ctx context.Context, r *reading, h mongoHello) 
 	if err != nil {
 		r.note("replication_lag_s", mongoDenied)
 		rep.Problem = mongoDenied
-		if mongoCode(err) != 13 {
+		if !denied(err) {
 			rep.Problem = clip(err.Error())
 		}
 		for role, hosts := range map[string][]string{"replica": append(slices.Clone(h.Hosts), h.Passives...), "arbiter": h.Arbiters} {
@@ -447,7 +750,7 @@ func (e *mongoEngine) shards(ctx context.Context, r *reading, status bson.Raw) {
 	raw, err := e.run(ctx, "admin", bson.E{Key: "connPoolStats", Value: 1})
 	if err != nil {
 		rep.Problem = mongoDenied
-		if mongoCode(err) != 13 {
+		if !denied(err) {
 			rep.Problem = clip(err.Error())
 		}
 		return
@@ -724,7 +1027,7 @@ func parseMongoLine(line string) LogLine {
 func (e *mongoEngine) recent(ctx context.Context) ([]string, error) {
 	raw, err := e.run(ctx, "admin", bson.E{Key: "getLog", Value: "global"})
 	if err != nil {
-		if mongoCode(err) == 13 {
+		if denied(err) {
 			return nil, errors.New(mongoDenied)
 		}
 		return nil, err
@@ -742,7 +1045,7 @@ func (e *mongoEngine) section(ctx context.Context, name string) ([]Table, error)
 		return nil, err
 	}
 	why := func(err error) string {
-		if mongoCode(err) == 13 {
+		if denied(err) {
 			return mongoDenied
 		}
 		return clip(err.Error())
@@ -770,7 +1073,7 @@ func (e *mongoEngine) section(ctx context.Context, name string) ([]Table, error)
 	case "replication":
 		return e.replicationTables(ctx, h, why), nil
 	case "storage":
-		return e.storage(ctx, h, why), nil
+		return e.storage(ctx, why), nil
 	case "configuration":
 		t := newTable("Settings", "Setting", "Value")
 		raw, err := e.run(ctx, "admin", bson.E{Key: "getCmdLineOpts", Value: 1})
@@ -929,7 +1232,7 @@ func (e *mongoEngine) serverStatus(ctx context.Context) bson.Raw {
 	return raw
 }
 
-func (e *mongoEngine) storage(ctx context.Context, h mongoHello, why func(error) string) []Table {
+func (e *mongoEngine) storage(ctx context.Context, why func(error) string) []Table {
 	dbs := newTable("Databases", "Database", "On disk:bytes", "Data:bytes", "Indexes:bytes", "Collections:number", "Documents:number")
 	raw, err := e.run(ctx, "admin", bson.E{Key: "listDatabases", Value: 1})
 	if err != nil {
@@ -962,29 +1265,107 @@ func (e *mongoEngine) storage(ctx context.Context, h mongoHello, why func(error)
 			dbs.add(row...)
 		}
 	}
-	if h.router() {
-		return []Table{dbs}
-	}
 	largest := newTable("Largest collections", "Collection", "Data:bytes", "On disk:bytes", "Indexes:bytes", "Documents:number", "Average document:bytes")
-	raw, err = e.run(ctx, "admin", bson.E{Key: "top", Value: 1})
+	indexes := newTable("Indexes", "Collection", "Index", "Size:bytes", "Used:number", "Counted since:time")
+	names, err := e.collections(ctx)
 	if err != nil {
-		largest.Note = why(err)
-		return []Table{dbs, largest}
+		largest.Note, indexes.Note = why(err), why(err)
+		return []Table{dbs, largest, indexes}
 	}
-	used := mongoTop(raw)
-	if len(used) > 200 {
-		used = used[:200]
+	if len(names) > 200 {
+		names = names[:200]
 		largest.Note = "Only the 200 most used collections were measured."
 	}
-	for _, c := range used {
-		db, name, _ := strings.Cut(c.ns, ".")
-		// A dropped collection can still be listed.
-		if s, err := e.collStats(ctx, db, name); err == nil {
-			largest.add(c.ns, mongoValue(s, "storageStats", "size"), mongoValue(s, "storageStats", "storageSize"), mongoValue(s, "storageStats", "totalIndexSize"), mongoValue(s, "storageStats", "count"), mongoValue(s, "storageStats", "avgObjSize"))
+	for i, ns := range names {
+		db, name, _ := strings.Cut(ns, ".")
+		s, err := e.collStats(ctx, db, name)
+		if err != nil {
+			// A dropped collection can still be listed.
+			if denied(err) {
+				largest.Note = mongoDenied
+			}
+			continue
+		}
+		largest.add(ns, mongoValue(s, "storageStats", "size"), mongoValue(s, "storageStats", "storageSize"), mongoValue(s, "storageStats", "totalIndexSize"), mongoValue(s, "storageStats", "count"), mongoValue(s, "storageStats", "avgObjSize"))
+		if i >= 50 {
+			indexes.Note = "Only the indexes of the 50 most used collections were read."
+			continue
+		}
+		used, err := e.aggregate(ctx, db, name, bson.D{{Key: "$indexStats", Value: bson.D{}}})
+		if err != nil {
+			indexes.Note = why(err)
+			continue
+		}
+		for _, x := range used {
+			since := any(nil)
+			if v, err := x.LookupErr("accesses", "since"); err == nil {
+				if at, ok := v.TimeOK(); ok {
+					since = stamp(at)
+				}
+			}
+			size := any(nil)
+			if v, ok := mongoNumber(s, "storageStats", "indexSizes", mongoText(x, "name")); ok {
+				size = v
+			}
+			indexes.add(ns, mongoText(x, "name"), size, mongoValue(x, "accesses", "ops"), since)
 		}
 	}
 	slices.SortFunc(largest.Rows, func(a, b []any) int { return cmp.Compare(b[2].(float64), a[2].(float64)) })
-	return []Table{dbs, largest}
+	return []Table{dbs, largest, indexes}
+}
+
+// collections names those of the users, the busiest first where that is known.
+func (e *mongoEngine) collections(ctx context.Context) ([]string, error) {
+	out := []string{}
+	if raw, err := e.run(ctx, "admin", bson.E{Key: "top", Value: 1}); err == nil {
+		for _, c := range mongoTop(raw) {
+			out = append(out, c.ns)
+		}
+		return out, nil
+	}
+	raw, err := e.run(ctx, "admin", bson.E{Key: "listDatabases", Value: 1}, bson.E{Key: "nameOnly", Value: true})
+	if err != nil {
+		return nil, err
+	}
+	var dbs struct {
+		Databases []struct {
+			Name string `bson:"name"`
+		} `bson:"databases"`
+	}
+	if err := bson.Unmarshal(raw, &dbs); err != nil {
+		return nil, err
+	}
+	var problem error
+	for _, db := range dbs.Databases {
+		if slices.Contains([]string{"admin", "local", "config"}, db.Name) {
+			continue
+		}
+		raw, err := e.run(ctx, db.Name, bson.E{Key: "listCollections", Value: 1}, bson.E{Key: "nameOnly", Value: true}, bson.E{Key: "authorizedCollections", Value: true})
+		if err != nil {
+			problem = err
+			continue
+		}
+		var list struct {
+			Cursor struct {
+				FirstBatch []struct {
+					Name string `bson:"name"`
+					Type string `bson:"type"`
+				} `bson:"firstBatch"`
+			} `bson:"cursor"`
+		}
+		if err := bson.Unmarshal(raw, &list); err != nil {
+			return nil, err
+		}
+		for _, c := range list.Cursor.FirstBatch {
+			if c.Type == "collection" && !strings.HasPrefix(c.Name, "system.") {
+				out = append(out, db.Name+"."+c.Name)
+			}
+		}
+	}
+	if len(out) == 0 && problem != nil {
+		return nil, problem
+	}
+	return out, nil
 }
 
 func (e *mongoEngine) logs(ctx context.Context, kind string, lines int) (Log, error) {

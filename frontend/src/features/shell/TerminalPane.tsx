@@ -49,7 +49,7 @@ export function TerminalPane({ info, active, ref }: { info: ShellInfo; active: b
   return (
     <div className={cn('flex min-h-0 flex-1 flex-col', !active && 'hidden')}>
       <TerminalContextMenu terminal={() => terminal.current?.term ?? null}>
-        <div ref={host} className="min-h-0 flex-1 overflow-hidden bg-background px-2 py-1" />
+        <div ref={host} className="min-h-0 flex-1 overflow-hidden bg-background" />
       </TerminalContextMenu>
     </div>
   )

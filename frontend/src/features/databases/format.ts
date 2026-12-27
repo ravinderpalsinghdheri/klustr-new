@@ -1,4 +1,5 @@
 import { formatBytes, formatUptime } from '@/features/servers/health'
+import { readUri } from './mongoUri'
 import type { Alert, Cluster, Instance, Status } from './api'
 
 export const ENGINES = [
@@ -11,7 +12,8 @@ export const ENGINES = [
 ]
 export const engineLabel = (engine: string) => ENGINES.find((e) => e.id === engine)?.label ?? engine
 
-export const addressOf = (i: Instance) => (i.host.includes(':') ? `[${i.host}]:${i.port}` : `${i.host}:${i.port}`)
+// A mongodb+srv address has no port, and a URI can name several hosts.
+export const addressOf = (i: Instance) => (i.uri ? (readUri(i.uri)?.hosts.join(', ') ?? i.host) : i.host.includes(':') ? `[${i.host}]:${i.port}` : `${i.host}:${i.port}`)
 
 export type Unit = 'percent' | 'bytes' | 'bps' | 'ms' | 'seconds' | 'number' | 'rate' | 'uptime' | 'times'
 
@@ -54,6 +56,12 @@ export const METRICS: Record<string, { label: string; unit: Unit }> = {
   longest_query_s: { label: 'Longest running query', unit: 'seconds' },
   longest_tx_s: { label: 'Longest transaction', unit: 'seconds' },
   cache_hit_pct: { label: 'Cache hit ratio', unit: 'percent' },
+  reads_ps: { label: 'Finds', unit: 'rate' },
+  inserts_ps: { label: 'Inserts', unit: 'rate' },
+  updates_ps: { label: 'Updates', unit: 'rate' },
+  deletes_ps: { label: 'Deletes', unit: 'rate' },
+  cache_used_bytes: { label: 'Cache used', unit: 'bytes' },
+  cache_max_bytes: { label: 'Cache size', unit: 'bytes' },
   rows_read_ps: { label: 'Rows read', unit: 'rate' },
   rows_written_ps: { label: 'Rows written', unit: 'rate' },
   size_bytes: { label: 'Database size', unit: 'bytes' },
@@ -158,7 +166,7 @@ export function stateMeta(status: Status | undefined): { label: string; tone: He
     case 'unreachable':
       return { label: 'Not reachable', tone: 'warning' }
     case 'paused':
-      return { label: 'Paused', tone: 'none' }
+      return { label: 'Disconnected', tone: 'none' }
     default:
       return { label: 'Connecting…', tone: 'none' }
   }

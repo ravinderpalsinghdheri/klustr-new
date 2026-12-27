@@ -161,6 +161,15 @@ func groupClusters(members []member) []Cluster {
 	out := []Cluster{}
 	for _, i := range slices.Sorted(maps.Keys(groups)) {
 		g := groups[i]
+		if one := slices.DeleteFunc(slices.Clone(g), func(m member) bool {
+			// A URI for the whole set answers as one of its members, which may be
+			// monitored on its own as well.
+			return m.in.whole() && slices.ContainsFunc(g, func(o member) bool {
+				return (!o.in.whole() || o.in.ID < m.in.ID) && slices.ContainsFunc(m.st.Replication.Self, func(s string) bool { return slices.Contains(o.st.Replication.Self, s) })
+			})
+		}); len(one) < len(g) {
+			g = one
+		}
 		if len(g) == 1 && g[0].in.Cluster == "" && g[0].st.Replication.Kind == "" {
 			continue
 		}
