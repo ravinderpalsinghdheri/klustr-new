@@ -3,6 +3,7 @@
 
 export type {
     AccessChange,
+    Account,
     Certificate,
     Disk,
     FileAccess,
@@ -23,6 +24,7 @@ export type {
     Server,
     Service,
     Status,
+    SudoAccess,
     Task,
     TextFile,
     Transfer,

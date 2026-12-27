@@ -415,6 +415,7 @@ export type WebhookSummary = Strict<kube.WebhookSummary>
 export type WorkloadHealth = Strict<kube.WorkloadHealth>
 export type WorkloadRevision = Strict<kube.WorkloadRevision>
 export type ServersAccessChange = Strict<servers.AccessChange>
+export type ServersAccount = Strict<servers.Account>
 export type ServersCertificate = Strict<servers.Certificate>
 export type ServersDisk = Strict<servers.Disk>
 export type ServersFileAccess = Strict<servers.FileAccess>
@@ -435,6 +436,7 @@ export type ServersRunbook = Strict<servers.Runbook>
 export type ServersServer = Strict<servers.Server>
 export type ServersService = Strict<servers.Service>
 export type ServersStatus = Strict<servers.Status>
+export type ServersSudoAccess = Strict<servers.SudoAccess>
 export type ServersTask = Strict<servers.Task>
 export type ServersTextFile = Strict<servers.TextFile>
 export type ServersTransfer = Strict<servers.Transfer>
@@ -466,6 +468,7 @@ export const generatedApi = {
   checkForUpdate: call(bindings.CheckForUpdate),
   checkPort: call(bindings.CheckPort),
   checkServer: call(bindings.CheckServer),
+  checkServerSudo: call(bindings.CheckServerSudo),
   checkServerTransfer: call(bindings.CheckServerTransfer),
   checkServerUpdates: call(bindings.CheckServerUpdates),
   clearCredentialMapping: call(bindings.ClearCredentialMapping),
@@ -831,6 +834,7 @@ export const generatedApi = {
   resizeLocalTerminal: call(bindings.ResizeLocalTerminal),
   resizePodResources: call(bindings.ResizePodResources),
   resizeServerTerminal: call(bindings.ResizeServerTerminal),
+  resolveServerAccount: call(bindings.ResolveServerAccount),
   restartWorkload: call(bindings.RestartWorkload),
   resumeKEDAScaledObject: call(bindings.ResumeKEDAScaledObject),
   retryServerTransfer: call(bindings.RetryServerTransfer),

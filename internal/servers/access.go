@@ -8,9 +8,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"regexp"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,7 +20,6 @@ const (
 	// accessTimeout bounds a change that goes through a whole tree.
 	accessTimeout = 10 * time.Minute
 	countTimeout  = 20 * time.Second
-	maxAccounts   = 5000
 )
 
 // OwnedItem says whom a file belongs to, as names where they are known.
@@ -30,13 +27,15 @@ type OwnedItem struct {
 	Name  string `json:"name"`
 	Owner string `json:"owner"`
 	Group string `json:"group"`
+	UID   string `json:"uid"`
+	GID   string `json:"gid"`
+	// Mode is octal, such as 755.
+	Mode string `json:"mode"`
 }
 
 // FileAccess is what the permissions dialog needs to know about a place.
 type FileAccess struct {
-	Items  []OwnedItem `json:"items"`
-	Users  []string    `json:"users"`
-	Groups []string    `json:"groups"`
+	Items []OwnedItem `json:"items"`
 	// User makes the changes. Root needs no more rights than it has.
 	User string `json:"user"`
 	Root bool   `json:"root"`
@@ -51,11 +50,13 @@ const (
 	ScopeFolders = "folders"
 )
 
-// AccessChange leaves alone what is empty. Mode is an octal number.
+// AccessChange leaves alone what is empty. Mode is an octal number. Owner and
+// Group are names, or a UID and a GID when Numeric.
 type AccessChange struct {
 	Mode      string `json:"mode"`
 	Owner     string `json:"owner"`
 	Group     string `json:"group"`
+	Numeric   bool   `json:"numeric"`
 	Recursive bool   `json:"recursive"`
 	// Scope limits a recursive change to ScopeFiles or ScopeFolders.
 	Scope string `json:"scope"`
@@ -75,7 +76,8 @@ type TreeCount struct {
 var errNoCommands = errors.New("this server does not run commands, so only simple permissions can be changed here")
 
 // shellAt runs a script where the files are.
-func (m *Manager) shellAt(ctx context.Context, id, script string, admin bool) (result, error) {
+// password is for sudo; without one the sign-in password is tried.
+func (m *Manager) shellAt(ctx context.Context, id, script string, admin bool, password string) (result, error) {
 	if id == "" {
 		return localShell(ctx, script, admin)
 	}
@@ -89,8 +91,10 @@ func (m *Manager) shellAt(ctx context.Context, id, script string, admin bool) (r
 	}
 	command, stdin := posixCommand(script), ""
 	if admin {
-		password := m.sudoPassword(id)
-		command = posixCommand(elevatedScript(script, password != ""))
+		if password == "" {
+			password = m.sudoPassword(id)
+		}
+		command = posixCommand(sudoScript(script, password != ""))
 		if password != "" {
 			stdin = password + "\n"
 		}
@@ -103,7 +107,11 @@ func (m *Manager) shellAt(ctx context.Context, id, script string, admin bool) (r
 	if errors.Is(err, context.DeadlineExceeded) {
 		err = errTooSlow
 	}
-	return result{stdout: out.String(), stderr: errOut.String(), exit: exit}, err
+	res := result{stdout: out.String(), stderr: errOut.String(), exit: exit}
+	if admin && err == nil {
+		return sudoResult(res)
+	}
+	return res, err
 }
 
 func localShell(ctx context.Context, script string, admin bool) (result, error) {
@@ -151,9 +159,9 @@ func (m *Manager) sudoPassword(id string) string {
 	return ""
 }
 
-// ReadAccess looks up owners, and who else there is on that computer.
+// ReadAccess looks up owners and permissions as they are now.
 func (m *Manager) ReadAccess(ctx context.Context, id, dir string, names []string) (FileAccess, error) {
-	access := FileAccess{Items: []OwnedItem{}, Users: []string{}, Groups: []string{}}
+	access := FileAccess{Items: []OwnedItem{}}
 	if err := m.checkPlace(id, dir, names); err != nil {
 		return access, err
 	}
@@ -166,13 +174,11 @@ func (m *Manager) ReadAccess(ctx context.Context, id, dir string, names []string
 	res, err := m.shellAt(ctx, id, `export LC_ALL=C
 echo "klustr:me $(id -u) $(id -un)"
 command -v `+elevate+` >/dev/null 2>&1 && echo klustr:elevate
-echo klustr:users; getent passwd 2>/dev/null || cat /etc/passwd
-echo klustr:groups; getent group 2>/dev/null || cat /etc/group
 echo klustr:items; cd -- `+shellQuote(dir)+` || exit 1
 for f in `+pathNames(names)+`; do
-  stat -c '%u:%g:%U:%G' "$f" 2>/dev/null || stat -f '%u:%g:%Su:%Sg' "$f" 2>/dev/null || echo :::
+  stat -c '%u:%g:%U:%G:%a' "$f" 2>/dev/null || stat -f '%u:%g:%Su:%Sg:%Lp' "$f" 2>/dev/null || echo ::::
 done
-`, false)
+`, false, "")
 	if err != nil {
 		if isLost(err) {
 			return access, errConnectionLost
@@ -180,8 +186,7 @@ done
 		access.Problem = err.Error()
 		return access, nil
 	}
-	part := ""
-	var users, groups [][]string
+	items := false
 	for line := range strings.Lines(strings.ToValidUTF8(res.stdout, "\uFFFD")) {
 		line = strings.TrimRight(line, "\n")
 		if rest, ok := strings.CutPrefix(line, "klustr:"); ok {
@@ -193,17 +198,12 @@ done
 			case "elevate":
 				access.CanElevate = true
 			default:
-				part = word
+				items = word == "items"
 			}
 			continue
 		}
 		fields := strings.Split(line, ":")
-		switch {
-		case part == "users" && len(fields) >= 4:
-			users = append(users, fields)
-		case part == "groups" && len(fields) >= 3:
-			groups = append(groups, fields)
-		case part == "items" && len(fields) == 4 && len(access.Items) < len(names):
+		if items && len(fields) == 5 && len(access.Items) < len(names) {
 			owner, group := fields[2], fields[3]
 			if owner == "UNKNOWN" {
 				owner = fields[0]
@@ -211,45 +211,11 @@ done
 			if group == "UNKNOWN" {
 				group = fields[1]
 			}
-			access.Items = append(access.Items, OwnedItem{names[len(access.Items)], owner, group})
+			access.Items = append(access.Items, OwnedItem{names[len(access.Items)], owner, group, fields[0], fields[1], fields[4]})
 		}
 	}
-	access.Users, access.Groups = accountNames(users), accountNames(groups)
 	access.CanElevate = access.CanElevate && !access.Root
 	return access, nil
-}
-
-// accountNames puts root and people first and what services use after them.
-func accountNames(lines [][]string) []string {
-	rank := func(f []string) int {
-		id, err := strconv.Atoi(f[2])
-		if err == nil && (id == 0 || id >= 1000 && id < 65000) {
-			return 0
-		}
-		return 1
-	}
-	slices.SortStableFunc(lines, func(a, b []string) int {
-		if by := rank(a) - rank(b); by != 0 {
-			return by
-		}
-		return strings.Compare(a[0], b[0])
-	})
-	names := []string{}
-	for _, f := range lines {
-		if validAccount(f[0]) == nil && !slices.Contains(names, f[0]) && len(names) < maxAccounts {
-			names = append(names, f[0])
-		}
-	}
-	return names
-}
-
-var accountPattern = regexp.MustCompile(`^[\pL\pN_][\pL\pN_.@\\+-]*\$?$`)
-
-func validAccount(name string) error {
-	if len(name) > 256 || !accountPattern.MatchString(name) {
-		return fmt.Errorf("%q is not a valid user or group name", name)
-	}
-	return nil
 }
 
 func (m *Manager) checkPlace(id, dir string, names []string) error {
@@ -281,31 +247,25 @@ func parseMode(text string) (uint32, error) {
 }
 
 // ChangeAccess changes permissions, owner and group of names. It goes into
-// folders only when asked to, and never through links.
-func (m *Manager) ChangeAccess(ctx context.Context, id, dir string, names []string, c AccessChange) error {
+// folders only when asked to, and never through links. password is for sudo.
+func (m *Manager) ChangeAccess(ctx context.Context, id, dir string, names []string, c AccessChange, password string) (err error) {
 	if err := m.assertWritable(); err != nil {
 		return err
 	}
 	if err := m.checkPlace(id, dir, names); err != nil {
 		return err
 	}
-	for _, name := range []string{c.Owner, c.Group} {
-		if name == "" {
-			continue
-		}
-		if err := validAccount(name); err != nil {
-			return err
-		}
-	}
 	perm := uint32(0)
 	if c.Mode != "" {
-		var err error
 		if perm, err = parseMode(c.Mode); err != nil {
 			return err
 		}
 	}
 	if c.Owner == "" && c.Group == "" && c.Mode == "" {
 		return errors.New("there is nothing to change")
+	}
+	if strings.ContainsAny(password, "\r\n\x00") {
+		return errors.New("the password has a line break in it")
 	}
 	if c.Scope != "" && c.Scope != ScopeFiles && c.Scope != ScopeFolders {
 		return fmt.Errorf("unknown scope %q", c.Scope)
@@ -320,7 +280,13 @@ func (m *Manager) ChangeAccess(ctx context.Context, id, dir string, names []stri
 	}
 	ctx, cancel := context.WithTimeout(ctx, accessTimeout)
 	defer cancel()
-	res, err := m.shellAt(ctx, id, accessScript(dir, names, c, perm), c.Admin)
+	if c.Owner, err = m.chownable(ctx, id, c.Owner, false, c.Numeric); err != nil {
+		return err
+	}
+	if c.Group, err = m.chownable(ctx, id, c.Group, true, c.Numeric); err != nil {
+		return err
+	}
+	res, err := m.shellAt(ctx, id, accessScript(dir, names, c, perm), c.Admin, password)
 	if err != nil {
 		return err
 	}
@@ -351,15 +317,6 @@ func (m *Manager) checkTree(ctx context.Context, id, dir string, names []string)
 func accessScript(dir string, names []string, c AccessChange, perm uint32) string {
 	var s strings.Builder
 	s.WriteString("export LC_ALL=C\nfail=0\n")
-	numeric := func(name string) bool { _, err := strconv.ParseUint(name, 10, 32); return err == nil }
-	// Before anything is changed.
-	if c.Owner != "" && !numeric(c.Owner) {
-		fmt.Fprintf(&s, "id -u %s >/dev/null 2>&1 || { echo klustr:no-user >&2; exit 1; }\n", shellQuote(c.Owner))
-	}
-	if c.Group != "" && !numeric(c.Group) {
-		q := shellQuote(c.Group)
-		fmt.Fprintf(&s, "getent group %s >/dev/null 2>&1 || cut -d: -f1 /etc/group | grep -qxF -- %s || { echo klustr:no-group >&2; exit 1; }\n", q, q)
-	}
 	fmt.Fprintf(&s, "cd -- %s || exit 1\nfor f in %s; do\n", shellQuote(dir), pathNames(names))
 	s.WriteString(`if [ ! -e "$f" ] && [ ! -L "$f" ]; then echo "$f: No such file or directory" >&2; fail=1; continue; fi` + "\n")
 	// Both come before chmod, as they take setuid away again.
@@ -411,14 +368,6 @@ func accessProblem(res result, admin bool) error {
 		return nil
 	}
 	stderr := strings.ToValidUTF8(res.stderr, "\uFFFD")
-	switch {
-	case strings.Contains(stderr, needsSudoMark):
-		return errNeedsSudo
-	case strings.Contains(stderr, "klustr:no-user"):
-		return errors.New("there is no user with this name on that computer; nothing was changed")
-	case strings.Contains(stderr, "klustr:no-group"):
-		return errors.New("there is no group with this name on that computer; nothing was changed")
-	}
 	var lines []string
 	for line := range strings.Lines(stderr) {
 		if line = strings.TrimSpace(line); line != "" {

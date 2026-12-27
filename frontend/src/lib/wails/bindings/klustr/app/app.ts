@@ -91,8 +91,8 @@ export function CertManagerOrdersFor(contextName: string, $namespace: string, re
     return $Call.ByID(3394505266, contextName, $namespace, requestName);
 }
 
-export function ChangeServerFileAccess(id: string, dir: string, names: string[] | null, change: servers$0.AccessChange): $CancellablePromise<void> {
-    return $Call.ByID(571255890, id, dir, names, change);
+export function ChangeServerFileAccess(id: string, dir: string, names: string[] | null, change: servers$0.AccessChange, sudoPassword: string): $CancellablePromise<void> {
+    return $Call.ByID(571255890, id, dir, names, change, sudoPassword);
 }
 
 export function CheckForUpdate(): $CancellablePromise<update$0.Result> {
@@ -108,6 +108,10 @@ export function CheckPort(host: string, port: number, timeoutSeconds: number): $
 
 export function CheckServer(id: string, retry: boolean): $CancellablePromise<servers$0.Status> {
     return $Call.ByID(2113914624, id, retry);
+}
+
+export function CheckServerSudo(id: string): $CancellablePromise<servers$0.SudoAccess> {
+    return $Call.ByID(552261997, id);
 }
 
 export function CheckServerTransfer(request: servers$0.TransferRequest): $CancellablePromise<string[] | null> {
@@ -1637,6 +1641,13 @@ export function ResizeServerTerminal(sessionID: string, cols: number, rows: numb
     return $Call.ByID(303623202, sessionID, cols, rows);
 }
 
+/**
+ * ResolveServerAccount looks up a user or group by name, or by ID when numeric.
+ */
+export function ResolveServerAccount(id: string, text: string, group: boolean, numeric: boolean): $CancellablePromise<servers$0.Account> {
+    return $Call.ByID(3898262539, id, text, group, numeric);
+}
+
 export function RestartWorkload(contextName: string, kind: string, $namespace: string, name: string): $CancellablePromise<void> {
     return $Call.ByID(4094832729, contextName, kind, $namespace, name);
 }
@@ -1726,7 +1737,7 @@ export function SendServerTerminalInput(sessionID: string, data: string): $Cance
 }
 
 /**
- * ServerFileAccess reads who owns files, and the users and groups there are.
+ * ServerFileAccess reads who owns files, and their permissions.
  */
 export function ServerFileAccess(id: string, dir: string, names: string[] | null): $CancellablePromise<servers$0.FileAccess> {
     return $Call.ByID(1735594098, id, dir, names);

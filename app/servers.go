@@ -264,13 +264,22 @@ func (a *App) RenameServerFile(id, dir, name, newName string) error {
 	return a.servers.RenameFile(a.ctx, id, dir, name, newName)
 }
 
-// ServerFileAccess reads who owns files, and the users and groups there are.
+// ServerFileAccess reads who owns files, and their permissions.
 func (a *App) ServerFileAccess(id, dir string, names []string) (servers.FileAccess, error) {
 	return a.servers.ReadAccess(a.ctx, id, dir, names)
 }
 
-func (a *App) ChangeServerFileAccess(id, dir string, names []string, change servers.AccessChange) error {
-	return a.servers.ChangeAccess(a.ctx, id, dir, names, change)
+func (a *App) ChangeServerFileAccess(id, dir string, names []string, change servers.AccessChange, sudoPassword string) error {
+	return a.servers.ChangeAccess(a.ctx, id, dir, names, change, sudoPassword)
+}
+
+// ResolveServerAccount looks up a user or group by name, or by ID when numeric.
+func (a *App) ResolveServerAccount(id, text string, group, numeric bool) (servers.Account, error) {
+	return a.servers.ResolveAccount(a.ctx, id, text, group, numeric)
+}
+
+func (a *App) CheckServerSudo(id string) (servers.SudoAccess, error) {
+	return a.servers.CheckSudo(a.ctx, id)
 }
 
 // CountServerTree can take some seconds.

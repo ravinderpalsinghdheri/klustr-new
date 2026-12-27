@@ -58,7 +58,7 @@ const DISK: Record<string, FileEntry[]> = {
 }
 
 const ACCESS = {
-  items: [{ name: 'b.txt', owner: 'root', group: 'root' }], users: ['app', 'root', 'web'], groups: ['app', 'root', 'web'],
+  items: [{ name: 'b.txt', owner: 'root', group: 'root', uid: '0', gid: '0', mode: '644' }],
   user: 'me', root: false, canElevate: true, problem: '',
 }
 
@@ -71,6 +71,11 @@ beforeEach(() => {
   for (const fn of Object.values(mocked)) fn.mockReset().mockResolvedValue([])
   mocked.serverFileAccess ??= vi.fn()
   mocked.serverFileAccess.mockResolvedValue(ACCESS)
+  mocked.resolveServerAccount ??= vi.fn()
+  mocked.resolveServerAccount.mockImplementation(async (_, text: string) => {
+    const [name, id] = Object.entries({ app: '1000', web: '33' }).find((a) => a.includes(text)) ?? ['', '']
+    return { name, id, problem: id ? '' : `there is no user ${text}` }
+  })
   mocked.listServerFiles ??= vi.fn()
   vi.mocked(api.listServerFiles).mockImplementation((_, path) => {
     const at = path || '/home/me'
@@ -273,10 +278,10 @@ it('renames, creates and changes permissions', async () => {
   await click((await menu(row('Left', 'b.txt')))[7])
   await click(document.querySelector('[aria-label="Owner execute"]')!)
   await click(labelled(document, 'Apply'))
-  expect(api.changeServerFileAccess).toHaveBeenCalledWith('web', '/home/me', ['b.txt'], { ...LEAVE, mode: '744' })
+  expect(api.changeServerFileAccess).toHaveBeenCalledWith('web', '/home/me', ['b.txt'], { ...LEAVE, mode: '744' }, '')
 })
 
-const LEAVE = { mode: '', owner: '', group: '', recursive: false, scope: '', admin: false }
+const LEAVE = { mode: '', owner: '', group: '', numeric: false, recursive: false, scope: '', admin: false }
 const dialog = () => document.querySelector<HTMLElement>('[role=dialog]')!
 const button = (label: string) => labelled(document, label) as HTMLButtonElement
 const item = (name: string) => [...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find((e) => e.textContent?.trim().startsWith(name))!
@@ -286,10 +291,9 @@ const fill = (input: HTMLInputElement, value: string) =>
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
 const field = (label: string) => [...dialog().querySelectorAll('label')].find((l) => l.textContent?.includes(label))!.querySelector('input')!
-const choose = async (what: string, name: string) => {
-  await click([...dialog().querySelectorAll('button')].find((b) => b.getAttribute('aria-label')?.startsWith(what))!)
-  await fill(document.querySelector<HTMLInputElement>('[cmdk-input]')!, name)
-  await click([...document.querySelectorAll('[cmdk-item]')].find((e) => [name, `Use “${name}”`].includes(e.textContent!))!)
+const account = async (what: string, value: string) => {
+  await fill(field(what), value)
+  await act(() => new Promise((r) => setTimeout(r, 400)))
 }
 const permissions = async (name: string) => {
   await click(row('Left', name))
@@ -301,37 +305,112 @@ it('changes only what was asked for, and previews it', async () => {
   await show()
   await permissions('b.txt')
   expect(button('Apply').disabled).toBe(true)
-  expect(dialog().textContent).toContain('Current ownerroot')
-  await choose('New owner', 'app')
-  expect(dialog().textContent).toContain('root:root → app:root')
+  expect(dialog().textContent).toContain('Current ownerrootCurrent grouprootUID0GID0Permissions644')
+  await fill(field('New owner'), 'app')
+  expect(button('Apply').disabled).toBe(true)
+  await account('New owner', 'app')
+  expect(dialog().textContent).toContain('/home/me/b.txt')
+  expect(dialog().textContent).toContain('root (UID 0) → app (UID 1000)')
+  expect(dialog().textContent).toContain('SudoDisabled')
   await click(button('Apply'))
-  expect(api.changeServerFileAccess).toHaveBeenLastCalledWith('web', '/home/me', ['b.txt'], { ...LEAVE, owner: 'app' })
+  expect(api.changeServerFileAccess).toHaveBeenLastCalledWith('web', '/home/me', ['b.txt'], { ...LEAVE, owner: 'app' }, '')
 
   await permissions('b.txt')
-  await choose('New group', 'web')
+  await account('New group', 'web')
   await click(button('Apply'))
-  expect(api.changeServerFileAccess).toHaveBeenLastCalledWith('web', '/home/me', ['b.txt'], { ...LEAVE, group: 'web' })
+  expect(api.changeServerFileAccess).toHaveBeenLastCalledWith('web', '/home/me', ['b.txt'], { ...LEAVE, group: 'web' }, '')
 
   await permissions('b.txt')
-  await choose('New owner', 'someone')
-  await choose('New group', 'web')
+  await account('New owner', 'app')
+  await account('New group', 'web')
   await click(button('750'))
   expect(document.querySelector<HTMLInputElement>('[aria-label="Group write"]')!.checked).toBe(false)
   expect(document.querySelector<HTMLInputElement>('[aria-label="Group execute"]')!.checked).toBe(true)
   mocked.changeServerFileAccess.mockRejectedValueOnce('Operation not permitted')
   await click(button('Apply'))
-  expect(api.changeServerFileAccess).toHaveBeenLastCalledWith('web', '/home/me', ['b.txt'], { ...LEAVE, mode: '750', owner: 'someone', group: 'web' })
+  expect(api.changeServerFileAccess).toHaveBeenLastCalledWith('web', '/home/me', ['b.txt'], { ...LEAVE, mode: '750', owner: 'app', group: 'web' }, '')
   expect(dialog().querySelector('[role=alert]')!.textContent).toBe('Operation not permitted')
+}, 15_000)
+
+const SUDO = 'Use sudo privileges'
+it('asks for the sudo password only when sudo does, and forgets it', async () => {
+  await show()
+  mocked.checkServerSudo.mockResolvedValue({ state: 'password', problem: '' })
+  await permissions('b.txt')
+  await click(button('755'))
+  expect(api.checkServerSudo).not.toHaveBeenCalled()
+  await click(field(SUDO))
+  expect(api.checkServerSudo).toHaveBeenCalledWith('web')
+  expect(button('Apply').disabled).toBe(true)
+  await fill(field('for sudo'), 'pw')
+  mocked.changeServerFileAccess.mockRejectedValueOnce('sudo did not accept this password')
+  await click(button('Apply'))
+  expect(api.changeServerFileAccess).toHaveBeenLastCalledWith('web', '/home/me', ['b.txt'], { ...LEAVE, mode: '755', admin: true }, 'pw')
+  expect(dialog().querySelector('[role=alert]')!.textContent).toContain('did not accept')
+  expect(field('for sudo').value).toBe('')
+  await fill(field('for sudo'), 'pw2')
+  await click(field(SUDO))
+  await click(field(SUDO))
+  expect(field('for sudo').value).toBe('')
+  await click(field(SUDO))
+  await click(button('Apply'))
+  expect(api.changeServerFileAccess).toHaveBeenLastCalledWith('web', '/home/me', ['b.txt'], { ...LEAVE, mode: '755' }, '')
 })
 
-it('refuses account names that are not valid', async () => {
+it('applies recursively with sudo, and never without it when sudo is refused', async () => {
+  await show()
+  mocked.countServerTree.mockResolvedValue({ files: 1, folders: 1, links: 0, complete: true })
+  mocked.checkServerSudo.mockResolvedValue({ state: 'denied', problem: 'this user is not allowed to use sudo on this server' })
+  await permissions('src')
+  await click(button('750'))
+  await click(field('Apply recursively'))
+  await click(field(SUDO))
+  expect(dialog().textContent).toContain('not allowed to use sudo')
+  expect(button('Review').disabled).toBe(true)
+  await click(field(SUDO))
+  mocked.checkServerSudo.mockResolvedValue({ state: 'ready', problem: '' })
+  await click(field(SUDO))
+  await click(button('Review'))
+  expect(dialog().textContent).toContain('SudoEnabled')
+  await click(button('Apply to all'))
+  expect(api.changeServerFileAccess).toHaveBeenLastCalledWith('web', '/home/me', ['src'], { ...LEAVE, mode: '750', recursive: true, admin: true }, '')
+})
+
+it('says why sudo is not offered', async () => {
+  await show()
+  mocked.serverFileAccess.mockResolvedValue({ ...ACCESS, canElevate: false })
+  await permissions('b.txt')
+  expect(field(SUDO).disabled).toBe(true)
+  expect(dialog().textContent).toContain('sudo is not installed')
+})
+
+it('changes owners by UID and GID, and refuses who does not exist', async () => {
   await show()
   await permissions('b.txt')
-  await click([...dialog().querySelectorAll('button')].find((b) => b.getAttribute('aria-label')?.startsWith('New owner'))!)
-  for (const bad of ['-R', 'a b', 'a:b', '$(id)']) {
-    await fill(document.querySelector<HTMLInputElement>('[cmdk-input]')!, bad)
-    expect([...document.querySelectorAll('[cmdk-item]')].some((e) => e.textContent?.startsWith('Use'))).toBe(false)
-  }
+  await account('New group', 'web')
+  await click(button('Numeric (UID/GID)'))
+  expect(field('New GID').value).toBe('33')
+  await account('New UID', '4242')
+  expect(dialog().textContent).toContain('there is no user 4242')
+  expect(button('Apply').disabled).toBe(true)
+  await account('New UID', '1000')
+  expect(dialog().textContent).toContain('app (UID 1000)')
+  await click(button('Apply'))
+  expect(api.changeServerFileAccess).toHaveBeenLastCalledWith('web', '/home/me', ['b.txt'], { ...LEAVE, owner: '1000', group: '33', numeric: true }, '')
+})
+
+it('confirms a change in a system folder also without recursive', async () => {
+  DISK['/etc'] = [entry('hosts')]
+  await show()
+  await act(async () => useServerFiles.getState().go('left', '/etc'))
+  await permissions('hosts')
+  await click(button('600'))
+  await click(button('Review'))
+  expect(api.countServerTree).not.toHaveBeenCalled()
+  expect(button('Apply').disabled).toBe(true)
+  await fill(field('system folder'), 'web')
+  await click(button('Apply'))
+  expect(api.changeServerFileAccess).toHaveBeenLastCalledWith('web', '/etc', ['hosts'], { ...LEAVE, mode: '600' }, '')
 })
 
 it('counts and confirms before a recursive change', async () => {
@@ -352,7 +431,7 @@ it('counts and confirms before a recursive change', async () => {
   expect(dialog().textContent).toContain('3 files')
   expect(dialog().textContent).not.toContain('directories')
   await click(button('Apply to all'))
-  expect(api.changeServerFileAccess).toHaveBeenCalledWith('web', '/home/me', ['src'], { ...LEAVE, mode: '644', recursive: true, scope: 'files' })
+  expect(api.changeServerFileAccess).toHaveBeenCalledWith('web', '/home/me', ['src'], { ...LEAVE, mode: '644', recursive: true, scope: 'files' }, '')
 })
 
 it('compresses and asks before replacing an archive', async () => {
