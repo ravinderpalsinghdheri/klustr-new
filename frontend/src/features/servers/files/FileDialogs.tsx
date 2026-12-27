@@ -5,9 +5,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import type { ServersTransferRequest } from '@/lib/api'
 import type { FileEntry } from '@/store/serverFiles'
-import type { Server } from '@/store/servers'
 import { LabeledField } from '../parts'
-import { isFolder, isSystemPath, nameProblem, plural } from './fileInfo'
+import { isFolder, isSystemPath, nameProblem, plural, type Place } from './fileInfo'
 
 function FormDialog({
   title, description, action, destructive, disabled, onSubmit, onClose, children,
@@ -116,7 +115,7 @@ function NameList({ names }: { names: string[] }) {
 export function DeleteDialog({
   server, dir, entries, onSubmit, onClose,
 }: {
-  server: Server
+  server: Place
   dir: string
   entries: FileEntry[]
   onSubmit: () => Promise<unknown>
@@ -129,7 +128,7 @@ export function DeleteDialog({
       title={`Delete ${entries.length === 1 ? entries[0].name : plural(entries.length)}?`}
       description={
         <>
-          From <span className="font-mono text-xs">{dir}</span> on {server.name}.{' '}
+          From <span className="font-mono text-xs">{dir}</span> on {server.id ? server.name : 'this computer'}.{' '}
           {entries.some((e) => e.type === 'dir') && 'Folders are deleted with everything in them. '}
           This cannot be undone.
         </>

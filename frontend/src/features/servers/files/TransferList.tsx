@@ -1,13 +1,13 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronUp, RotateCcw, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, Pause, Play, RotateCcw, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { isActive, useServerFiles, type Transfer } from '@/store/serverFiles'
+import { isActive, isFinished, useServerFiles, type Transfer } from '@/store/serverFiles'
 import { useServersStore } from '@/store/servers'
 import { formatBytes, HEALTH_TEXT, isReachable } from '../health'
-import { formatLeft, plural } from './fileInfo'
+import { formatLeft, placeKind, plural } from './fileInfo'
 import { transferTitle } from './transferText'
 
 async function retry(t: Transfer) {
@@ -15,7 +15,7 @@ async function retry(t: Transfer) {
     // What broke the transfer is usually the connection.
     for (const id of new Set([t.request.fromId, t.request.toId])) {
       const servers = useServersStore.getState()
-      if (!id || isReachable(servers.status[id])) continue
+      if (placeKind(id) !== 'server' || isReachable(servers.status[id])) continue
       if (!isReachable(await servers.connect(id))) {
         throw new Error(`${servers.servers.find((s) => s.id === id)?.name ?? 'The server'} is not connected`)
       }
@@ -44,8 +44,8 @@ export function TransferList() {
           Transfers
         </button>
         <span className="text-muted-foreground">{running > 0 ? `${running} running` : 'None running'}</span>
-        {running < transfers.length && (
-          <Button variant="ghost" size="xs" className="ml-auto" onClick={() => transfers.filter((t) => !isActive(t)).forEach((t) => void remove(t))}>
+        {transfers.some(isFinished) && (
+          <Button variant="ghost" size="xs" className="ml-auto" onClick={() => transfers.filter(isFinished).forEach((t) => void remove(t))}>
             Clear finished
           </Button>
         )}
@@ -59,7 +59,7 @@ export function TransferList() {
   )
 }
 
-const STATE: Record<string, string> = { waiting: 'Waiting', succeeded: 'Done', failed: 'Failed', cancelled: 'Cancelled' }
+const STATE: Record<string, string> = { waiting: 'Waiting', paused: 'Paused', succeeded: 'Done', failed: 'Failed', cancelled: 'Cancelled' }
 
 function TransferRow({ transfer: t }: { transfer: Transfer }) {
   const deleting = t.kind === 'delete'
@@ -115,13 +115,25 @@ function TransferRow({ transfer: t }: { transfer: Transfer }) {
           </div>
         )}
       </div>
+      {isActive(t) && !deleting && (
+        <Button variant="outline" size="xs" onClick={() => void api.pauseServerTransfer(t.id).catch((e) => toast.error(String(e)))}>
+          <Pause />
+          Pause
+        </Button>
+      )}
+      {t.state === 'paused' && (
+        <Button variant="outline" size="xs" onClick={() => void retry(t)}>
+          <Play />
+          Resume
+        </Button>
+      )}
       {(t.state === 'failed' || t.state === 'cancelled') && (
         <Button variant="outline" size="xs" onClick={() => void retry(t)}>
           <RotateCcw />
           Retry
         </Button>
       )}
-      {isActive(t) ? (
+      {!isFinished(t) ? (
         <Button
           variant="outline"
           size="xs"

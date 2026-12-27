@@ -12,12 +12,13 @@ import { api } from '@/lib/api'
 import { EventsOn } from '@/lib/runtime'
 import { cn } from '@/lib/utils'
 import { selectOpenSessions, useServersStore, type ServerTask } from '@/store/servers'
-import { useServerFiles, type Transfer } from '@/store/serverFiles'
+import { useServerFiles, type FileLink, type Transfer } from '@/store/serverFiles'
 import { useUIStore } from '@/store/ui'
 import { AllServersView } from './AllServersView'
 import { connectionHealth, HEALTH_DOT, HEALTH_TEXT, isReachable } from './health'
 import { announceTransfer } from './files/transferText'
 import { FilesView } from './files/FilesView'
+import { ServerTransferView } from './files/ServerTransferView'
 import { GroupsView } from './GroupsView'
 import { KeysView } from './KeysView'
 import { RunbooksView } from './RunbooksView'
@@ -31,6 +32,7 @@ import { WorkspaceSwitch } from './WorkspaceSwitch'
 export function ServersApp() {
   const visible = useUIStore((s) => s.workspace === 'servers')
   const view = useServersStore((s) => s.view)
+  const filesFor = useServersStore((s) => s.filesFor)
   const loadError = useServersStore((s) => s.loadError)
 
   useEffect(() => {
@@ -44,12 +46,14 @@ export function ServersApp() {
       useServerFiles.getState().applyTransfer(transfer)
       announceTransfer(transfer)
     })
+    const stopLinks = EventsOn('servers:files-link', (link: FileLink) => useServerFiles.getState().applyLink(link))
     loadRunbooks().catch(() => {})
     api.listServerTransfers().then(useServerFiles.getState().setTransfers).catch(() => {})
     api.listServerTasks().then(setTasks).catch(() => {})
     return () => {
       unsubscribe()
       stopTransfers()
+      stopLinks()
     }
   }, [])
 
@@ -90,7 +94,13 @@ export function ServersApp() {
               </p>
             )}
             <main className="flex min-h-0 flex-1 overflow-hidden">
-              {view === 'all' && <AllServersView />}
+              {view === 'all' && (
+                <>
+                  {/* Stays, so that its filters and the open details are there again afterwards. */}
+                  <div className={filesFor ? 'hidden' : 'contents'}><AllServersView /></div>
+                  {filesFor && <ServerTransferView key={filesFor} serverId={filesFor} />}
+                </>
+              )}
               {view === 'groups' && <GroupsView />}
               {view === 'files' && <FilesView />}
               {view === 'services' && <ServicesView visible={visible} />}

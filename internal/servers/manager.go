@@ -30,6 +30,9 @@ type Manager struct {
 	onTask   func(Task)
 	onConn   func(serverID string)
 
+	links  map[string]*fileLink
+	onLink func(FileLink)
+
 	transfers     []*transfer
 	onTransfer    func(Transfer)
 	transferSlots chan struct{}
@@ -45,6 +48,7 @@ func newManagerAt(dir string) *Manager {
 	m := &Manager{
 		dir:       dir,
 		conns:     map[string]*conn{},
+		links:     map[string]*fileLink{},
 		secrets:   map[string]string{},
 		terminals: newTerminalManager(),
 		keepAlive: keepAlive,
@@ -172,6 +176,7 @@ func (m *Manager) Update(s Server) (Server, error) {
 	}
 	m.mu.Unlock()
 	if stale != nil {
+		m.dropLinks(s.ID)
 		m.terminals.stopServer(s.ID)
 		stale.close()
 	}
@@ -204,6 +209,7 @@ func (m *Manager) Remove(id string) error {
 	delete(m.conns, id)
 	delete(m.secrets, id)
 	m.mu.Unlock()
+	m.dropLinks(id)
 	m.terminals.stopServer(id)
 	if c != nil {
 		c.close()
@@ -303,6 +309,7 @@ func (m *Manager) conn(id string) *conn {
 func (m *Manager) Shutdown() {
 	m.terminals.stopAll()
 	m.stopTransfers()
+	m.dropLinks("")
 	m.mu.Lock()
 	conns := m.conns
 	m.conns = map[string]*conn{}

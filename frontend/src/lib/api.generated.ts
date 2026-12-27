@@ -414,9 +414,12 @@ export type WebhookConfigurationInfo = Strict<kube.WebhookConfigurationInfo>
 export type WebhookSummary = Strict<kube.WebhookSummary>
 export type WorkloadHealth = Strict<kube.WorkloadHealth>
 export type WorkloadRevision = Strict<kube.WorkloadRevision>
+export type ServersCertificate = Strict<servers.Certificate>
 export type ServersDisk = Strict<servers.Disk>
 export type ServersFileEntry = Strict<servers.FileEntry>
+export type ServersFileLink = Strict<servers.FileLink>
 export type ServersFileListing = Strict<servers.FileListing>
+export type ServersFileLogin = Strict<servers.FileLogin>
 export type ServersGroup = Strict<servers.Group>
 export type ServersHostKey = Strict<servers.HostKey>
 export type ServersLocalKey = Strict<servers.LocalKey>
@@ -460,6 +463,7 @@ export const generatedApi = {
   clearCredentialMapping: call(bindings.ClearCredentialMapping),
   clipboardGetText: call(bindings.ClipboardGetText),
   clipboardSetText: call(bindings.ClipboardSetText),
+  closeFileLink: call(bindings.CloseFileLink),
   cordonNode: call(bindings.CordonNode),
   createServerFile: call(bindings.CreateServerFile),
   createServerFolder: call(bindings.CreateServerFolder),
@@ -652,6 +656,7 @@ export const generatedApi = {
   listEndpointSlices: call(bindings.ListEndpointSlices),
   listEndpoints: call(bindings.ListEndpoints),
   listEvents: call(bindings.ListEvents),
+  listFileLinks: call(bindings.ListFileLinks),
   listFlowSchemas: call(bindings.ListFlowSchemas),
   listFluxAlerts: call(bindings.ListFluxAlerts),
   listFluxBuckets: call(bindings.ListFluxBuckets),
@@ -770,6 +775,7 @@ export const generatedApi = {
   listValidatingWebhookConfigurations: call(bindings.ListValidatingWebhookConfigurations),
   listVolumeAttachments: call(bindings.ListVolumeAttachments),
   nextPortForwardPod: call(bindings.NextPortForwardPod),
+  openFileLink: call(bindings.OpenFileLink),
   openInSystemTerminal: call(bindings.OpenInSystemTerminal),
   openLocalTerminal: call(bindings.OpenLocalTerminal),
   openPodExecInSystemTerminal: call(bindings.OpenPodExecInSystemTerminal),
@@ -778,6 +784,7 @@ export const generatedApi = {
   patchHPAReplicas: call(bindings.PatchHPAReplicas),
   patchSecretValue: call(bindings.PatchSecretValue),
   pauseKEDAScaledObject: call(bindings.PauseKEDAScaledObject),
+  pauseServerTransfer: call(bindings.PauseServerTransfer),
   pickDownloadFolder: call(bindings.PickDownloadFolder),
   pickKubeconfigFile: call(bindings.PickKubeconfigFile),
   pickPrivateKeyFile: call(bindings.PickPrivateKeyFile),
@@ -864,6 +871,7 @@ export const generatedApi = {
   testKubeconfig: call(bindings.TestKubeconfig),
   testKubeconfigReachability: call(bindings.TestKubeconfigReachability),
   testReachability: call(bindings.TestReachability),
+  trustFileLinkHostKey: call(bindings.TrustFileLinkHostKey),
   trustServerHostKey: call(bindings.TrustServerHostKey),
   uninstallHelmRelease: call(bindings.UninstallHelmRelease),
   updateHelmRepos: call(bindings.UpdateHelmRepos),

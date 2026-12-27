@@ -137,6 +137,64 @@ it('lists servers and opens one with its warning', async () => {
   expect(button('View logs').disabled).toBe(false)
 })
 
+it('closes the details on a second click or on empty space, and on nothing else', async () => {
+  useServersStore.setState({
+    loaded: true,
+    servers: [server('web'), server('db')],
+    status: { web: reading(), db: reading() },
+  })
+  await render(<AllServersView />)
+  const open = () => useServersStore.getState().selectedId
+  const row = (i: number) => container.querySelectorAll<HTMLElement>('tbody tr')[i]
+  const pressAndClick = (from: Element, to = from, moved = 0) =>
+    act(async () => {
+      from.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+      to.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: moved }))
+    })
+  const toolbar = () => container.querySelector('h1')!.parentElement!
+  const belowRows = () => container.querySelector('table')!.parentElement!
+
+  await pressAndClick(row(0))
+  expect(open()).toBe('web')
+  expect(row(0).getAttribute('aria-selected')).toBe('true')
+  await pressAndClick(row(0))
+  expect(open()).toBeNull()
+  expect(document.querySelector('aside')).toBeNull()
+  expect(row(0).getAttribute('aria-selected')).toBe('false')
+
+  await pressAndClick(row(1))
+  await pressAndClick(row(0))
+  expect(document.querySelector('aside')?.getAttribute('aria-label')).toBe('web')
+
+  for (const empty of [belowRows, toolbar]) {
+    await pressAndClick(row(0))
+    await act(async () => useServersStore.getState().select('web'))
+    await pressAndClick(empty())
+    expect(open()).toBeNull()
+  }
+
+  await act(async () => useServersStore.getState().select('web'))
+  const filter = container.querySelector('input')!
+  const aside = document.querySelector('aside')!
+  for (const el of [aside, aside.querySelector('h2')!, filter, button('Total Servers 2'), button('Copy IP of db'), container.querySelector('th')!, container.querySelector('section[aria-label=CPU]')!]) {
+    await pressAndClick(el)
+    expect(open()).toBe('web')
+  }
+  // Selecting the filter text and letting go beside it.
+  await pressAndClick(filter, toolbar())
+  expect(open()).toBe('web')
+  await pressAndClick(belowRows(), belowRows(), 40)
+  expect(open()).toBe('web')
+  await pressAndClick(button('Reboot'))
+  await pressAndClick(document.querySelector('[role=dialog]')!)
+  expect(open()).toBe('web')
+  await click(button('Cancel'))
+
+  await click(button('Close'))
+  expect(open()).toBeNull()
+  expect(mocked.disconnectServer).not.toHaveBeenCalled()
+})
+
 it('trusts exactly the host key it shows', async () => {
   useServersStore.setState({
     loaded: true,

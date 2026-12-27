@@ -132,6 +132,10 @@ export function ClipboardSetText(text: string): $CancellablePromise<void> {
     return $Call.ByID(1946601756, text);
 }
 
+export function CloseFileLink(id: string): $CancellablePromise<servers$0.FileLink> {
+    return $Call.ByID(2824064021, id);
+}
+
 export function CordonNode(contextName: string, nodeName: string, cordon: boolean): $CancellablePromise<void> {
     return $Call.ByID(2651019428, contextName, nodeName, cordon);
 }
@@ -914,6 +918,10 @@ export function ListEvents(contextName: string, $namespace: string, kind: string
     return $Call.ByID(54375132, contextName, $namespace, kind, name);
 }
 
+export function ListFileLinks(): $CancellablePromise<servers$0.FileLink[] | null> {
+    return $Call.ByID(2616353620);
+}
+
 export function ListFlowSchemas(name: string): $CancellablePromise<kube$0.FlowSchemaInfo[] | null> {
     return $Call.ByID(2168519943, name);
 }
@@ -1267,7 +1275,8 @@ export function ListSecrets(name: string, $namespace: string): $CancellablePromi
 }
 
 /**
- * ListServerFiles reads a folder on a connected server; "" is the user's home.
+ * ListServerFiles reads a folder; dir "" is the user's home. In this and the
+ * calls below, id is a connected server, a file link, or "" for this computer.
  */
 export function ListServerFiles(id: string, dir: string): $CancellablePromise<servers$0.FileListing> {
     return $Call.ByID(2561615293, id, dir);
@@ -1389,6 +1398,14 @@ export function NextPortForwardPod(id: string): $CancellablePromise<void> {
     return $Call.ByID(2119146535, id);
 }
 
+/**
+ * OpenFileLink signs in to a server for file transfers alone. The secret stays
+ * in memory, and "" uses the one that is there already.
+ */
+export function OpenFileLink(login: servers$0.FileLogin, secret: string): $CancellablePromise<servers$0.FileLink> {
+    return $Call.ByID(780435503, login, secret);
+}
+
 export function OpenInSystemTerminal(contextName: string, appID: string): $CancellablePromise<void> {
     return $Call.ByID(2528413627, contextName, appID);
 }
@@ -1424,6 +1441,10 @@ export function PatchSecretValue(contextName: string, $namespace: string, name: 
 
 export function PauseKEDAScaledObject(contextName: string, $namespace: string, name: string, replicas: number): $CancellablePromise<void> {
     return $Call.ByID(1861190523, contextName, $namespace, name, replicas);
+}
+
+export function PauseServerTransfer(id: string): $CancellablePromise<void> {
+    return $Call.ByID(304239421, id);
 }
 
 /**
@@ -1796,6 +1817,10 @@ export function TestKubeconfigReachability(source: kube$0.KubeconfigSource, cont
 
 export function TestReachability(contextName: string): $CancellablePromise<kube$0.ConnectionResult> {
     return $Call.ByID(1270652986, contextName);
+}
+
+export function TrustFileLinkHostKey(id: string, fingerprint: string): $CancellablePromise<void> {
+    return $Call.ByID(3943886268, id, fingerprint);
 }
 
 export function TrustServerHostKey(id: string, fingerprint: string): $CancellablePromise<void> {

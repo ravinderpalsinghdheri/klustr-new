@@ -222,7 +222,26 @@ func (a *App) StopServerTerminal(sessionID string) {
 	a.openGate(sessionID, "")
 }
 
-// ListServerFiles reads a folder on a connected server; "" is the user's home.
+// OpenFileLink signs in to a server for file transfers alone. The secret stays
+// in memory, and "" uses the one that is there already.
+func (a *App) OpenFileLink(login servers.FileLogin, secret string) (servers.FileLink, error) {
+	return a.servers.OpenFileLink(a.ctx, login, secret)
+}
+
+func (a *App) CloseFileLink(id string) (servers.FileLink, error) {
+	return a.servers.CloseFileLink(id)
+}
+
+func (a *App) ListFileLinks() []servers.FileLink {
+	return a.servers.FileLinks()
+}
+
+func (a *App) TrustFileLinkHostKey(id, fingerprint string) error {
+	return a.servers.TrustFileLinkHostKey(id, fingerprint)
+}
+
+// ListServerFiles reads a folder; dir "" is the user's home. In this and the
+// calls below, id is a connected server, a file link, or "" for this computer.
 func (a *App) ListServerFiles(id, dir string) (servers.FileListing, error) {
 	return a.servers.ListFiles(a.ctx, id, dir)
 }
@@ -277,6 +296,10 @@ func (a *App) ListServerTransfers() []servers.Transfer {
 
 func (a *App) CancelServerTransfer(id string) error {
 	return a.servers.CancelTransfer(id)
+}
+
+func (a *App) PauseServerTransfer(id string) error {
+	return a.servers.PauseTransfer(id)
 }
 
 func (a *App) RetryServerTransfer(id string) (servers.Transfer, error) {

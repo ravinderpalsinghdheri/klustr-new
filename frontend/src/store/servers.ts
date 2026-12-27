@@ -65,6 +65,8 @@ type State = {
   tasks: ServerTask[]
   runbooks: Runbook[]
   view: ServersView
+  // The server whose FTP / SFTP window covers the list.
+  filesFor: string | null
   selectedId: string | null
   sessions: SSHSession[]
   activeSessionId: string | null
@@ -89,6 +91,7 @@ type State = {
   applyTask: (task: ServerTask) => void
   setTasks: (tasks: ServerTask[]) => void
   setView: (view: ServersView) => void
+  openFiles: (serverId: string | null) => void
   select: (id: string | null) => void
   openSession: (serverId: string) => void
   closeSession: (id: string) => void
@@ -123,6 +126,7 @@ export const useServersStore = create<State>((set, get) => ({
   tasks: [],
   runbooks: [],
   view: 'all',
+  filesFor: null,
   selectedId: null,
   sessions: [],
   activeSessionId: null,
@@ -284,7 +288,8 @@ export const useServersStore = create<State>((set, get) => ({
   setTasks: (tasks) =>
     set((s) => ({ tasks: tasks.map((t) => s.tasks.find((known) => known.id === t.id && known.state !== 'running') ?? t) })),
 
-  setView: (view) => set({ view }),
+  setView: (view) => set({ view, filesFor: null }),
+  openFiles: (filesFor) => set({ view: 'all', filesFor }),
   select: (selectedId) => set({ selectedId }),
 
   openSession: (serverId) => {

@@ -155,6 +155,8 @@ func (p localTarget) Place(old, new string) error {
 	return p.Replace(old, new)
 }
 
+func (p remotePlace) RemoveDir(rel string) error { return p.c.RemoveDirectory(p.at(rel)) }
+
 // openPlace opens a channel of its own, so a transfer does not hold up
 // browsing. id "" is this computer.
 func (m *Manager) openPlace(ctx context.Context, id, dir string) (remotePlace, error) {
@@ -172,6 +174,9 @@ func (m *Manager) openSource(ctx context.Context, id, dir string) (source, error
 	if id == "" {
 		return localSource{dir}, nil
 	}
+	if ftp, err := m.ftpPlace(ctx, id, dir); ftp != nil || err != nil {
+		return ftp, err
+	}
 	return m.openPlace(ctx, id, dir)
 }
 
@@ -182,6 +187,9 @@ func (m *Manager) openTarget(ctx context.Context, id, dir string) (target, error
 			return nil, err
 		}
 		return localTarget{root}, nil
+	}
+	if ftp, err := m.ftpPlace(ctx, id, dir); ftp != nil || err != nil {
+		return ftp, err
 	}
 	return m.openPlace(ctx, id, dir)
 }

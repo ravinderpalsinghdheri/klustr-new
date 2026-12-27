@@ -5,14 +5,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useThemeMode } from '@/features/_shared/useThemeMode'
 import { ErrorBox } from '@/features/contexts/ErrorBox'
 import { api, type ServersTextFile } from '@/lib/api'
-import type { Server } from '@/store/servers'
 import { ConfirmDialog } from '../parts'
-import { imageMime, joinPath } from './fileInfo'
+import { imageMime, joinPath, type Place } from './fileInfo'
 
 const Editor = lazy(() => import('@/lib/monaco').then((m) => ({ default: m.Editor })))
 const BOM = '\uFEFF'
 
-type Props = { server: Server; dir: string; name: string; onClose: () => void }
+type Props = { server: Place; dir: string; name: string; onClose: () => void }
 
 export function TextFileDialog({ server, dir, name, readOnly, onSaved, onClose }: Props & { readOnly: boolean; onSaved: () => void }) {
   const theme = useThemeMode()

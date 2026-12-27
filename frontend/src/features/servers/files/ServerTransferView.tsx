@@ -1,0 +1,282 @@
+import { useCallback, useEffect, useState } from 'react'
+import { FolderSync, Plug, RefreshCcw, ShieldAlert, Unplug, X } from 'lucide-react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Spinner } from '@/components/ui/spinner'
+import { api } from '@/lib/api'
+import { formatTimestamp } from '@/lib/time'
+import { cn } from '@/lib/utils'
+import { isActive, useServerFiles, type FileLink, type Side } from '@/store/serverFiles'
+import { serverById, useServersStore, type Server } from '@/store/servers'
+import { HEALTH_DOT, HEALTH_TEXT } from '../health'
+import { OptionSelect } from '../OptionSelect'
+import { ConfirmDialog, LabeledField } from '../parts'
+import { TransferPane } from './FilePane'
+import { FileWorkspace } from './FilesView'
+import { plural } from './fileInfo'
+import { linkId, PROTOCOLS, protocolName, savedLogin, saveLogin, standardLogin, type FileLogin } from './linkLogin'
+
+const PAIR: [Side, Side] = ['local', 'remote']
+
+const runningOn = (id: string) =>
+  useServerFiles.getState().transfers.filter((t) => isActive(t) && (t.request.fromId === id || t.request.toId === id)).length
+
+export function ServerTransferView({ serverId }: { serverId: string }) {
+  const server = useServersStore((s) => serverById(s.servers, serverId))
+  const { openFiles } = useServersStore.getState()
+  useEffect(() => {
+    if (!server) openFiles(null)
+  }, [server, openFiles])
+  return server ? <TransferWindow server={server} /> : null
+}
+
+function TransferWindow({ server }: { server: Server }) {
+  const [login, setLogin] = useState(() => savedLogin(server))
+  const [connecting, setConnecting] = useState(false)
+  const [asking, setAsking] = useState(false)
+  const id = linkId(server.id, login.protocol)
+  const link = useServerFiles((s) => s.links[id])
+  const { openFiles } = useServersStore.getState()
+  const connected = !connecting && link?.state === 'connected'
+
+  const connect = useCallback(async (next: FileLogin, secret: string) => {
+    setLogin(next)
+    setConnecting(true)
+    const files = useServerFiles.getState()
+    try {
+      const opened = await api.openFileLink(next, secret)
+      files.applyLink(opened)
+      if (opened.state !== 'connected') return
+      saveLogin(next, server)
+      const pane = useServerFiles.getState().panes.remote
+      if (pane.serverId !== opened.id) files.setServer('remote', opened.id)
+      void files.refresh('remote')
+    } catch (e) {
+      toast.error(`Not connected to ${server.name}`, { description: String(e) })
+    } finally {
+      setConnecting(false)
+    }
+  }, [server])
+
+  // Opens with SFTP and what is saved; anything that needs an answer shows the form.
+  useEffect(() => {
+    let left = false
+    const files = useServerFiles.getState()
+    void files.refresh('local')
+    void api.listFileLinks().catch(() => []).then((links) => {
+      if (left) return
+      links.forEach(files.applyLink)
+      const first = savedLogin(server)
+      const open = links.find((l) => l.serverId === server.id && l.state === 'connected')
+      if (open) {
+        const { protocol, host, port, user } = open
+        setLogin({ ...first, protocol, host, port, user })
+        if (useServerFiles.getState().panes.remote.serverId !== open.id) files.setServer('remote', open.id)
+        void files.refresh('remote')
+      } else if (first.protocol === 'sftp') void connect(first, '')
+    })
+    return () => {
+      left = true
+    }
+    // Once per window; an edited server does not reconnect it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const disconnect = async () => {
+    try {
+      useServerFiles.getState().applyLink(await api.closeFileLink(id))
+    } catch (e) {
+      toast.error(String(e))
+    }
+  }
+  const close = () => {
+    if (connected && runningOn(id) > 0) toast.info('The transfers go on in the background', { position: 'bottom-center' })
+    else if (connected) void disconnect()
+    openFiles(null)
+  }
+  const running = asking ? runningOn(id) : 0
+
+  return (
+    <section aria-label={`File transfer with ${server.name}`} className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2 text-xs">
+        <FolderSync className="size-4 shrink-0 text-primary" aria-hidden />
+        <h1 className="truncate text-sm font-semibold">{server.name}</h1>
+        <LinkState link={link} connecting={connecting} />
+        {connected && (
+          <>
+            <span className="font-mono text-muted-foreground" title="Remote address">{link.address}:{link.port}</span>
+            <span className="text-muted-foreground">{protocolName(link.protocol)} as <span className="font-mono">{link.user}</span></span>
+            {link.protocol === 'ftp' && (
+              <span className={cn('inline-flex items-center gap-1', HEALTH_TEXT.warning)}>
+                <ShieldAlert className="size-3.5" aria-hidden />
+                Not encrypted
+              </span>
+            )}
+          </>
+        )}
+        <div className="ml-auto flex items-center gap-2">
+          {connected && (
+            <>
+              <Button size="xs" variant="outline" onClick={() => void connect(login, '')}>
+                <RefreshCcw />
+                Reconnect
+              </Button>
+              <Button
+                size="xs"
+                variant="outline"
+                className="text-destructive hover:text-destructive"
+                title="Ends this file connection only. Monitoring and shells stay connected."
+                onClick={() => (runningOn(id) > 0 ? setAsking(true) : void disconnect())}
+              >
+                <Unplug />
+                Disconnect
+              </Button>
+            </>
+          )}
+          <Button size="icon-xs" variant="ghost" aria-label="Close file transfer" title="Back to the server details" onClick={close}>
+            <X />
+          </Button>
+        </div>
+      </header>
+      <FileWorkspace pair={PAIR}>
+        {(props) => (
+          <TransferPane
+            {...props}
+            closed={
+              props.side === 'local' || connected ? undefined : (
+                <ConnectForm key={login.protocol} server={server} login={login} link={link} connecting={connecting} onChange={setLogin} onConnect={(...args) => void connect(...args)} />
+              )
+            }
+          />
+        )}
+      </FileWorkspace>
+      {asking && (
+        <ConfirmDialog title={`Disconnect file transfer from ${server.name}?`} action="Disconnect" destructive onConfirm={() => void disconnect()} onClose={() => setAsking(false)}>
+          {plural(running, 'transfer')} will stop. Retry goes on with {running === 1 ? 'it' : 'them'} after you connect again.
+        </ConfirmDialog>
+      )}
+    </section>
+  )
+}
+
+function LinkState({ link, connecting }: { link: FileLink | undefined; connecting: boolean }) {
+  const [kind, text] = connecting
+    ? (['checking', 'Connecting…'] as const)
+    : link?.state === 'connected'
+      ? (['online', 'Connected'] as const)
+      : (['offline', 'Disconnected'] as const)
+  return (
+    <span role="status" className={cn('inline-flex items-center gap-1.5', HEALTH_TEXT[kind])}>
+      <span aria-hidden className={cn('size-2 rounded-full', HEALTH_DOT[kind])} />
+      {text}
+    </span>
+  )
+}
+
+function ConnectForm({
+  server, login, link, connecting, onChange, onConnect,
+}: {
+  server: Server
+  login: FileLogin
+  link: FileLink | undefined
+  connecting: boolean
+  onChange: (login: FileLogin) => void
+  onConnect: (login: FileLogin, secret: string) => void
+}) {
+  const [secret, setSecret] = useState('')
+  const sftp = login.protocol === 'sftp'
+  const set = (next: Partial<FileLogin>) => onChange({ ...login, ...next, ...(!('certificate' in next) && { certificate: '' }) })
+  const submit = (next = login) => {
+    if (connecting) return
+    onConnect(next, secret)
+    setSecret('')
+  }
+  const passphrase = link?.needs === 'passphrase'
+  const wantsSecret = !sftp || !!link?.needs
+  const trustHostKey = async () => {
+    try {
+      await api.trustFileLinkHostKey(link!.id, link!.hostKey.fingerprint)
+      submit()
+    } catch (e) {
+      toast.error(String(e))
+    }
+  }
+
+  return (
+    <div className="flex flex-1 flex-col items-center overflow-y-auto p-6">
+      <form
+        className="my-auto grid w-full max-w-sm gap-4 text-xs"
+        onSubmit={(e) => {
+          e.preventDefault()
+          submit()
+        }}
+      >
+        <LabeledField label="Protocol">
+          <OptionSelect
+            label="Protocol"
+            options={PROTOCOLS}
+            value={login.protocol}
+            disabled={connecting}
+            onChange={(protocol) => onChange(standardLogin(server, protocol))}
+          />
+        </LabeledField>
+        <div className="grid grid-cols-[1fr_6rem] gap-3">
+          <LabeledField label="Host name or IP address">
+            <Input value={login.host} disabled={sftp || connecting} spellCheck={false} autoComplete="off" onChange={(e) => set({ host: e.target.value })} />
+          </LabeledField>
+          <LabeledField label="Port">
+            <Input
+              inputMode="numeric"
+              value={login.port || ''}
+              disabled={connecting}
+              onChange={(e) => set({ port: Number(e.target.value.replace(/\D/g, '').slice(0, 5)) })}
+            />
+          </LabeledField>
+        </div>
+        <LabeledField label="User" note={sftp ? "Signs in with this server's saved SSH settings." : undefined}>
+          <Input value={login.user} disabled={sftp || connecting} spellCheck={false} autoComplete="off" onChange={(e) => set({ user: e.target.value })} />
+        </LabeledField>
+        {wantsSecret && (
+          <LabeledField label={passphrase ? 'Key passphrase' : 'Password'} note="Kept in memory until you quit.">
+            <Input type="password" value={secret} disabled={connecting} autoComplete="off" onChange={(e) => setSecret(e.target.value)} />
+          </LabeledField>
+        )}
+        {login.protocol === 'ftp' && (
+          <p className={HEALTH_TEXT.warning}>FTP sends the password and every file unencrypted. Use SFTP or FTPS where the server allows it.</p>
+        )}
+        {link?.problem && !connecting && <p role="alert" className="break-words text-destructive">{link.problem}</p>}
+        {link?.state === 'hostkey' && !connecting && (
+          <Confirm button="Trust and connect" onConfirm={() => void trustHostKey()} lines={[link.hostKey.type, link.hostKey.fingerprint]}>
+            Compare this fingerprint with the one shown on the server.
+          </Confirm>
+        )}
+        {link?.state === 'certificate' && !connecting && (
+          <Confirm
+            button="Trust and connect"
+            onConfirm={() => submit({ ...login, certificate: link.certificate.fingerprint })}
+            lines={[link.certificate.subject, `Valid until ${formatTimestamp(link.certificate.expires)}`, link.certificate.fingerprint]}
+          >
+            Trust it only if you know this is the server's own certificate.
+          </Confirm>
+        )}
+        <Button type="submit" disabled={connecting || !login.port || !login.host.trim() || !login.user.trim()}>
+          {connecting ? <Spinner /> : <Plug />}
+          {connecting ? 'Connecting…' : 'Connect'}
+        </Button>
+      </form>
+    </div>
+  )
+}
+
+function Confirm({ children, lines, button, onConfirm }: { children: string; lines: string[]; button: string; onConfirm: () => void }) {
+  return (
+    <div className="grid gap-2 rounded-md border border-border bg-card/40 p-3">
+      <p>{children}</p>
+      <p className="allow-select font-mono break-all text-muted-foreground">
+        {lines.map((line) => <span key={line} className="block">{line}</span>)}
+      </p>
+      <Button type="button" size="sm" variant="outline" className="justify-self-start" onClick={onConfirm}>{button}</Button>
+    </div>
+  )
+}

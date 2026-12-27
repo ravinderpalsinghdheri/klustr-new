@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { api, type ServersTransferRequest } from '@/lib/api'
 import { EventsOn } from '@/lib/runtime'
-import { otherSide, SIDES, useServerFiles, type FileEntry, type Side } from '@/store/serverFiles'
-import { serverById, useServersStore } from '@/store/servers'
+import { otherSide, useServerFiles, type FileEntry, type Side } from '@/store/serverFiles'
+import { useServersStore } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
 import { ConflictDialog, DeleteDialog, NameDialog, PermissionsDialog } from './FileDialogs'
-import { joinPath } from './fileInfo'
+import { joinPath, placeOf } from './fileInfo'
 import { FilePane } from './FilePane'
 import { ImageDialog, TextFileDialog } from './FileViewer'
 import type { Command } from './paneActions'
@@ -22,7 +22,19 @@ const track = (transfer: Parameters<ReturnType<typeof useServerFiles.getState>['
   if (!transfers.some((t) => t.id === transfer.id)) applyTransfer(transfer)
 }
 
+type PaneProps = { side: Side; onCommand: (side: Side, command: Command, entries: FileEntry[]) => void; onDropFrom: (from: Side) => void }
+const PAIR: [Side, Side] = ['left', 'right']
+
 export function FilesView() {
+  return (
+    <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <FileWorkspace pair={PAIR}>{(props) => <FilePane {...props} />}</FileWorkspace>
+    </div>
+  )
+}
+
+// Two panels, what can be done in and between them, and the transfers below.
+export function FileWorkspace({ pair, children }: { pair: [Side, Side]; children: (props: PaneProps) => React.ReactNode }) {
   const [shown, setShown] = useState<Shown | null>(null)
   const [conflicts, setConflicts] = useState<Conflict[]>([])
   const servers = useServersStore((s) => s.servers)
@@ -50,7 +62,7 @@ export function FilesView() {
 
   const copy = (from: Side) => {
     const { [from]: source, [otherSide(from)]: target } = useServerFiles.getState().panes
-    if (!source.serverId || !target.serverId || !target.loaded || source.selected.length === 0) return
+    if (source.serverId === null || target.serverId === null || !target.loaded || source.selected.length === 0) return
     void start({
       fromId: source.serverId, fromDir: source.path, names: source.selected,
       toId: target.serverId, toDir: target.path, onConflict: '',
@@ -60,10 +72,10 @@ export function FilesView() {
   useEffect(
     () =>
       EventsOn('servers:files-dropped', (element: string, picked: LocalSelection[]) => {
-        const side = SIDES.find((s) => element === `server-files-${s}`)
+        const side = pair.find((s) => element === `server-files-${s}`)
         if (side && !useUIStore.getState().globalReadOnly) upload(side, picked)
       }),
-    [upload],
+    [upload, pair],
   )
 
   const onCommand = async (side: Side, command: Command, entries: FileEntry[]) => {
@@ -87,16 +99,16 @@ export function FilesView() {
 
   const conflict = conflicts[0]
   return (
-    <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-      <Panels>
-        {(side) => <FilePane side={side} onCommand={(...args) => void onCommand(...args)} onDropFrom={copy} />}
+    <>
+      <Panels pair={pair}>
+        {(side) => children({ side, onCommand: (...args) => void onCommand(...args), onDropFrom: copy })}
       </Panels>
       <TransferList />
       {shown && <CommandDialog key={`${shown.command}-${shown.side}`} {...shown} onClose={() => setShown(null)} />}
       {conflict && (
         <ConflictDialog
           {...conflict}
-          where={serverById(servers, conflict.request.toId)?.name ?? 'this computer'}
+          where={conflict.request.toId ? (placeOf(servers, conflict.request.toId)?.name ?? '') : 'this computer'}
           onAnswer={(onConflict) => {
             setConflicts((all) => all.slice(1))
             void start({ ...conflict.request, onConflict })
@@ -104,14 +116,15 @@ export function FilesView() {
           onClose={() => setConflicts((all) => all.slice(1))}
         />
       )}
-    </div>
+    </>
   )
 }
 
 function CommandDialog({ command, side, entries, onClose }: Shown & { onClose: () => void }) {
   // The folder the dialog was opened for, wherever the panel goes meanwhile.
   const [{ serverId, path, entries: all }] = useState(() => useServerFiles.getState().panes[side])
-  const server = useServersStore((s) => serverById(s.servers, serverId ?? ''))
+  const servers = useServersStore((s) => s.servers)
+  const server = placeOf(servers, serverId)
   const readOnly = useUIStore((s) => s.globalReadOnly)
   const refresh = () => void useServerFiles.getState().refresh(side)
   if (!server) return null
@@ -157,7 +170,7 @@ function CommandDialog({ command, side, entries, onClose }: Shown & { onClose: (
   }
 }
 
-function Panels({ children }: { children: (side: Side) => React.ReactNode }) {
+function Panels({ pair, children }: { pair: [Side, Side]; children: (side: Side) => React.ReactNode }) {
   const ratio = useServerFiles((s) => s.ratio)
   const setRatio = useServerFiles((s) => s.setRatio)
   const boxRef = useRef<HTMLDivElement>(null)
@@ -167,7 +180,7 @@ function Panels({ children }: { children: (side: Side) => React.ReactNode }) {
   }
   return (
     <div ref={boxRef} className="flex min-h-0 flex-1">
-      <div className="min-w-0" style={{ width: `${ratio * 100}%` }}>{children('left')}</div>
+      <div className="min-w-0" style={{ width: `${ratio * 100}%` }}>{children(pair[0])}</div>
       <div
         role="separator"
         tabIndex={0}
@@ -184,7 +197,7 @@ function Panels({ children }: { children: (side: Side) => React.ReactNode }) {
         onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && move(e.clientX)}
         className="relative w-px shrink-0 cursor-ew-resize touch-none bg-border outline-none select-none after:absolute after:inset-y-0 after:-left-1 after:z-20 after:w-2 after:transition-colors hover:after:bg-primary/40 focus-visible:after:bg-primary/40"
       />
-      <div className="min-w-0 flex-1">{children('right')}</div>
+      <div className="min-w-0 flex-1">{children(pair[1])}</div>
     </div>
   )
 }

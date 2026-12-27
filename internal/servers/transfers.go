@@ -22,6 +22,7 @@ const (
 
 	TransferWaiting   = "waiting"
 	TransferRunning   = "running"
+	TransferPaused    = "paused"
 	TransferSucceeded = "succeeded"
 	TransferFailed    = "failed"
 	TransferCancelled = "cancelled"
@@ -97,9 +98,11 @@ type sample struct {
 }
 
 type transfer struct {
-	emit   func(Transfer)
-	cancel context.CancelFunc
-	ended  chan struct{}
+	emit func(Transfer)
+	// from and to are the accounts behind the file links it began with.
+	from, to string
+	cancel   context.CancelFunc
+	ended    chan struct{}
 
 	mu      sync.Mutex
 	info    Transfer
@@ -108,6 +111,7 @@ type transfer struct {
 	samples []sample
 	failed  int
 	first   error
+	pausing bool
 }
 
 func (t *transfer) snapshotLocked() Transfer {
@@ -176,6 +180,8 @@ func (t *transfer) finish(ctx context.Context, err error) {
 	t.info.EndedAt, t.info.Current, t.info.BytesPerSecond, t.info.SecondsLeft = now(), "", 0, -1
 	t.info.Counting = false
 	switch {
+	case ctx.Err() != nil && t.pausing:
+		t.info.State, t.info.EndedAt = TransferPaused, ""
 	case ctx.Err() != nil:
 		t.info.State = TransferCancelled
 	case err != nil:
@@ -224,6 +230,9 @@ func (m *Manager) placeName(id string) (string, error) {
 	if id == "" {
 		return "This computer", nil
 	}
+	if _, server, ok := strings.Cut(id, ":"); ok && isLinkID(id) {
+		id = server
+	}
 	s, err := m.server(id)
 	return s.Name, err
 }
@@ -256,7 +265,7 @@ func (m *Manager) checkRequest(ctx context.Context, r TransferRequest) (Transfer
 			}
 			continue
 		}
-		real, err := withFiles(ctx, m, side.id, func(c *sftp.Client) (string, error) { return resolve(c, *side.dir) })
+		real, err := m.resolveDir(ctx, side.id, *side.dir)
 		if err != nil {
 			return r, fmt.Errorf("%s: %w", *side.dir, err)
 		}
@@ -273,6 +282,17 @@ func (m *Manager) checkRequest(ctx context.Context, r TransferRequest) (Transfer
 		}
 	}
 	return r, nil
+}
+
+func (m *Manager) resolveDir(ctx context.Context, id, dir string) (string, error) {
+	o, err := m.other(id)
+	if err != nil {
+		return "", err
+	}
+	if o != nil {
+		return o.resolve(dir)
+	}
+	return withFiles(ctx, m, id, func(c *sftp.Client) (string, error) { return resolve(c, dir) })
 }
 
 // TransferConflicts lists the names that already exist where they would go.
@@ -338,12 +358,27 @@ func (m *Manager) DeleteFiles(ctx context.Context, id, dir string, names []strin
 	if len(names) == 0 {
 		return Transfer{}, errors.New("nothing is selected")
 	}
+	o, err := m.other(id)
+	if err != nil {
+		return Transfer{}, err
+	}
+	if o != nil {
+		for _, name := range names {
+			if _, err := otherChild(o, dir, name); err != nil {
+				return Transfer{}, err
+			}
+			if err := protects(o, dir, name); err != nil {
+				return Transfer{}, err
+			}
+		}
+		return m.addTransfer(ctx, TransferDelete, TransferRequest{FromID: id, FromDir: dir, Names: names})
+	}
 	for _, name := range names {
 		if _, err := childOf(dir, name); err != nil {
 			return Transfer{}, err
 		}
 	}
-	_, err := withFiles(ctx, m, id, func(c *sftp.Client) (struct{}, error) {
+	_, err = withFiles(ctx, m, id, func(c *sftp.Client) (struct{}, error) {
 		for _, name := range names {
 			if err := checkRemovable(c, dir, name); err != nil {
 				return struct{}{}, err
@@ -368,7 +403,7 @@ func (m *Manager) addTransfer(ctx context.Context, kind string, r TransferReques
 			return Transfer{}, err
 		}
 	}
-	t := &transfer{info: Transfer{
+	t := &transfer{from: m.account(r.FromID), to: m.account(r.ToID), info: Transfer{
 		ID: newID(), Kind: kind, Request: r, FromName: from, ToName: to,
 		State: TransferWaiting, SecondsLeft: -1, StartedAt: now(),
 	}}
@@ -429,7 +464,10 @@ func (m *Manager) launch(ctx context.Context, t *transfer) Transfer {
 			err = m.runCopy(ctx, t, info.Request)
 		}
 		close(stop)
-		if ctx.Err() != nil {
+		t.mu.Lock()
+		pausing := t.pausing
+		t.mu.Unlock()
+		if ctx.Err() != nil && !pausing {
 			m.dropParts(t)
 		}
 		t.finish(ctx, err)
@@ -452,12 +490,41 @@ func (m *Manager) CancelTransfer(id string) error {
 		return err
 	}
 	t.mu.Lock()
+	if t.info.State != TransferPaused {
+		// A pause that has not taken effect yet becomes a cancel.
+		t.pausing = false
+		t.cancel()
+		t.mu.Unlock()
+		return nil
+	}
+	t.info.State, t.info.EndedAt, t.pausing = TransferCancelled, now(), false
+	t.emit(t.snapshotLocked())
+	t.mu.Unlock()
+	go m.dropParts(t)
+	return nil
+}
+
+// PauseTransfer stops a copy and keeps what it has written, for RetryTransfer
+// to go on from.
+func (m *Manager) PauseTransfer(id string) error {
+	t, err := m.findTransfer(id)
+	if err != nil {
+		return err
+	}
+	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.info.Kind != TransferCopy {
+		return errors.New("only copies can be paused")
+	}
+	if t.info.State != TransferRunning && t.info.State != TransferWaiting {
+		return errors.New("this transfer is not running")
+	}
+	t.pausing = true
 	t.cancel()
 	return nil
 }
 
-// RetryTransfer goes on with what a failed or cancelled transfer left undone.
+// RetryTransfer goes on with what a failed, cancelled or paused transfer left undone.
 func (m *Manager) RetryTransfer(ctx context.Context, id string) (Transfer, error) {
 	t, err := m.findTransfer(id)
 	if err != nil {
@@ -473,17 +540,25 @@ func (m *Manager) RetryTransfer(ctx context.Context, id string) (Transfer, error
 		if server == "" {
 			continue
 		}
+		if o, err := m.other(server); err != nil {
+			return Transfer{}, err
+		} else if o != nil {
+			continue
+		}
 		if _, _, err := m.liveClient(server); err != nil {
 			return Transfer{}, err
 		}
 	}
+	if t.from != m.account(r.FromID) || t.to != m.account(r.ToID) {
+		return Transfer{}, errors.New("this transfer began with another account; start it again")
+	}
 	t.mu.Lock()
-	if t.info.State != TransferFailed && t.info.State != TransferCancelled {
+	if t.info.State != TransferFailed && t.info.State != TransferCancelled && t.info.State != TransferPaused {
 		t.mu.Unlock()
 		return Transfer{}, errors.New("this transfer is not finished")
 	}
 	t.info.State, t.info.Error, t.info.EndedAt, t.info.Problems = TransferWaiting, "", "", nil
-	t.samples, t.failed, t.first = nil, 0, nil
+	t.samples, t.failed, t.first, t.pausing = nil, 0, nil, false
 	t.mu.Unlock()
 	return m.launch(ctx, t), nil
 }
@@ -508,10 +583,20 @@ func (m *Manager) RemoveTransfer(id string) error {
 // stopTransfers cancels everything and gives it a moment to clean up.
 func (m *Manager) stopTransfers() {
 	deadline := time.After(3 * time.Second)
-	all := slices.DeleteFunc(m.allTransfers(), func(t *transfer) bool { return !t.active() })
+	all := slices.DeleteFunc(m.allTransfers(), func(t *transfer) bool {
+		return !t.active() && t.snapshot().State != TransferPaused
+	})
 	for _, t := range all {
 		t.mu.Lock()
-		t.cancel()
+		if t.info.State == TransferPaused {
+			// Nothing is left to go on with it, so its unfinished files go too.
+			ended := make(chan struct{})
+			t.ended = ended
+			go func() { defer close(ended); m.dropParts(t) }()
+		} else {
+			t.pausing = false
+			t.cancel()
+		}
 		t.mu.Unlock()
 	}
 	for _, t := range all {
@@ -638,7 +723,7 @@ func (m *Manager) runCopy(ctx context.Context, t *transfer, r TransferRequest) e
 	// so both come last, the innermost first.
 	for _, it := range slices.Backward(t.items) {
 		if it.made {
-			_ = to.Chtimes(it.rel, it.info.ModTime())
+			setTime(to, it.rel, it.info)
 			_ = to.Chmod(it.rel, it.info.Mode().Perm())
 		}
 	}
@@ -804,6 +889,11 @@ func (t *transfer) copyFile(ctx context.Context, from source, to target, it *ite
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
+		if _, partial := to.(interface{ Partial() }); err == nil && same && partial && part.Size() < it.offset {
+			// The end of what was sent never arrived.
+			t.update(func(i *Transfer) { i.DoneBytes -= it.offset - part.Size() })
+			it.offset = part.Size()
+		}
 		if err != nil || !same || part.Size() < it.offset {
 			if t.discard(to, it); it.part != "" {
 				return errors.New("the unfinished copy could not be deleted")
@@ -854,7 +944,7 @@ func (t *transfer) copyFile(ctx context.Context, from source, to target, it *ite
 		return fmt.Errorf("the copy is %d bytes instead of %d", written.Size(), it.offset)
 	}
 	// Where the target allows: some file systems know neither.
-	_ = to.Chtimes(it.part, info.ModTime())
+	setTime(to, it.part, info)
 	_ = to.Chmod(it.part, info.Mode().Perm())
 	if replace {
 		err = to.Replace(it.part, it.rel)
@@ -866,6 +956,13 @@ func (t *transfer) copyFile(ctx context.Context, from source, to target, it *ite
 	}
 	it.part = ""
 	return nil
+}
+
+// setTime leaves the time alone where the source did not say one.
+func setTime(to target, rel string, info fs.FileInfo) {
+	if !info.ModTime().IsZero() {
+		_ = to.Chtimes(rel, info.ModTime())
+	}
 }
 
 type block struct {
@@ -921,7 +1018,7 @@ func (t *transfer) pump(ctx context.Context, src io.ReaderAt, dst io.WriterAt, i
 }
 
 func (m *Manager) runDelete(ctx context.Context, t *transfer, r TransferRequest) error {
-	place, err := m.openPlace(ctx, r.FromID, r.FromDir)
+	place, err := m.openEraser(ctx, r.FromID, r.FromDir)
 	if err != nil {
 		return err
 	}
@@ -951,7 +1048,7 @@ func (m *Manager) runDelete(ctx context.Context, t *transfer, r TransferRequest)
 					// The reason is already noted on what is still in it.
 					return false
 				}
-				err = place.c.RemoveDirectory(place.at(rel))
+				err = place.RemoveDir(rel)
 			}
 		} else {
 			err = place.Remove(rel)

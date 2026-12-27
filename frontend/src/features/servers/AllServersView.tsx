@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ColumnControls } from '@/features/_shared/ColumnControls'
@@ -21,6 +21,12 @@ import { FilterChips, ServersTable } from './ServersTable'
 // Beside the open details, a narrower list keeps to these columns, as the resource lists do.
 const NARROW = 720
 const COMPACT = ['name', 'group']
+
+// Pixels a press may move and still be a click.
+const DRAG = 5
+
+// What a click in the list area can land on without meaning "close the details".
+const OCCUPIED = 'button, a, input, select, textarea, label, section, thead, tr[aria-selected]'
 
 export function AllServersView() {
   const servers = useServersStore((s) => s.servers)
@@ -56,6 +62,11 @@ export function AllServersView() {
   const narrow = !!selected && width > 0 && width - layout.width < NARROW
   const compact = narrow && !fullColumns
 
+  // Where a press began, if on empty space. A drag, as out of the filter or just beside the divider, also ends in a click.
+  const pressed = useRef<{ target: EventTarget; x: number; y: number } | null>(null)
+  const isEmptySpace = (list: Element, target: EventTarget) =>
+    target instanceof Element && list.contains(target) && !target.closest(OCCUPIED)
+
   return (
     <div
       ref={attach}
@@ -68,7 +79,19 @@ export function AllServersView() {
         select(null)
       }}
     >
-      <div className={covered ? 'hidden' : '@container flex min-w-0 flex-1 flex-col overflow-y-auto'}>
+      <div
+        className={covered ? 'hidden' : '@container flex min-w-0 flex-1 flex-col overflow-y-auto'}
+        // On capture, while a menu that this press dismisses is still open.
+        onPointerDownCapture={(e) => {
+          const empty = isEmptySpace(e.currentTarget, e.target) && !isOverlayOpen()
+          pressed.current = empty ? { target: e.target, x: e.clientX, y: e.clientY } : null
+        }}
+        onClick={(e) => {
+          const from = pressed.current
+          if (!selected || from?.target !== e.target) return
+          if (Math.hypot(e.clientX - from.x, e.clientY - from.y) < DRAG) select(null)
+        }}
+      >
         {rows.length > 0 && <ServerOverview rows={rows} />}
         <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2 text-xs text-muted-foreground">
           <h1 className="sr-only">Servers</h1>
@@ -114,7 +137,7 @@ export function AllServersView() {
             rows={visible}
             rowKey={(r) => r.server.id}
             selectedKey={selectedId}
-            onRowClick={(r) => select(r.server.id)}
+            onRowClick={(r) => select(r.server.id === selectedId ? null : r.server.id)}
             empty={
               !loaded
                 ? 'Loading…'

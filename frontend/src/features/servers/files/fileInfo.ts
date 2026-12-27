@@ -10,13 +10,33 @@ export function joinPath(dir: string, name: string): string {
   return dir.endsWith('/') ? dir + name : `${dir}/${name}`
 }
 
+// A Windows path starts with its drive.
+const rootOf = (path: string) => /^[A-Za-z]:\//.exec(path)?.[0] ?? '/'
+export const isRoot = (path: string) => path === rootOf(path)
+
 export function parentPath(path: string): string {
-  return path.slice(0, path.lastIndexOf('/')) || '/'
+  const root = rootOf(path)
+  return path.slice(0, Math.max(path.lastIndexOf('/'), root.length)) || root
+}
+
+export type Place = { id: string; name: string }
+export type PlaceKind = 'server' | 'local' | 'sftp' | 'ftp'
+
+export const placeKind = (id: string | null): PlaceKind =>
+  id === '' ? 'local' : id?.startsWith('sftp:') ? 'sftp' : id?.startsWith('ftp:') ? 'ftp' : 'server'
+
+// Where a panel or one end of a transfer is: this computer, a server, or a file link to one.
+export function placeOf(servers: { id: string; name: string }[], id: string | null): Place | undefined {
+  if (id === null) return undefined
+  if (id === '') return { id, name: 'This computer' }
+  const name = servers.find((s) => s.id === id.slice(id.indexOf(':') + 1))?.name
+  return name === undefined ? undefined : { id, name }
 }
 
 export function crumbs(path: string): { name: string; path: string }[] {
-  const parts = path.split('/').filter(Boolean)
-  return [{ name: '/', path: '/' }, ...parts.map((name, i) => ({ name, path: `/${parts.slice(0, i + 1).join('/')}` }))]
+  const root = rootOf(path)
+  const parts = path.slice(root.length).split('/').filter(Boolean)
+  return [{ name: root, path: root }, ...parts.map((name, i) => ({ name, path: root + parts.slice(0, i + 1).join('/') }))]
 }
 
 type Look = { type: string; icon: LucideIcon; tone: string }

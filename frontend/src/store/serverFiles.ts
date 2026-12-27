@@ -1,20 +1,25 @@
 import { create } from 'zustand'
-import { api, type ServersFileEntry as FileEntry, type ServersTransfer as Transfer } from '@/lib/api'
+import {
+  api, type ServersFileEntry as FileEntry, type ServersFileLink as FileLink, type ServersTransfer as Transfer,
+} from '@/lib/api'
 
-export type { FileEntry, Transfer }
+export type { FileEntry, FileLink, Transfer }
 
-// Both panels of the file manager and the running transfers. They have a store
+// The panels of the file manager and of the FTP / SFTP window, and the running transfers. They have a store
 // because they outlive the view: a copy goes on, and both folders stay open,
 // while the user looks at something else.
 
-export type Side = 'left' | 'right'
-export const SIDES: Side[] = ['left', 'right']
-export const otherSide = (side: Side): Side => (side === 'left' ? 'right' : 'left')
+// left and right belong to the file manager, local and remote to the window of one server.
+export type Side = 'left' | 'right' | 'local' | 'remote'
+const ACROSS: Record<Side, Side> = { left: 'right', right: 'left', local: 'remote', remote: 'local' }
+export const SIDES = Object.keys(ACROSS) as Side[]
+export const otherSide = (side: Side): Side => ACROSS[side]
 
 export type SortKey = 'name' | 'modified' | 'size'
 export type Sort = { key: SortKey; desc: boolean }
 
 export type Pane = {
+  // A server, the id of a file link, or '' for this computer.
   serverId: string | null
   // '' until the first listing says where the user's home is.
   path: string
@@ -41,6 +46,8 @@ type State = {
   // The left panel's share of the width.
   ratio: number
   transfers: Transfer[]
+  // Connections of the FTP / SFTP window, by id.
+  links: Record<string, FileLink>
 
   patch: (side: Side, next: Partial<Pane>) => void
   setServer: (side: Side, serverId: string) => void
@@ -52,12 +59,14 @@ type State = {
   setTransfers: (transfers: Transfer[]) => void
   applyTransfer: (transfer: Transfer) => void
   dropTransfer: (id: string) => void
+  applyLink: (link: FileLink) => void
 }
 
 // The latest request of each panel; an answer to an earlier one is dropped.
-const requests: Record<Side, number> = { left: 0, right: 0 }
+const requests: Record<Side, number> = { left: 0, right: 0, local: 0, remote: 0 }
 
 export const isActive = (t: Transfer) => t.state === 'running' || t.state === 'waiting'
+export const isFinished = (t: Transfer) => !isActive(t) && t.state !== 'paused'
 
 export const useServerFiles = create<State>((set, get) => {
   const patch = (side: Side, next: Partial<Pane>) =>
@@ -65,7 +74,7 @@ export const useServerFiles = create<State>((set, get) => {
 
   const read = async (side: Side, path: string, arrive: (pane: Pane) => Partial<Pane>) => {
     const { serverId } = get().panes[side]
-    if (!serverId) return
+    if (serverId === null) return
     const request = ++requests[side]
     patch(side, { loading: true, error: null })
     try {
@@ -95,9 +104,10 @@ export const useServerFiles = create<State>((set, get) => {
   }
 
   return {
-    panes: { left: EMPTY, right: EMPTY },
+    panes: { left: EMPTY, right: EMPTY, local: { ...EMPTY, serverId: '' }, remote: EMPTY },
     ratio: 0.5,
     transfers: [],
+    links: {},
 
     patch,
     setServer: (side, serverId) => {
@@ -135,9 +145,10 @@ export const useServerFiles = create<State>((set, get) => {
       const changed = transfer.kind === 'delete' ? transfer.request.fromId : transfer.request.toId
       for (const side of SIDES) {
         const pane = get().panes[side]
-        if (changed && pane.serverId === changed && pane.loaded) void get().refresh(side)
+        if (pane.serverId === changed && pane.loaded) void get().refresh(side)
       }
     },
     dropTransfer: (id) => set((s) => ({ transfers: s.transfers.filter((t) => t.id !== id) })),
+    applyLink: (link) => set((s) => ({ links: { ...s.links, [link.id]: link } })),
   }
 })

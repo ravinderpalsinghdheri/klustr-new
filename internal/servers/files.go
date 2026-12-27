@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"net/textproto"
 	"os"
 	"path"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jlaffaye/ftp"
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
@@ -69,6 +71,13 @@ type TextFile struct {
 // liveClient returns the connection to a server, and never signs in: files are
 // only reachable on a server the user is connected to.
 func (m *Manager) liveClient(id string) (*ssh.Client, *conn, error) {
+	if isLinkID(id) {
+		client, c, ftp, err := m.liveLink(id)
+		if ftp != nil {
+			err = errors.New("this is not possible over FTP")
+		}
+		return client, c, err
+	}
 	if _, err := m.server(id); err != nil {
 		return nil, nil, err
 	}
@@ -168,16 +177,26 @@ func withFiles[T any](ctx context.Context, m *Manager, id string, fn func(*sftp.
 }
 
 func isLost(err error) bool {
-	return errors.Is(err, sftp.ErrSSHFxConnectionLost) || errors.Is(err, errConnectionLost) || errors.Is(err, net.ErrClosed) ||
+	// An FTP server that still explains itself is still there.
+	var said *textproto.Error
+	if errors.As(err, &said) {
+		return said.Code == ftp.StatusNotAvailable
+	}
+	var network *net.OpError
+	return errors.As(err, &network) || errors.Is(err, os.ErrDeadlineExceeded) ||
+		errors.Is(err, sftp.ErrSSHFxConnectionLost) || errors.Is(err, errConnectionLost) || errors.Is(err, net.ErrClosed) ||
 		errors.Is(err, errNotConnected) || errors.Is(err, io.ErrClosedPipe) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF)
 }
 
 // fileProblem words an SFTP error for the user.
 func fileProblem(err error) error {
 	var status *sftp.StatusError
+	var said *textproto.Error
 	switch {
 	case err == nil:
 		return nil
+	case errors.As(err, &said) && said.Code != ftp.StatusNotAvailable:
+		return fmt.Errorf("the server answered: %w", said)
 	case errors.Is(err, errNotConnected):
 		return err
 	case isLost(err):
@@ -274,6 +293,12 @@ func entryOf(info fs.FileInfo) FileEntry {
 
 // ListFiles reads a folder; "" is the folder the user signs in to.
 func (m *Manager) ListFiles(ctx context.Context, id, dir string) (FileListing, error) {
+	if o, err := m.other(id); o != nil || err != nil {
+		if err != nil {
+			return FileListing{Entries: []FileEntry{}}, err
+		}
+		return withTimeout(ctx, func() (FileListing, error) { return o.list(dir) })
+	}
 	return withFiles(ctx, m, id, func(c *sftp.Client) (FileListing, error) {
 		listing := FileListing{Path: path.Clean(dir), Entries: []FileEntry{}}
 		if dir == "" {
@@ -426,7 +451,26 @@ func (m *Manager) create(ctx context.Context, id, dir, name string, make func(c 
 	})
 }
 
+// changeOther runs fn on a file system without SFTP. done is false when id has it.
+func (m *Manager) changeOther(ctx context.Context, id string, fn func(otherFiles) error) (done bool, err error) {
+	o, err := m.other(id)
+	if o == nil && err == nil {
+		return false, nil
+	}
+	if err == nil {
+		err = m.assertWritable()
+	}
+	if err != nil {
+		return true, err
+	}
+	_, err = withTimeout(ctx, func() (struct{}, error) { return struct{}{}, fn(o) })
+	return true, err
+}
+
 func (m *Manager) CreateFolder(ctx context.Context, id, dir, name string) error {
+	if done, err := m.changeOther(ctx, id, func(o otherFiles) error { return createOther(o, dir, name) }); done {
+		return err
+	}
 	return m.create(ctx, id, dir, name, func(c *sftp.Client, full string) error { return c.Mkdir(full) })
 }
 
@@ -443,6 +487,9 @@ func (m *Manager) CreateFile(ctx context.Context, id, dir, name string) error {
 func (m *Manager) RenameFile(ctx context.Context, id, dir, name, newName string) error {
 	if name == newName {
 		return nil
+	}
+	if done, err := m.changeOther(ctx, id, func(o otherFiles) error { return renameOther(o, dir, name, newName) }); done {
+		return err
 	}
 	target, err := childOf(dir, newName)
 	if err != nil {

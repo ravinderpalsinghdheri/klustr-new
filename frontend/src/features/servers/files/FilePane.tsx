@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronRight, ChevronsUpDown, CornerLeftUp, RefreshCw, Server as ServerIcon, X } from 'lucide-react'
+import {
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronRight, ChevronsUpDown, CornerLeftUp, Monitor, RefreshCw,
+  Server as ServerIcon, X,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuSub,
@@ -17,7 +20,7 @@ import { ConnectionButton } from '../ConnectionButton'
 import { connectionHealth, formatBytes, isReachable } from '../health'
 import { OptionSelect } from '../OptionSelect'
 import { FilterInput, HealthLabel } from '../parts'
-import { crumbs, fileLook, filterEntries, isFolder, parentPath, plural, sortEntries } from './fileInfo'
+import { crumbs, fileLook, filterEntries, isFolder, isRoot, parentPath, placeKind, placeOf, plural, sortEntries } from './fileInfo'
 import { openCommand, paneMenu, type Command, type MenuEntry } from './paneActions'
 
 const ROW = 33
@@ -76,6 +79,56 @@ export function FilePane({ side, onCommand, onDropFrom }: Props) {
   )
 }
 
+// A panel of the FTP / SFTP window. closed takes the place of the files while
+// there is no connection.
+export function TransferPane({ side, closed, ...actions }: Props & { closed?: React.ReactNode }) {
+  const serverId = useServerFiles((s) => s.panes[side].serverId)
+  const servers = useServersStore((s) => s.servers)
+  const local = side === 'local'
+  const Icon = local ? Monitor : ServerIcon
+  return (
+    <section aria-label={local ? 'This computer' : 'Remote server'} className="@container flex h-full min-w-0 flex-col">
+      <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2">
+        <Icon className="size-4 shrink-0 text-primary" aria-hidden />
+        <h2 className="truncate text-xs font-semibold">{local ? 'This computer' : (placeOf(servers, serverId)?.name ?? 'Remote server')}</h2>
+        {!closed && (
+          <div className="ml-auto flex min-w-0 items-center gap-1.5">
+            <TransferTools side={side} onCommand={actions.onCommand} />
+          </div>
+        )}
+      </div>
+      {closed ?? <FileList key={serverId} side={side} {...actions} />}
+    </section>
+  )
+}
+
+function TransferTools({ side, onCommand }: Pick<Props, 'side' | 'onCommand'>) {
+  const pane = useServerFiles((s) => s.panes[side])
+  const { patch } = useServerFiles.getState()
+  const readOnly = useUIStore((s) => s.globalReadOnly)
+  const target = useTarget(side)
+  const selected = pane.entries.filter((e) => pane.selected.includes(e.name))
+  const menu = paneMenu(selected, target, readOnly, placeKind(pane.serverId))
+  const tools = (['newFolder', 'rename', 'delete', 'copy'] as Command[]).flatMap((c) => menu.filter((i) => i !== '-' && 'command' in i && i.command === c))
+  return (
+    <>
+      <FilterInput value={pane.query} onChange={(query) => patch(side, { query, selected: [], anchor: null })} placeholder="Search this folder" />
+      {tools.map((i) =>
+        i === '-' || !('command' in i) ? null : i.command === 'copy' ? (
+          <Button key="copy" size="sm" className="text-xs" disabled={i.disabled} onClick={() => onCommand(side, 'copy', selected)}>
+            <i.icon />
+            {i.label}
+          </Button>
+        ) : (
+          <Button key={i.command} variant="ghost" size="icon-xs" aria-label={i.label} title={i.label} disabled={i.disabled} onClick={() => onCommand(side, i.command, selected)}>
+            <i.icon />
+          </Button>
+        ),
+      )}
+    </>
+  )
+}
+
 function Notice({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">{children}</div>
@@ -109,8 +162,10 @@ function NotConnected({ server }: { server: Server }) {
 function useTarget(side: Side): string | null {
   const other = useServerFiles((s) => s.panes[otherSide(side)])
   const servers = useServersStore((s) => s.servers)
+  const linked = useServerFiles((s) => s.links[other.serverId ?? '']?.state === 'connected')
   const online = useServersStore((s) => isReachable(s.status[other.serverId ?? '']))
-  return other.loaded && online ? (serverById(servers, other.serverId ?? '')?.name ?? null) : null
+  const there = other.serverId === '' || linked || online
+  return other.loaded && there ? (placeOf(servers, other.serverId)?.name ?? null) : null
 }
 
 function PaneTools({ side, onCommand }: Pick<Props, 'side' | 'onCommand'>) {
@@ -162,7 +217,7 @@ function PathBar({ side }: { side: Side }) {
   const nav = [
     { label: 'Back', icon: ArrowLeft, disabled: pane.back.length === 0, run: () => back(side) },
     { label: 'Forward', icon: ArrowRight, disabled: pane.forward.length === 0, run: () => forward(side) },
-    { label: 'Parent folder', icon: ArrowUp, disabled: pane.path === '/' || !pane.path, run: () => go(side, parentPath(pane.path)) },
+    { label: 'Parent folder', icon: ArrowUp, disabled: isRoot(pane.path) || !pane.path, run: () => go(side, parentPath(pane.path)) },
     { label: 'Refresh', icon: RefreshCw, disabled: pane.loading, run: () => refresh(side) },
   ]
   return (
@@ -210,6 +265,9 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
   const { patch, go } = useServerFiles.getState()
   const readOnly = useUIStore((s) => s.globalReadOnly)
   const target = useTarget(side)
+  const kind = placeKind(pane.serverId)
+  const canRead = kind === 'server' || kind === 'sftp'
+  const menu = (entries: FileEntry[]) => paneMenu(entries, target, readOnly, kind)
   const listRef = useRef<HTMLDivElement>(null)
   const [scrolled, setScrolled] = useState(0)
   const [dropping, setDropping] = useState(false)
@@ -217,8 +275,8 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
   const chosen = useMemo(() => new Set(pane.selected), [pane.selected])
   const selected = rows.filter((e) => chosen.has(e.name))
   const run = (command: Command, entries: FileEntry[]) => onCommand(side, command, entries)
-  const open = (e: FileEntry) => e.type !== 'other' && run(openCommand(e), [e])
-  const up = () => pane.path !== '/' && void go(side, parentPath(pane.path))
+  const open = (e: FileEntry) => (isFolder(e) || (canRead && e.type !== 'other')) && run(openCommand(e), [e])
+  const up = () => !isRoot(pane.path) && void go(side, parentPath(pane.path))
 
   useEffect(() => {
     listRef.current?.scrollTo?.({ top: 0 })
@@ -246,7 +304,7 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
     const commands: Record<string, Command> = { F2: 'rename', Delete: 'delete', F5: 'refresh' }
     const command = commands[e.key]
     if (command && plain) {
-      const item = paneMenu(selected, target, readOnly).find((i) => i !== '-' && 'command' in i && i.command === command)
+      const item = menu(selected).find((i) => i !== '-' && 'command' in i && i.command === command)
       if (item && item !== '-' && !item.disabled) run(command, selected)
     } else if (e.key === 'Enter' && plain) {
       if (selected.length === 1) open(selected[0])
@@ -260,14 +318,14 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
       const list = listRef.current
       if (list) {
         // The header stays on top of the list, and ".." comes before the first row.
-        const top = (next + (pane.path === '/' ? 0 : 1)) * ROW
+        const top = (next + (isRoot(pane.path) ? 0 : 1)) * ROW
         if (top < list.scrollTop) list.scrollTop = top
         else if (top + 2 * ROW > list.scrollTop + list.clientHeight) list.scrollTop = top + 2 * ROW - list.clientHeight
       }
     } else return
     e.preventDefault()
   }
-  const accepts = (e: React.DragEvent) => dragFrom === otherSide(side) && !readOnly && e.dataTransfer.types.includes(DRAG_TYPE)
+  const accepts = (e: React.DragEvent) => dragFrom === otherSide(side) && (!readOnly || side === 'local') && e.dataTransfer.types.includes(DRAG_TYPE)
   const bytes = selected.reduce((sum, e) => sum + (e.type === 'file' ? e.size : 0), 0)
 
   return (
@@ -284,7 +342,7 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
           <div
             ref={listRef}
             id={`server-files-${side}`}
-            data-file-drop-target={readOnly ? undefined : ''}
+            data-file-drop-target={readOnly || side === 'local' ? undefined : ''}
             role="grid"
             aria-label={`Files in ${pane.path}`}
             aria-multiselectable
@@ -344,7 +402,7 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
                   )
                 })}
               </div>
-              {pane.path !== '/' && pane.path && (
+              {!isRoot(pane.path) && pane.path && (
                 <div role="row" className={cn(COLUMNS, 'h-[33px] cursor-default items-center border-b border-border transition-colors hover:bg-muted/50')} onDoubleClick={up}>
                   <div role="gridcell" className="flex items-center gap-2 text-muted-foreground" title="Parent folder">
                     <CornerLeftUp className="size-4" aria-hidden />
@@ -381,7 +439,7 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
             </div>
           </div>
         </ContextMenuTrigger>
-        <PaneMenu entries={paneMenu(selected, target, readOnly)} target={target} onCommand={(c) => run(c === 'open' && selected[0] ? openCommand(selected[0]) : c, selected)} />
+        <PaneMenu entries={menu(selected)} target={target} onCommand={(c) => (c === 'open' && selected[0] ? open(selected[0]) : run(c, selected))} />
       </ContextMenu>
       <div className="flex shrink-0 items-center gap-2 border-t border-border px-4 py-1.5 text-xs text-muted-foreground tabular-nums">
         {pane.query ? `${rows.length} of ${plural(pane.entries.length)}` : plural(pane.entries.length)}
@@ -456,10 +514,10 @@ function FileRow({
         <Icon className={cn('size-4 shrink-0', tone)} aria-hidden />
         <span className="truncate text-sm whitespace-pre">{e.name}</span>
       </div>
-      <div role="gridcell" className="truncate text-muted-foreground">{formatTimestamp(e.modified)}</div>
+      <div role="gridcell" className="truncate text-muted-foreground">{e.modified ? formatTimestamp(e.modified) : '–'}</div>
       <div role="gridcell" className="text-right text-muted-foreground tabular-nums">{isFolder(e) ? '–' : formatBytes(e.size)}</div>
       <div role="gridcell" className="truncate text-muted-foreground" title={type}>{type}</div>
-      <div role="gridcell" className="font-mono text-[11px] text-muted-foreground" title={e.perm.toString(8).padStart(4, '0')}>{e.mode}</div>
+      <div role="gridcell" className="font-mono text-[11px] text-muted-foreground" title={e.mode ? e.perm.toString(8).padStart(4, '0') : 'FTP does not say'}>{e.mode || '–'}</div>
     </div>
   )
 }

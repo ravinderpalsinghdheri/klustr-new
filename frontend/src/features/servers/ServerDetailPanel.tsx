@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { Download, Maximize2, Minimize2, Pencil, Power, RefreshCcw, RotateCw, ScrollText, SquareTerminal, Trash2, X } from 'lucide-react'
+import { Download, FolderSync, Maximize2, Minimize2, Pencil, Power, RefreshCcw, RotateCw, ScrollText, SquareTerminal, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -38,7 +38,7 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
   const lastRead = useServersStore((s) => s.lastRead[server.id])
   const readOnly = useUIStore((s) => s.globalReadOnly)
   const unmounted = useServersStore((s) => s.disks[server.id]?.gone) ?? []
-  const { select, check, load, openSession, setView, dismissDisk } = useServersStore.getState()
+  const { select, check, load, openFiles, openSession, setView, dismissDisk } = useServersStore.getState()
   const [dialog, setDialog] = useState<OpenDialog>(null)
   const [checking, setChecking] = useState(false)
   const online = isReachable(status)
@@ -116,6 +116,10 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
           <Button size="xs" variant="outline" disabled={!online} onClick={() => setDialog('logs')}>
             <ScrollText />
             View logs
+          </Button>
+          <Button size="xs" variant="outline" title="Transfer files over a connection of its own" onClick={() => openFiles(server.id)}>
+            <FolderSync />
+            FTP / SFTP
           </Button>
           <Button
             size="xs"
