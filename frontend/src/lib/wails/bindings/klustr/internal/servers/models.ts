@@ -120,6 +120,15 @@ export interface FileEntry {
     "perm": number;
 
     /**
+     * UID and GID are "" where they are not known, as over FTP and on Windows.
+     * Owner and Group are their names, "" for an ID without one.
+     */
+    "uid": string;
+    "gid": string;
+    "owner": string;
+    "group": string;
+
+    /**
      * Hidden is a name that starts with a dot, or the attribute of Windows.
      */
     "hidden": boolean;

@@ -74,6 +74,10 @@ const IMAGE_MIME: Record<string, string> = {
 }
 export const imageMime = (name: string): string | undefined => IMAGE_MIME[extension(name)]
 
+export const ownerText = (e: FileEntry) => (e.uid || e.gid ? `${e.owner || e.uid} : ${e.group || e.gid}` : '–')
+export const ownerTitle = (e: FileEntry) =>
+  e.uid || e.gid ? `Owner: ${e.owner || 'no name'} (UID ${e.uid})\nGroup: ${e.group || 'no name'} (GID ${e.gid})` : 'Owner and group are not known here'
+
 // Folders stay on top whichever way the list is sorted, as file managers do.
 export function sortEntries(entries: FileEntry[], { key, desc }: Sort): FileEntry[] {
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
@@ -82,6 +86,9 @@ export function sortEntries(entries: FileEntry[], { key, desc }: Sort): FileEntr
     name: byName,
     modified: (a: FileEntry, b: FileEntry) => a.modified.localeCompare(b.modified),
     size: (a: FileEntry, b: FileEntry) => (isFolder(a) ? 0 : a.size - b.size),
+    owner: (a: FileEntry, b: FileEntry) => collator.compare(ownerText(a), ownerText(b)),
+    type: (a: FileEntry, b: FileEntry) => collator.compare(fileLook(a).type, fileLook(b).type),
+    permissions: (a: FileEntry, b: FileEntry) => a.perm - b.perm,
   }[key]
   return [...entries].sort(
     (a, b) => Number(isFolder(b)) - Number(isFolder(a)) || (desc ? -by(a, b) : by(a, b)) || byName(a, b),

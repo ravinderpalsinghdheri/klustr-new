@@ -81,6 +81,11 @@ type conn struct {
 	filesMu sync.Mutex
 	files   *sftp.Client
 	filesOn *ssh.Client
+
+	// owners are the account names learned over ownersFrom.
+	ownersMu   sync.Mutex
+	owners     ownerNames
+	ownersFrom *ssh.Client
 }
 
 // countingConn tells a connection that is only busy from a dead one: on a link

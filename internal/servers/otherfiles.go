@@ -113,6 +113,21 @@ func createOther(o otherFiles, dir, name string) error {
 	return o.mkdir(full)
 }
 
+func createLocalFile(o otherFiles, dir, name string) error {
+	full, err := otherChild(o, dir, name)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.FromSlash(full), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("%s already exists", name)
+	}
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
 func renameOther(o otherFiles, dir, name, newName string) error {
 	from, err := otherChild(o, dir, name)
 	if err != nil {

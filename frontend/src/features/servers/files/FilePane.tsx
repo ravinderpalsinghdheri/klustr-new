@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronRight, ChevronsUpDown, CornerLeftUp, Ellipsis, Eye, EyeOff, Monitor,
+  ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronRight, CornerLeftUp, Ellipsis, Eye, EyeOff, Monitor,
   Pencil, RefreshCw, Server as ServerIcon, X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -12,9 +12,9 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent,
   DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { formatTimestamp } from '@/lib/time'
 import { cn } from '@/lib/utils'
-import { canHide, otherSide, showsHidden, useServerFiles, type FileEntry, type Side, type SortKey } from '@/store/serverFiles'
+import { ALL_COLUMNS, DEFAULT_LAYOUT, shownColumns, useFileColumns, type ColumnId, type Layout } from '@/store/fileColumns'
+import { canHide, otherSide, showsHidden, useServerFiles, type FileEntry, type Side } from '@/store/serverFiles'
 import { serverById, useServersStore, type Server } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
 import { ConnectionButton } from '../ConnectionButton'
@@ -25,13 +25,16 @@ import { crumbs, fileLook, filterEntries, isFolder, isRoot, parentPath, placeKin
 import { actionsMenu, openCommand, paneMenu, type Command, type MenuEntry } from './paneActions'
 import { PlacesMenu } from './PlacesMenu'
 import { SmartPathInput } from './SmartPathInput'
+import { FileColumnsButton } from './FileColumnsButton'
+import { columnGrid, FILE_COLUMNS, FIXED_COLUMNS, FIXED_SORTS, FIXED_WIDTHS } from './fileColumns'
+import { ListHeader } from './ListHeader'
 import { resolveTyped } from './typedPath'
 
 const ROW = 33
 // Shorter lists are drawn whole; the rest only around what is in view.
 const WHOLE = 200
 const AROUND = 20
-const COLUMNS = 'grid grid-cols-[minmax(8rem,1fr)_9rem_4.25rem_5.5rem_5.25rem] gap-x-3 px-4'
+const GRID = 'grid [grid-template-columns:inherit] gap-x-3 px-4'
 const DRAG_TYPE = 'application/x-nemesis-files'
 // A drag's data cannot be read until it is dropped, so its origin is kept here.
 let dragFrom: Side | null = null
@@ -90,14 +93,15 @@ export function TransferPane({ side, closed, ...actions }: Props & { closed?: Re
   const servers = useServersStore((s) => s.servers)
   const local = side === 'local'
   const Icon = local ? Monitor : ServerIcon
+  const place = local ? 'This computer' : (placeOf(servers, serverId)?.name ?? 'Remote server')
   return (
     <section aria-label={local ? 'This computer' : 'Remote server'} data-side={side} className="@container flex h-full min-w-0 flex-col">
       <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2">
         <Icon className="size-4 shrink-0 text-primary" aria-hidden />
-        <h2 className="truncate text-xs font-semibold">{local ? 'This computer' : (placeOf(servers, serverId)?.name ?? 'Remote server')}</h2>
+        <h2 className="truncate text-xs font-semibold">{place}</h2>
         {!closed && (
           <div className="ml-auto flex min-w-0 flex-1 basis-80 items-center justify-end gap-1.5">
-            <TransferTools side={side} onCommand={actions.onCommand} />
+            <TransferTools side={side} place={place} onCommand={actions.onCommand} />
           </div>
         )}
       </div>
@@ -106,7 +110,7 @@ export function TransferPane({ side, closed, ...actions }: Props & { closed?: Re
   )
 }
 
-function TransferTools({ side, onCommand }: Pick<Props, 'side' | 'onCommand'>) {
+function TransferTools({ side, place, onCommand }: Pick<Props, 'side' | 'onCommand'> & { place: string }) {
   const pane = useServerFiles((s) => s.panes[side])
   const { patch } = useServerFiles.getState()
   const readOnly = useUIStore((s) => s.globalReadOnly)
@@ -114,11 +118,12 @@ function TransferTools({ side, onCommand }: Pick<Props, 'side' | 'onCommand'>) {
   const selected = pane.entries.filter((e) => pane.selected.includes(e.name))
   const kind = placeKind(pane.serverId)
   const menu = paneMenu(selected, target, readOnly, kind)
-  const tools = (['newFolder', 'rename', 'delete', 'copy'] as Command[]).flatMap((c) => menu.filter((i) => i !== '-' && 'command' in i && i.command === c))
+  const tools = (['newFile', 'newFolder', 'rename', 'delete', 'copy'] as Command[]).flatMap((c) => menu.filter((i) => i !== '-' && 'command' in i && i.command === c))
   return (
     <>
       <FilterInput value={pane.query} onChange={(query) => patch(side, { query, selected: [], anchor: null })} placeholder="Search this folder" />
       <HiddenButton side={side} />
+      <FileColumnsButton side={side === 'local' ? 'local' : 'remote'} place={place} />
       {tools.map((i) =>
         i === '-' || !('command' in i) ? null : i.command === 'copy' ? (
           <Fragment key="copy">
@@ -367,14 +372,6 @@ function PathInput({ side, onClose }: { side: Side; onClose: () => void }) {
   )
 }
 
-const HEADS: { label: string; key?: SortKey; end?: boolean }[] = [
-  { label: 'Name', key: 'name' },
-  { label: 'Date modified', key: 'modified' },
-  { label: 'Size', key: 'size', end: true },
-  { label: 'Type' },
-  { label: 'Permissions' },
-]
-
 function FileList({ side, onCommand, onDropFrom }: Props) {
   const pane = useServerFiles((s) => s.panes[side])
   const { patch, go, toggleHidden } = useServerFiles.getState()
@@ -387,8 +384,18 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
   const listRef = useRef<HTMLDivElement>(null)
   const [scrolled, setScrolled] = useState(0)
   const [dropping, setDropping] = useState(false)
+  const own = side === 'local' || side === 'remote' ? side : undefined
+  const saved = useFileColumns((s) => (own ? s[own] : null))
+  const { setSort, setWidths, move } = useFileColumns.getState()
+  const columns = useMemo(() => (saved ? shownColumns(saved) : FIXED_COLUMNS), [saved])
+  // The widths while a border is dragged.
+  const [draft, setDraft] = useState<Layout['widths'] | null>(null)
+  const widths = draft ?? saved?.widths ?? FIXED_WIDTHS
+  const wanted = saved?.sort ?? pane.sort
+  // Nobody can tell what a list is sorted by when that column is hidden.
+  const sort = columns.includes(wanted.key) ? wanted : DEFAULT_LAYOUT.sort
   const seen = useMemo(() => (withHidden ? pane.entries : pane.entries.filter((e) => !e.hidden)), [pane.entries, withHidden])
-  const rows = useMemo(() => sortEntries(filterEntries(seen, pane.query), pane.sort), [seen, pane.query, pane.sort])
+  const rows = useMemo(() => sortEntries(filterEntries(seen, pane.query), sort), [seen, pane.query, sort])
   const unseen = pane.entries.length - seen.length
   const unseenFound = rows.length === 0 && unseen > 0 && filterEntries(pane.entries, pane.query).length > 0
   const chosen = useMemo(() => new Set(pane.selected), [pane.selected])
@@ -514,37 +521,25 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
               dropping && 'bg-primary/10 ring-2 ring-primary ring-inset',
             )}
           >
-            <div className="min-w-[37rem]">
-              <div role="row" className={cn(COLUMNS, 'sticky top-0 z-10 h-[33px] items-center border-b border-border bg-background tracking-wide text-muted-foreground')}>
-                {HEADS.map(({ label, key, end }) => {
-                  const Arrow = pane.sort.desc ? ArrowDown : ArrowUp
-                  const active = key && pane.sort.key === key
-                  return (
-                    <div
-                      key={label}
-                      role="columnheader"
-                      aria-sort={active ? (pane.sort.desc ? 'descending' : 'ascending') : undefined}
-                      className={cn('flex min-w-0 items-center font-medium', end && 'justify-end')}
-                    >
-                      {key ? (
-                        <button
-                          type="button"
-                          className={cn('flex cursor-pointer items-center gap-1 rounded-sm hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', active && 'text-foreground')}
-                          onClick={() => patch(side, { sort: { key, desc: active ? !pane.sort.desc : key !== 'name' } })}
-                        >
-                          {label}
-                          {active ? <Arrow className="size-3" aria-hidden /> : <ChevronsUpDown className="size-3 opacity-30" aria-hidden />}
-                        </button>
-                      ) : (
-                        label
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
+            <div style={columnGrid(columns, widths)}>
+              <ListHeader
+                className={GRID}
+                columns={columns}
+                sorts={own ? ALL_COLUMNS : FIXED_SORTS}
+                sort={sort}
+                onSort={(next) => (own ? setSort(own, next) : patch(side, { sort: next }))}
+                layout={own && {
+                  widths,
+                  onResize: (next, done) => {
+                    setDraft(done ? null : next)
+                    if (done) setWidths(own, next)
+                  },
+                  onMove: (id, to) => move(own, id, to),
+                }}
+              />
               {!isRoot(pane.path) && pane.path && (
-                <div role="row" className={cn(COLUMNS, 'h-[33px] cursor-default items-center border-b border-border transition-colors hover:bg-muted/50')} onDoubleClick={up}>
-                  <div role="gridcell" className="flex items-center gap-2 text-muted-foreground" title="Parent folder">
+                <div role="row" className={cn(GRID, 'h-[33px] cursor-default items-center border-b border-border transition-colors hover:bg-muted/50')} onDoubleClick={up}>
+                  <div role="gridcell" style={{ gridColumn: columns.indexOf('name') + 1 }} className="flex items-center gap-2 text-muted-foreground" title="Parent folder">
                     <CornerLeftUp className="size-4" aria-hidden />
                     ..
                   </div>
@@ -555,6 +550,8 @@ function FileList({ side, onCommand, onDropFrom }: Props) {
                 <FileRow
                   key={e.name}
                   entry={e}
+                  columns={columns}
+                  fixed={!own}
                   selected={chosen.has(e.name)}
                   dimmed={e.hidden && canHide(side)}
                   onClick={(ev) => pick(e.name, ev)}
@@ -641,9 +638,11 @@ function PaneMenu({ entries, target, onCommand }: { entries: MenuEntry[]; target
 }
 
 function FileRow({
-  entry: e, selected, dimmed, ...events
+  entry: e, columns, fixed, selected, dimmed, ...events
 }: {
   entry: FileEntry
+  columns: ColumnId[]
+  fixed: boolean
   selected: boolean
   dimmed: boolean
   onClick: (e: MouseEvent) => void
@@ -651,24 +650,30 @@ function FileRow({
   onDragStart: (e: React.DragEvent) => void
   onDragEnd: () => void
 }) {
-  const { type, icon: Icon, tone } = fileLook(e)
+  const { icon: Icon, tone } = fileLook(e)
   return (
     <div
       role="row"
       data-name={e.name}
       aria-selected={selected}
       draggable
-      className={cn(COLUMNS, 'h-[33px] cursor-default items-center border-b border-border transition-colors', selected ? 'bg-accent text-accent-foreground' : 'hover:bg-muted/50', dimmed && '*:opacity-75')}
+      className={cn(GRID, 'h-[33px] cursor-default items-center border-b border-border transition-colors', selected ? 'bg-accent text-accent-foreground' : 'hover:bg-muted/50', dimmed && '*:opacity-75')}
       {...events}
     >
-      <div role="gridcell" className="flex min-w-0 items-center gap-2" title={e.target ? `${e.name} → ${e.target}` : e.name}>
-        <Icon className={cn('size-4 shrink-0', tone)} aria-hidden />
-        <span className="truncate text-sm whitespace-pre">{e.name}</span>
-      </div>
-      <div role="gridcell" className="truncate text-muted-foreground">{e.modified ? formatTimestamp(e.modified) : '–'}</div>
-      <div role="gridcell" className="text-right text-muted-foreground tabular-nums">{isFolder(e) ? '–' : formatBytes(e.size)}</div>
-      <div role="gridcell" className="truncate text-muted-foreground" title={type}>{type}</div>
-      <div role="gridcell" className="font-mono text-[11px] text-muted-foreground" title={e.mode ? e.perm.toString(8).padStart(4, '0') : 'FTP does not say'}>{e.mode || '–'}</div>
+      {columns.map((id) => {
+        if (id === 'name') {
+          return (
+            <div key={id} role="gridcell" className="flex min-w-0 items-center gap-2" title={e.target ? `${e.name} → ${e.target}` : e.name}>
+              <Icon className={cn('size-4 shrink-0', tone)} aria-hidden />
+              <span className="truncate text-sm whitespace-pre">{e.name}</span>
+            </div>
+          )
+        }
+        const { text, title, end, className } = FILE_COLUMNS[id]
+        return (
+          <div key={id} role="gridcell" className={cn('truncate text-muted-foreground', end && fixed && 'text-right', className)} title={title?.(e)}>{text(e)}</div>
+        )
+      })}
     </div>
   )
 }

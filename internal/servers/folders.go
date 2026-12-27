@@ -18,7 +18,7 @@ type FolderNames struct {
 
 // ListFolders is ListFiles for a field that completes a path.
 func (m *Manager) ListFolders(ctx context.Context, id, dir string) (FolderNames, error) {
-	listing, err := m.ListFiles(ctx, id, dir)
+	listing, err := m.listFiles(ctx, id, dir)
 	found := FolderNames{Path: listing.Path, Names: []string{}}
 	if err != nil {
 		return found, err

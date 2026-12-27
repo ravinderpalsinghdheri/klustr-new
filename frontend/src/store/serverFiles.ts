@@ -31,7 +31,7 @@ function readShowHidden(): string[] {
   }
 }
 
-export type SortKey = 'name' | 'modified' | 'size'
+export type SortKey = 'name' | 'owner' | 'modified' | 'size' | 'type' | 'permissions'
 export type Sort = { key: SortKey; desc: boolean }
 
 export type Pane = {

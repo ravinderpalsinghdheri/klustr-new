@@ -53,6 +53,12 @@ type FileEntry struct {
 	// number, setuid, setgid and sticky included.
 	Mode string `json:"mode"`
 	Perm uint32 `json:"perm"`
+	// UID and GID are "" where they are not known, as over FTP and on Windows.
+	// Owner and Group are their names, "" for an ID without one.
+	UID   string `json:"uid"`
+	GID   string `json:"gid"`
+	Owner string `json:"owner"`
+	Group string `json:"group"`
 	// Hidden is a name that starts with a dot, or the attribute of Windows.
 	Hidden bool `json:"hidden"`
 }
@@ -287,6 +293,7 @@ func modeString(mode fs.FileMode) string {
 
 func entryOf(info fs.FileInfo) FileEntry {
 	e := FileEntry{Name: info.Name(), Size: info.Size(), Modified: stamp(info.ModTime()), Mode: modeString(info.Mode()), Perm: unixPerm(info.Mode()), Hidden: isHidden(info)}
+	e.UID, e.GID = ownerIDs(info)
 	switch {
 	case info.IsDir():
 		e.Type = FileTypeDir
@@ -302,6 +309,15 @@ func entryOf(info fs.FileInfo) FileEntry {
 
 // ListFiles reads a folder; "" is the folder the user signs in to.
 func (m *Manager) ListFiles(ctx context.Context, id, dir string) (FileListing, error) {
+	listing, err := m.listFiles(ctx, id, dir)
+	// Only the FTP / SFTP window shows owners. It has connections of its own.
+	if err == nil && (id == "" || isLinkID(id)) {
+		m.nameOwners(ctx, id, listing.Entries)
+	}
+	return listing, err
+}
+
+func (m *Manager) listFiles(ctx context.Context, id, dir string) (FileListing, error) {
 	if o, err := m.other(id); o != nil || err != nil {
 		if err != nil {
 			return FileListing{Entries: []FileEntry{}}, err
@@ -486,7 +502,13 @@ func (m *Manager) CreateFolder(ctx context.Context, id, dir, name string) error 
 	return m.create(ctx, id, dir, name, func(c *sftp.Client, full string) error { return c.Mkdir(full) })
 }
 
+// CreateFile makes an empty file. O_EXCL refuses a name that is taken even
+// when it was taken a moment ago.
 func (m *Manager) CreateFile(ctx context.Context, id, dir, name string) error {
+	if id == "" {
+		_, err := m.changeOther(ctx, id, func(o otherFiles) error { return createLocalFile(o, dir, name) })
+		return err
+	}
 	return m.create(ctx, id, dir, name, func(c *sftp.Client, full string) error {
 		f, err := c.OpenFile(full, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 		if err != nil {

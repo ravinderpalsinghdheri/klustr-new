@@ -5,9 +5,10 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
 import { model } from '@/test/model'
 import { showsHidden, useServerFiles, type FileEntry, type FileLink, type Transfer } from '@/store/serverFiles'
+import { DEFAULT_LAYOUT, restoreLayout, shownColumns, useFileColumns } from '@/store/fileColumns'
 import { useServersStore, type Server } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
-import { crumbs, parentPath, placeKind, placeOf } from './fileInfo'
+import { crumbs, ownerText, ownerTitle, parentPath, placeKind, placeOf, sortEntries } from './fileInfo'
 import { savedLogin, saveLogin, standardLogin } from './linkLogin'
 import { paneMenu } from './paneActions'
 import { ServerTransferView } from './ServerTransferView'
@@ -24,10 +25,10 @@ vi.stubGlobal('ResizeObserver', class {
   disconnect() {}
 })
 const mocked = api as unknown as Record<string, ReturnType<typeof vi.fn>>
-const initial = { files: useServerFiles.getState(), servers: useServersStore.getState(), ui: useUIStore.getState() }
+const initial = { files: useServerFiles.getState(), servers: useServersStore.getState(), ui: useUIStore.getState(), columns: useFileColumns.getState() }
 const web = model<Server>({ id: 'web', name: 'web', host: '10.0.0.5', port: 2222, user: 'me', auth: 'key', keyPath: '', role: '', tags: [] })
 const entry = (name: string, over: Partial<FileEntry> = {}): FileEntry => ({
-  name, type: 'file', toDir: false, target: '', size: 1, modified: '2026-01-02T03:04:05Z', mode: '-rw-r--r--', perm: 0o644, hidden: name.startsWith('.'), ...over,
+  name, type: 'file', toDir: false, target: '', size: 1, modified: '2026-01-02T03:04:05Z', mode: '-rw-r--r--', perm: 0o644, hidden: name.startsWith('.'), uid: '1000', gid: '27', owner: 'demo', group: 'sudo', ...over,
 })
 const link = (over: Partial<FileLink> = {}): FileLink => ({
   id: 'sftp:web', serverId: 'web', protocol: 'sftp', host: '10.0.0.5', port: 2222, user: 'me', address: '10.0.0.5', state: 'connected',
@@ -50,6 +51,7 @@ beforeEach(() => {
   useServerFiles.setState(initial.files, true)
   useServersStore.setState({ ...initial.servers, servers: [web], loaded: true, filesFor: 'web' }, true)
   useUIStore.setState(initial.ui, true)
+  useFileColumns.setState(initial.columns, true)
   void api.listServerFiles
   for (const fn of Object.values(mocked)) fn.mockReset().mockResolvedValue([])
   vi.mocked(api.listServerFiles).mockImplementation((id) =>
@@ -290,9 +292,9 @@ it('hides files in each panel on its own, counts them and remembers it', async (
   expect(pane('local').textContent).toContain('1 item· 2 hidden')
   expect(pane('remote').textContent).toContain('1 item· 1 hidden')
   expect([eye('local').title, eye('local').ariaLabel, !!eye('local').querySelector('.lucide-eye-off')]).toEqual(['Show hidden files', 'Show hidden files', true])
-  // Between the search box and New Folder.
+  // Between the search box and Columns.
   expect(eye('local').previousElementSibling?.querySelector('input')).toBeTruthy()
-  expect(eye('local').nextElementSibling?.getAttribute('aria-label')).toBe('New Folder')
+  expect(eye('local').nextElementSibling?.textContent).toBe('Columns')
 
   await click(eye('remote'))
   expect([shown('local'), shown('remote')]).toEqual([['a'], ['.bashrc', 'b']])
@@ -478,11 +480,102 @@ it('asks about a host key and a certificate, and never saves a password', async 
 it('offers in each place only what works there', () => {
   const commands = (kind: Parameters<typeof paneMenu>[3]) =>
     paneMenu([entry('a')], 'x', false, kind).map((i) => (i === '-' ? '-' : 'command' in i ? i.command : i.label))
-  expect(commands('local')).toEqual(['open', 'copy', 'rename', 'delete', '-', 'refresh', 'newFolder', 'permissions', '-', 'compress', 'Copy Path'])
+  expect(commands('local')).toEqual(['open', 'copy', 'rename', 'delete', '-', 'refresh', 'newFolder', 'permissions', '-', 'compress', 'Copy Path', '-', 'newFile'])
   expect(commands('ftp')).toEqual(['open', 'copy', 'rename', 'delete', '-', 'refresh', 'newFolder', '-', 'Copy Path', '-', 'uploadFiles', 'uploadFolders'])
   expect(commands('sftp')).toContain('permissions')
   expect([placeKind(''), placeKind(null), placeKind('ftp:web'), placeKind('web')]).toEqual(['local', 'server', 'ftp', 'server'])
   expect([placeOf([web], '')?.name, placeOf([web], 'sftp:web')?.name, placeOf([web], 'sftp:gone')]).toEqual(['This computer', 'web', undefined])
   expect([parentPath('C:/a/b'), parentPath('C:/a'), parentPath('C:/')]).toEqual(['C:/a', 'C:/', 'C:/'])
   expect(crumbs('C:/a').map((c) => c.path)).toEqual(['C:/', 'C:/a'])
+})
+
+const heads = (side: 'local' | 'remote') => [...pane(side).querySelectorAll('[role=columnheader]')].map((h) => h.getAttribute('data-tab'))
+const inPane = (side: 'local' | 'remote', label: string) =>
+  [...pane(side).querySelectorAll('button')].find((b) => b.textContent?.trim() === label || b.getAttribute('aria-label') === label)!
+const checkbox = (label: string) => [...document.querySelectorAll('label')].find((l) => l.textContent?.startsWith(label))!.querySelector('input')!
+const ALL = ['name', 'owner', 'modified', 'size', 'type', 'permissions']
+
+it('chooses the columns of each panel on its own', async () => {
+  await show()
+  expect([heads('local'), heads('remote')]).toEqual([ALL, ALL])
+  await click(inPane('remote', 'Columns'))
+  expect(document.body.textContent).toContain('Columns for web')
+  expect(checkbox('Name').disabled).toBe(true)
+  await click(button('Compact'))
+  expect([heads('local'), heads('remote')]).toEqual([ALL, ['name', 'owner', 'size', 'type']])
+  await click(checkbox('Permissions'))
+  await click(checkbox('Owner/Group'))
+  expect(button('Custom').getAttribute('aria-pressed')).toBe('true')
+  expect(heads('remote')).toEqual(['name', 'size', 'type', 'permissions'])
+  await click(button('Default'))
+  expect(heads('remote')).toEqual(ALL)
+  // A preset does not lose the user's own choice.
+  await click(button('Custom'))
+  expect(heads('remote')).toEqual(['name', 'size', 'type', 'permissions'])
+  await click(button('Reset to default layout'))
+  expect([heads('local'), heads('remote')]).toEqual([ALL, ALL])
+  expect(useFileColumns.getState().remote).toEqual(DEFAULT_LAYOUT)
+})
+
+it('shows and sorts by owner and group', async () => {
+  await show()
+  const cell = [...row('down.txt').querySelectorAll('[role=gridcell]')][1]
+  expect(cell.textContent).toBe('demo : sudo')
+  expect(cell.getAttribute('title')).toBe('Owner: demo (UID 1000)\nGroup: sudo (GID 27)')
+  const nameless = entry('x', { uid: '1001', gid: '1002', owner: '', group: '' })
+  expect([ownerText(nameless), ownerTitle(nameless)]).toEqual(['1001 : 1002', 'Owner: no name (UID 1001)\nGroup: no name (GID 1002)'])
+  expect(ownerText(entry('x', { uid: '', gid: '', owner: '', group: '' }))).toBe('–')
+  const list = [entry('b.sh', { owner: 'www', perm: 0o755 }), entry('a.json', { owner: 'root', perm: 0o600 }), entry('d', { type: 'dir', owner: 'z' })]
+  const by = (key: 'owner' | 'type' | 'permissions', desc = false) => sortEntries(list, { key, desc }).map((e) => e.name)
+  expect([by('owner'), by('owner', true), by('type'), by('permissions', true)]).toEqual([
+    ['d', 'a.json', 'b.sh'], ['d', 'b.sh', 'a.json'], ['d', 'a.json', 'b.sh'], ['d', 'b.sh', 'a.json'],
+  ])
+  await click(inPane('remote', 'Owner/Group'))
+  expect(useFileColumns.getState().remote.sort).toEqual({ key: 'owner', desc: false })
+  expect(useFileColumns.getState().local.sort.key).toBe('name')
+  await click(inPane('remote', 'Owner/Group'))
+  expect(pane('remote').querySelector('[aria-sort]')?.getAttribute('aria-sort')).toBe('descending')
+  // A hidden column no longer decides the order.
+  await act(async () => useFileColumns.getState().toggle('remote', 'owner'))
+  expect(pane('remote').querySelector('[aria-sort]')?.getAttribute('data-tab')).toBe('name')
+})
+
+it('moves and resizes columns with the keyboard, and remembers it', async () => {
+  await show()
+  const key = (el: Element, init: KeyboardEventInit) => act(async () => void el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })))
+  await key(inPane('local', 'Size'), { key: 'ArrowLeft', altKey: true })
+  expect([heads('local'), heads('remote')]).toEqual([['name', 'owner', 'size', 'modified', 'type', 'permissions'], ALL])
+  await key(pane('local').querySelector('[aria-label="Resize Name"]')!, { key: 'ArrowLeft' })
+  expect(useFileColumns.getState().local.widths.name).toBe(128)
+  const saved = () => JSON.parse(localStorage.getItem('klustr.files.columns')!).state
+  expect(saved().local).toMatchObject({ order: ['name', 'owner', 'size', 'modified', 'type', 'permissions'], widths: { name: 128 } })
+  expect(saved().remote).toEqual(DEFAULT_LAYOUT)
+  await act(async () => useFileColumns.persist.rehydrate())
+  expect(heads('local')[2]).toBe('size')
+  await act(async () => useFileColumns.getState().setRemember('local', false))
+  expect(heads('local')[2]).toBe('size')
+  expect(saved().local).toEqual({ ...DEFAULT_LAYOUT, remember: false })
+})
+
+it('puts a moved column among the shown ones and repairs what was saved', () => {
+  const { setPreset, move } = useFileColumns.getState()
+  setPreset('local', 'compact')
+  move('local', 'type', 1)
+  expect(shownColumns(useFileColumns.getState().local)).toEqual(['name', 'type', 'owner', 'size'])
+  move('local', 'name', 3)
+  expect(shownColumns(useFileColumns.getState().local)).toEqual(['type', 'owner', 'size', 'name'])
+  setPreset('local', 'default')
+  expect(shownColumns(useFileColumns.getState().local)).toHaveLength(6)
+  expect(restoreLayout(null)).toEqual(DEFAULT_LAYOUT)
+  expect(restoreLayout({ preset: 'x', order: ['size', 'gone', 'size'], widths: { name: 5, gone: 9, size: 'a' }, sort: { key: 'gone' }, custom: 3 })).toEqual({
+    ...DEFAULT_LAYOUT, order: ['size', 'name', 'owner', 'modified', 'type', 'permissions'], widths: { name: 128 },
+  })
+})
+
+it('makes a new file on this computer', async () => {
+  await show()
+  await click(inPane('local', 'New File'))
+  await type(document.querySelector<HTMLInputElement>('[role=dialog] input')!, '.env')
+  await click(button('Create'))
+  expect(vi.mocked(api.createServerFile)).toHaveBeenCalledWith('', '/home/u', '.env')
 })

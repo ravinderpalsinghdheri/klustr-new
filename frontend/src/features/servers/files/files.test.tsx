@@ -37,7 +37,7 @@ const mocked = api as unknown as Record<string, ReturnType<typeof vi.fn>>
 const initial = { files: useServerFiles.getState(), servers: useServersStore.getState(), ui: useUIStore.getState() }
 
 const entry = (name: string, over: Partial<FileEntry> = {}): FileEntry => ({
-  name, type: 'file', toDir: false, target: '', size: 1, modified: '2026-01-02T03:04:05Z', mode: '-rw-r--r--', perm: 0o644, hidden: name.startsWith('.'), ...over,
+  name, type: 'file', toDir: false, target: '', size: 1, modified: '2026-01-02T03:04:05Z', mode: '-rw-r--r--', perm: 0o644, hidden: name.startsWith('.'), uid: '1000', gid: '27', owner: 'demo', group: 'sudo', ...over,
 })
 const dir = (name: string) => entry(name, { type: 'dir', mode: 'drwxr-xr-x', perm: 0o755 })
 const server = (id: string) =>
