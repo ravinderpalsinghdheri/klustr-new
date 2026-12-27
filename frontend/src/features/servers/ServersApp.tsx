@@ -3,7 +3,6 @@ import { Server, SquareTerminal } from 'lucide-react'
 import { toast } from 'sonner'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { AppVersionLink } from '@/features/_shared/AppVersionLink'
 import { ReadOnlyToggle } from '@/features/_shared/ReadOnlyToggle'
 import { TerminalToggle } from '@/features/_shared/TerminalToggle'
 import { ThemePicker } from '@/features/_shared/ThemePicker'
@@ -169,8 +168,6 @@ export function ServersStatusBar() {
         {sessions} SSH session{sessions === 1 ? '' : 's'} open
       </span>
       {readOnly && <span className="shrink-0 font-mono text-primary">read-only</span>}
-      <span className="ml-auto" />
-      <AppVersionLink />
     </footer>
   )
 }

@@ -4,7 +4,6 @@ import { Button } from '@/components/ui/button'
 import { Toaster } from '@/components/ui/sonner'
 import { Spinner } from '@/components/ui/spinner'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { AppVersionLink } from '@/features/_shared/AppVersionLink'
 import { ReadOnlyToggle } from '@/features/_shared/ReadOnlyToggle'
 import { ThemePicker } from '@/features/_shared/ThemePicker'
 import { WorkspaceSwitch } from '@/features/servers/WorkspaceSwitch'
@@ -120,8 +119,6 @@ function DatabasesStatusBar() {
         {connected} of {instances.length} databases connected
       </span>
       {readOnly && <span className="shrink-0 font-mono text-primary">read-only</span>}
-      <span className="ml-auto" />
-      <AppVersionLink />
     </footer>
   )
 }

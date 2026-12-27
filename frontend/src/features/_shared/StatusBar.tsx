@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { ArrowUpCircle, Boxes, Folder, Network } from 'lucide-react'
-import { AppVersionLink } from './AppVersionLink'
 import { useActiveContexts, useIsAggregated, useUIStore } from '@/store/ui'
 import { usePortForwards } from '@/store/portForwards'
 import { api, type UpdateResult } from '@/lib/api'
@@ -237,7 +236,6 @@ export function StatusBar() {
           <span>{update.latest}</span>
         </button>
       )}
-      <AppVersionLink />
     </footer>
   )
 }

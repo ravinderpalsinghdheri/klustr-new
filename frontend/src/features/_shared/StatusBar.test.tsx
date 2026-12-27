@@ -15,7 +15,6 @@ const mocks = vi.hoisted(() => {
 vi.mock('@/lib/api', () => ({
   api: {
     pingContext: mocks.ping,
-    version: async () => 'dev',
     checkForUpdate: async () => null,
   },
 }))
