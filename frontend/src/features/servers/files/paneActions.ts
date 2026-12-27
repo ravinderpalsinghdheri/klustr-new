@@ -1,11 +1,14 @@
 import {
-  Copy, Download, FilePen, FilePlus, FileText, Folder, FolderPlus, FolderUp, Image, KeyRound, Pencil, RefreshCw, Trash2, Upload,
+  Archive, ClipboardCopy, Copy, Download, FilePen, FilePlus, FileText, Folder, FolderPlus, FolderUp, Image, KeyRound, PackageOpen, Pencil,
+  RefreshCw, Trash2, Upload,
   type LucideIcon,
 } from 'lucide-react'
 import type { FileEntry } from '@/store/serverFiles'
-import { imageMime, isFolder, type PlaceKind } from './fileInfo'
+import { archiveFormat, imageMime, isFolder, type PlaceKind } from './fileInfo'
 
+export type PathCommand = 'pathAbsolute' | 'pathRelative' | 'pathName' | 'pathParent'
 export type Command =
+  | PathCommand | 'compress' | 'extract'
   | 'open' | 'edit' | 'view' | 'image' | 'copy' | 'rename' | 'delete' | 'refresh' | 'newFolder' | 'permissions'
   | 'newFile' | 'uploadFiles' | 'uploadFolders' | 'download'
 
@@ -13,6 +16,8 @@ export type MenuEntry =
   | '-'
   | { command: Command; label: string; icon: LucideIcon; disabled?: boolean; destructive?: boolean; hint?: string }
   | { label: string; icon: LucideIcon; disabled?: boolean; items: { command: Command; label: string; icon: LucideIcon }[] }
+
+export const isPathCommand = (c: Command): c is PathCommand => c.startsWith('path')
 
 export const openCommand = (e: FileEntry): Command => (isFolder(e) ? 'open' : imageMime(e.name) ? 'image' : 'edit')
 
@@ -49,14 +54,44 @@ export function paneMenu(selected: FileEntry[], target: string | null, readOnly:
     '-',
     { command: 'refresh', label: 'Refresh', icon: RefreshCw, hint: 'F5' },
     { command: 'newFolder', label: 'New Folder', icon: FolderPlus, disabled: readOnly },
-    ...only(['server', 'sftp'], {
+    ...only(['server', 'local', 'sftp'], {
       command: 'permissions', label: 'Edit Permissions', icon: KeyRound,
       disabled: none || readOnly || selected.some((e) => e.type === 'link'),
     }),
+    '-',
+    ...only(['server', 'local', 'sftp'], { command: 'compress', label: 'Compress…', icon: Archive, disabled: none || readOnly }),
+    ...(one && !isFolder(one) && archiveFormat(one.name)
+      ? only(['server', 'local', 'sftp'], { command: 'extract', label: 'Extract…', icon: PackageOpen, disabled: readOnly })
+      : []),
+    {
+      label: 'Copy Path',
+      icon: ClipboardCopy,
+      disabled: none,
+      items: [
+        { command: 'pathAbsolute', label: 'Copy Absolute Path', icon: ClipboardCopy },
+        { command: 'pathRelative', label: 'Copy Relative Path', icon: ClipboardCopy },
+        { command: 'pathName', label: 'Copy File Name', icon: ClipboardCopy },
+        { command: 'pathParent', label: 'Copy Parent Directory Path', icon: ClipboardCopy },
+      ],
+    },
     ...only(['server', 'sftp', 'ftp'], '-'),
     ...only(['server', 'sftp'], { command: 'newFile', label: 'New File', icon: FilePlus, disabled: readOnly }),
     ...only(['server', 'sftp', 'ftp'], { command: 'uploadFiles', label: 'Upload files…', icon: Upload, disabled: readOnly }),
     ...only(['server', 'sftp', 'ftp'], { command: 'uploadFolders', label: 'Upload folders…', icon: FolderUp, disabled: readOnly }),
     ...only(['server'], { command: 'download', label: 'Download…', icon: Download, disabled: none }),
   ]
+}
+
+// The Actions dropdown: the same entries in an order of their own.
+export function actionsMenu(...args: Parameters<typeof paneMenu>): MenuEntry[] {
+  const all = paneMenu(...args)
+  const groups = [
+    ['copy', 'compress', 'extract', 'Copy Path'],
+    ['newFolder', 'newFile', 'uploadFiles', 'uploadFolders', 'download'],
+    ['permissions', 'refresh'],
+  ]
+  return groups.flatMap((group, i) => [
+    ...(i > 0 ? (['-'] as const) : []),
+    ...group.flatMap((wanted) => all.filter((e) => e !== '-' && ('command' in e ? e.command : e.label) === wanted)),
+  ])
 }

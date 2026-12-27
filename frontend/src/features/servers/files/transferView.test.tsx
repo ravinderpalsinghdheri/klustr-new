@@ -478,8 +478,8 @@ it('asks about a host key and a certificate, and never saves a password', async 
 it('offers in each place only what works there', () => {
   const commands = (kind: Parameters<typeof paneMenu>[3]) =>
     paneMenu([entry('a')], 'x', false, kind).map((i) => (i === '-' ? '-' : 'command' in i ? i.command : i.label))
-  expect(commands('local')).toEqual(['open', 'copy', 'rename', 'delete', '-', 'refresh', 'newFolder'])
-  expect(commands('ftp')).toEqual(['open', 'copy', 'rename', 'delete', '-', 'refresh', 'newFolder', '-', 'uploadFiles', 'uploadFolders'])
+  expect(commands('local')).toEqual(['open', 'copy', 'rename', 'delete', '-', 'refresh', 'newFolder', 'permissions', '-', 'compress', 'Copy Path'])
+  expect(commands('ftp')).toEqual(['open', 'copy', 'rename', 'delete', '-', 'refresh', 'newFolder', '-', 'Copy Path', '-', 'uploadFiles', 'uploadFolders'])
   expect(commands('sftp')).toContain('permissions')
   expect([placeKind(''), placeKind(null), placeKind('ftp:web'), placeKind('web')]).toEqual(['local', 'server', 'ftp', 'server'])
   expect([placeOf([web], '')?.name, placeOf([web], 'sftp:web')?.name, placeOf([web], 'sftp:gone')]).toEqual(['This computer', 'web', undefined])

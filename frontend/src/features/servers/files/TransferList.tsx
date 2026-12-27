@@ -63,6 +63,7 @@ const STATE: Record<string, string> = { waiting: 'Waiting', paused: 'Paused', su
 
 function TransferRow({ transfer: t }: { transfer: Transfer }) {
   const deleting = t.kind === 'delete'
+  const line = t.error || t.current || t.problems[0] || t.note
   const running = t.state === 'running'
   const known = t.totalBytes > 0 ? t.doneBytes / t.totalBytes : t.totalItems > 0 ? t.doneItems / t.totalItems : 0
   // Rounding must not claim it is finished before it is.
@@ -76,7 +77,7 @@ function TransferRow({ transfer: t }: { transfer: Transfer }) {
           t.totalItems > 1 && `${t.doneItems} of ${plural(t.totalItems)}`,
           t.skippedItems > 0 && `${t.skippedItems} skipped`,
           running && t.bytesPerSecond > 0 && `${formatBytes(t.bytesPerSecond)}/s`,
-          running && formatLeft(t.secondsLeft),
+          running && (t.kind === 'copy' || known > 0.01) && formatLeft(t.secondsLeft),
         ].filter(Boolean)
   return (
     <li className="flex items-center gap-3 border-b border-border px-4 py-1.5 text-xs last:border-b-0">
@@ -106,16 +107,16 @@ function TransferRow({ transfer: t }: { transfer: Transfer }) {
             <div className={cn('h-full rounded-full bg-primary', t.state === 'failed' && 'bg-destructive')} style={{ width: `${percent}%` }} />
           </div>
         )}
-        {(t.error || t.current || t.problems.length > 0) && (
+        {line && (
           <div
             className={cn('mt-0.5 truncate text-[11px]', t.error ? 'text-destructive' : 'font-mono text-muted-foreground')}
-            title={t.problems.join('\n') || undefined}
+            title={[t.note, ...t.problems].filter(Boolean).join('\n') || undefined}
           >
-            {t.error || t.current || t.problems[0]}
+            {line}
           </div>
         )}
       </div>
-      {isActive(t) && !deleting && (
+      {isActive(t) && t.kind === 'copy' && (
         <Button variant="outline" size="xs" onClick={() => void api.pauseServerTransfer(t.id).catch((e) => toast.error(String(e)))}>
           <Pause />
           Pause

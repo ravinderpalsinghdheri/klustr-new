@@ -100,6 +100,9 @@ export function nameProblem(name: string, taken: string[]): string | null {
   return null
 }
 
+// The ending of an archive that can be extracted.
+export const archiveFormat = (name: string) => /(?:\.zip|\.tar|\.tar\.gz|\.tgz)$/i.exec(name)?.[0]
+
 export function formatLeft(seconds: number): string {
   if (seconds < 0) return ''
   if (seconds < 60) return `${Math.max(1, seconds)} s left`

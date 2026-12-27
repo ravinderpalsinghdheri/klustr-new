@@ -9,7 +9,9 @@ import { useServersStore, type Server, type ServerStatus } from '@/store/servers
 import { useUIStore } from '@/store/ui'
 import { crumbs, fileLook, filterEntries, formatLeft, isSystemPath, joinPath, nameProblem, parentPath, sortEntries } from './fileInfo'
 import { FilesView } from './FilesView'
-import { paneMenu } from './paneActions'
+import { pathsOf, relativePath } from './copyPath'
+import { ClipboardSetText } from '@/lib/runtime'
+import { actionsMenu, paneMenu } from './paneActions'
 
 vi.mock('@/lib/api', () => {
   const calls: Record<string, ReturnType<typeof vi.fn>> = {}
@@ -17,6 +19,7 @@ vi.mock('@/lib/api', () => {
 })
 const listeners = vi.hoisted(() => new Map<string, (...args: unknown[]) => void>())
 vi.mock('@/lib/runtime', () => ({
+  ClipboardSetText: vi.fn().mockResolvedValue(undefined),
   EventsOn: (name: string, fn: (...args: unknown[]) => void) => {
     listeners.set(name, fn)
     return () => listeners.delete(name)
@@ -54,6 +57,11 @@ const DISK: Record<string, FileEntry[]> = {
   '/home': [dir('me')],
 }
 
+const ACCESS = {
+  items: [{ name: 'b.txt', owner: 'root', group: 'root' }], users: ['app', 'root', 'web'], groups: ['app', 'root', 'web'],
+  user: 'me', root: false, canElevate: true, problem: '',
+}
+
 let container: HTMLDivElement
 let root: ReturnType<typeof createRoot>
 beforeEach(() => {
@@ -61,6 +69,8 @@ beforeEach(() => {
   useServersStore.setState(initial.servers, true)
   useUIStore.setState(initial.ui, true)
   for (const fn of Object.values(mocked)) fn.mockReset().mockResolvedValue([])
+  mocked.serverFileAccess ??= vi.fn()
+  mocked.serverFileAccess.mockResolvedValue(ACCESS)
   mocked.listServerFiles ??= vi.fn()
   vi.mocked(api.listServerFiles).mockImplementation((_, path) => {
     const at = path || '/home/me'
@@ -263,7 +273,149 @@ it('renames, creates and changes permissions', async () => {
   await click((await menu(row('Left', 'b.txt')))[7])
   await click(document.querySelector('[aria-label="Owner execute"]')!)
   await click(labelled(document, 'Apply'))
-  expect(api.setServerFileMode).toHaveBeenCalledWith('web', '/home/me', ['b.txt'], 0o744)
+  expect(api.changeServerFileAccess).toHaveBeenCalledWith('web', '/home/me', ['b.txt'], { ...LEAVE, mode: '744' })
+})
+
+const LEAVE = { mode: '', owner: '', group: '', recursive: false, scope: '', admin: false }
+const dialog = () => document.querySelector<HTMLElement>('[role=dialog]')!
+const button = (label: string) => labelled(document, label) as HTMLButtonElement
+const item = (name: string) => [...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find((e) => e.textContent?.trim().startsWith(name))!
+const fill = (input: HTMLInputElement, value: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+const field = (label: string) => [...dialog().querySelectorAll('label')].find((l) => l.textContent?.includes(label))!.querySelector('input')!
+const choose = async (what: string, name: string) => {
+  await click([...dialog().querySelectorAll('button')].find((b) => b.getAttribute('aria-label')?.startsWith(what))!)
+  await fill(document.querySelector<HTMLInputElement>('[cmdk-input]')!, name)
+  await click([...document.querySelectorAll('[cmdk-item]')].find((e) => [name, `Use “${name}”`].includes(e.textContent!))!)
+}
+const permissions = async (name: string) => {
+  await click(row('Left', name))
+  await menu(row('Left', name))
+  await click(item('Edit Permissions'))
+}
+
+it('changes only what was asked for, and previews it', async () => {
+  await show()
+  await permissions('b.txt')
+  expect(button('Apply').disabled).toBe(true)
+  expect(dialog().textContent).toContain('Current ownerroot')
+  await choose('New owner', 'app')
+  expect(dialog().textContent).toContain('root:root → app:root')
+  await click(button('Apply'))
+  expect(api.changeServerFileAccess).toHaveBeenLastCalledWith('web', '/home/me', ['b.txt'], { ...LEAVE, owner: 'app' })
+
+  await permissions('b.txt')
+  await choose('New group', 'web')
+  await click(button('Apply'))
+  expect(api.changeServerFileAccess).toHaveBeenLastCalledWith('web', '/home/me', ['b.txt'], { ...LEAVE, group: 'web' })
+
+  await permissions('b.txt')
+  await choose('New owner', 'someone')
+  await choose('New group', 'web')
+  await click(button('750'))
+  expect(document.querySelector<HTMLInputElement>('[aria-label="Group write"]')!.checked).toBe(false)
+  expect(document.querySelector<HTMLInputElement>('[aria-label="Group execute"]')!.checked).toBe(true)
+  mocked.changeServerFileAccess.mockRejectedValueOnce('Operation not permitted')
+  await click(button('Apply'))
+  expect(api.changeServerFileAccess).toHaveBeenLastCalledWith('web', '/home/me', ['b.txt'], { ...LEAVE, mode: '750', owner: 'someone', group: 'web' })
+  expect(dialog().querySelector('[role=alert]')!.textContent).toBe('Operation not permitted')
+})
+
+it('refuses account names that are not valid', async () => {
+  await show()
+  await permissions('b.txt')
+  await click([...dialog().querySelectorAll('button')].find((b) => b.getAttribute('aria-label')?.startsWith('New owner'))!)
+  for (const bad of ['-R', 'a b', 'a:b', '$(id)']) {
+    await fill(document.querySelector<HTMLInputElement>('[cmdk-input]')!, bad)
+    expect([...document.querySelectorAll('[cmdk-item]')].some((e) => e.textContent?.startsWith('Use'))).toBe(false)
+  }
+})
+
+it('counts and confirms before a recursive change', async () => {
+  await show()
+  mocked.countServerTree.mockResolvedValue({ files: 3, folders: 2, links: 1, complete: true })
+  await permissions('b.txt')
+  expect(dialog().textContent).not.toContain('Apply recursively')
+  await click(button('Cancel'))
+  await permissions('src')
+  await click(button('644'))
+  await click(field('Apply recursively'))
+  expect(dialog().textContent).toContain('Directories need execute')
+  await click(field('Files only'))
+  expect(dialog().textContent).not.toContain('Directories need execute')
+  await click(button('Review'))
+  expect(api.countServerTree).toHaveBeenCalledWith('web', '/home/me', ['src'])
+  expect(api.changeServerFileAccess).not.toHaveBeenCalled()
+  expect(dialog().textContent).toContain('3 files')
+  expect(dialog().textContent).not.toContain('directories')
+  await click(button('Apply to all'))
+  expect(api.changeServerFileAccess).toHaveBeenCalledWith('web', '/home/me', ['src'], { ...LEAVE, mode: '644', recursive: true, scope: 'files' })
+})
+
+it('compresses and asks before replacing an archive', async () => {
+  DISK['/home/me'] = [...DISK['/home/me'], entry('old.zip')]
+  await show()
+  mocked.compressServerFiles.mockResolvedValue(transfer({ kind: 'compress' }))
+  await click(row('Left', 'b.txt'))
+  await click(row('Left', 'src'), { ctrlKey: true })
+  await menu(row('Left', 'src'))
+  expect(item('Extract')).toBeUndefined()
+  await click(item('Compress'))
+  expect(field('Archive name').value).toBe('me')
+  await fill(field('Archive name'), 'old')
+  expect(button('Compress').disabled).toBe(true)
+  await click(field('Replace it'))
+  await click(button('Compress'))
+  expect(api.compressServerFiles).toHaveBeenCalledWith('web', '/home/me', expect.arrayContaining(['b.txt', 'src']), '/home/me', 'old.zip', true)
+})
+
+it('extracts into a new folder, elsewhere when wanted', async () => {
+  DISK['/home/me'] = [entry('src.tar.gz'), dir('src')]
+  await show()
+  mocked.extractServerArchive.mockResolvedValue(transfer({ kind: 'extract' }))
+  await click(row('Left', 'src.tar.gz'))
+  await menu(row('Left', 'src.tar.gz'))
+  await click(item('Extract'))
+  expect(field('New folder').value).toBe('src-2')
+  await click(button('Browse'))
+  await click(labelled(dialog(), 'src'))
+  await fill(field('New folder'), 'out')
+  await click(button('Extract'))
+  expect(api.extractServerArchive).toHaveBeenCalledWith('web', '/home/me', 'src.tar.gz', '/home/me/src', 'out')
+})
+
+it('copies paths of one and of several items', async () => {
+  expect(relativePath('/home/me', '/home/me/a b/c')).toBe('a b/c')
+  expect(relativePath('/home/me', '/etc/hosts')).toBe('../../etc/hosts')
+  expect(relativePath('C:/Users/me', 'D:/x')).toBe('D:/x')
+  expect(pathsOf('pathAbsolute', 'C:/Users', '', ['a'])).toEqual(['C:\\Users\\a'])
+  expect(pathsOf('pathAbsolute', '/', '/root', ["it's $x; y"])).toEqual(["/it's $x; y"])
+  expect(pathsOf('pathParent', '/root/snap', '/root', ['a', 'b'])).toEqual(['/root/snap'])
+  await show()
+  await act(async () => useServerFiles.getState().go('left', '/home/me/src'))
+  await click(row('Left', 'main.go'))
+  await menu(row('Left', 'main.go'))
+  await act(async () => {
+    item('Copy Path').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    await new Promise((r) => setTimeout(r, 50))
+  })
+  await click(item('Copy Relative Path'))
+  expect(ClipboardSetText).toHaveBeenCalledWith('src/main.go')
+})
+
+it('orders the Actions dropdown and enables only what the selection allows', () => {
+  const list = (...args: Parameters<typeof actionsMenu>) => actionsMenu(...args).map((e) => (e === '-' ? e : 'command' in e ? e.command : e.label))
+  expect(list([entry('a')], 'x', false)).toEqual([
+    'copy', 'compress', 'Copy Path', '-', 'newFolder', 'newFile', 'uploadFiles', 'uploadFolders', 'download', '-', 'permissions', 'refresh',
+  ])
+  expect(list([entry('a.tgz')], 'x', false)).toContain('extract')
+  expect(list([dir('a.zip')], 'x', false)).not.toContain('extract')
+  expect(actionsMenu([], 'x', false).flatMap((e) => (e !== '-' && e.disabled ? [e.label] : []))).toEqual([
+    'Copy to target directory', 'Compress…', 'Copy Path', 'Download…', 'Edit Permissions',
+  ])
 })
 
 it('connects a lost server before retrying, and reads the changed folder again', async () => {

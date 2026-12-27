@@ -264,8 +264,28 @@ func (a *App) RenameServerFile(id, dir, name, newName string) error {
 	return a.servers.RenameFile(a.ctx, id, dir, name, newName)
 }
 
-func (a *App) SetServerFileMode(id, dir string, names []string, perm uint32) error {
-	return a.servers.SetFileMode(a.ctx, id, dir, names, perm)
+// ServerFileAccess reads who owns files, and the users and groups there are.
+func (a *App) ServerFileAccess(id, dir string, names []string) (servers.FileAccess, error) {
+	return a.servers.ReadAccess(a.ctx, id, dir, names)
+}
+
+func (a *App) ChangeServerFileAccess(id, dir string, names []string, change servers.AccessChange) error {
+	return a.servers.ChangeAccess(a.ctx, id, dir, names, change)
+}
+
+// CountServerTree can take some seconds.
+func (a *App) CountServerTree(id, dir string, names []string) (servers.TreeCount, error) {
+	return a.servers.CountTree(a.ctx, id, dir, names)
+}
+
+// CompressServerFiles and ExtractServerArchive return at once and report
+// through servers:transfer events.
+func (a *App) CompressServerFiles(id, dir string, names []string, toDir, archive string, replace bool) (servers.Transfer, error) {
+	return a.servers.CompressFiles(a.ctx, id, dir, names, toDir, archive, replace)
+}
+
+func (a *App) ExtractServerArchive(id, dir, name, toDir, folder string) (servers.Transfer, error) {
+	return a.servers.ExtractArchive(a.ctx, id, dir, name, toDir, folder)
 }
 
 func (a *App) ReadServerTextFile(id, file string) (servers.TextFile, error) {

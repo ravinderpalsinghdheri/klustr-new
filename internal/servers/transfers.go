@@ -51,9 +51,12 @@ type TransferRequest struct {
 	ToID       string   `json:"toId"`
 	ToDir      string   `json:"toDir"`
 	OnConflict string   `json:"onConflict"`
+	// Archive is the new file of a compression or the new folder of an
+	// extraction, in ToDir.
+	Archive string `json:"archive,omitempty"`
 }
 
-// Transfer is a copy or a deletion, as the frontend shows it.
+// Transfer is a copy, a deletion or work on an archive, as the frontend shows it.
 type Transfer struct {
 	ID       string          `json:"id"`
 	Kind     string          `json:"kind"`
@@ -62,16 +65,18 @@ type Transfer struct {
 	ToName   string          `json:"toName"`
 	State    string          `json:"state"`
 	// Counting is set until the size of the whole transfer is known.
-	Counting       bool     `json:"counting"`
-	Error          string   `json:"error"`
-	Problems       []string `json:"problems"`
-	Current        string   `json:"current"`
-	DoneBytes      int64    `json:"doneBytes"`
-	TotalBytes     int64    `json:"totalBytes"`
-	DoneItems      int      `json:"doneItems"`
-	TotalItems     int      `json:"totalItems"`
-	SkippedItems   int      `json:"skippedItems"`
-	BytesPerSecond int64    `json:"bytesPerSecond"`
+	Counting bool     `json:"counting"`
+	Error    string   `json:"error"`
+	Problems []string `json:"problems"`
+	// Note is something the user should know about how it is done.
+	Note           string `json:"note,omitempty"`
+	Current        string `json:"current"`
+	DoneBytes      int64  `json:"doneBytes"`
+	TotalBytes     int64  `json:"totalBytes"`
+	DoneItems      int    `json:"doneItems"`
+	TotalItems     int    `json:"totalItems"`
+	SkippedItems   int    `json:"skippedItems"`
+	BytesPerSecond int64  `json:"bytesPerSecond"`
 	// SecondsLeft is -1 while unknown.
 	SecondsLeft int64  `json:"secondsLeft"`
 	StartedAt   string `json:"startedAt"`
@@ -398,7 +403,7 @@ func (m *Manager) addTransfer(ctx context.Context, kind string, r TransferReques
 		return Transfer{}, err
 	}
 	to := ""
-	if kind == TransferCopy {
+	if kind != TransferDelete {
 		if to, err = m.placeName(r.ToID); err != nil {
 			return Transfer{}, err
 		}
@@ -458,9 +463,12 @@ func (m *Manager) launch(ctx context.Context, t *transfer) Transfer {
 			}
 		}()
 		var err error
-		if info.Kind == TransferDelete {
+		switch info.Kind {
+		case TransferDelete:
 			err = m.runDelete(ctx, t, info.Request)
-		} else {
+		case TransferCompress, TransferExtract:
+			err = m.runArchive(ctx, t, info.Kind, info.Request)
+		default:
 			err = m.runCopy(ctx, t, info.Request)
 		}
 		close(stop)
@@ -558,7 +566,7 @@ func (m *Manager) RetryTransfer(ctx context.Context, id string) (Transfer, error
 		return Transfer{}, err
 	}
 	r := t.snapshot().Request
-	if r.ToID != "" || t.snapshot().Kind == TransferDelete {
+	if r.ToID != "" || t.snapshot().Kind != TransferCopy {
 		if err := m.assertWritable(); err != nil {
 			return Transfer{}, err
 		}

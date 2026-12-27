@@ -414,8 +414,10 @@ export type WebhookConfigurationInfo = Strict<kube.WebhookConfigurationInfo>
 export type WebhookSummary = Strict<kube.WebhookSummary>
 export type WorkloadHealth = Strict<kube.WorkloadHealth>
 export type WorkloadRevision = Strict<kube.WorkloadRevision>
+export type ServersAccessChange = Strict<servers.AccessChange>
 export type ServersCertificate = Strict<servers.Certificate>
 export type ServersDisk = Strict<servers.Disk>
+export type ServersFileAccess = Strict<servers.FileAccess>
 export type ServersFileEntry = Strict<servers.FileEntry>
 export type ServersFileLink = Strict<servers.FileLink>
 export type ServersFileListing = Strict<servers.FileListing>
@@ -426,6 +428,7 @@ export type ServersHostKey = Strict<servers.HostKey>
 export type ServersLinkEvent = Strict<servers.LinkEvent>
 export type ServersLinkFailure = Strict<servers.LinkFailure>
 export type ServersLocalKey = Strict<servers.LocalKey>
+export type ServersOwnedItem = Strict<servers.OwnedItem>
 export type ServersPackage = Strict<servers.Package>
 export type ServersPortCheck = Strict<servers.PortCheck>
 export type ServersRunbook = Strict<servers.Runbook>
@@ -436,6 +439,7 @@ export type ServersTask = Strict<servers.Task>
 export type ServersTextFile = Strict<servers.TextFile>
 export type ServersTransfer = Strict<servers.Transfer>
 export type ServersTransferRequest = Strict<servers.TransferRequest>
+export type ServersTreeCount = Strict<servers.TreeCount>
 export type ServersUpdates = Strict<servers.Updates>
 export type ShellInfo = Strict<shell.Info>
 export type ShellState = Strict<shell.State>
@@ -458,6 +462,7 @@ export const generatedApi = {
   certManagerCertificateRequestsFor: call(bindings.CertManagerCertificateRequestsFor),
   certManagerChallengesFor: call(bindings.CertManagerChallengesFor),
   certManagerOrdersFor: call(bindings.CertManagerOrdersFor),
+  changeServerFileAccess: call(bindings.ChangeServerFileAccess),
   checkForUpdate: call(bindings.CheckForUpdate),
   checkPort: call(bindings.CheckPort),
   checkServer: call(bindings.CheckServer),
@@ -467,8 +472,10 @@ export const generatedApi = {
   clipboardGetText: call(bindings.ClipboardGetText),
   clipboardSetText: call(bindings.ClipboardSetText),
   closeFileLink: call(bindings.CloseFileLink),
+  compressServerFiles: call(bindings.CompressServerFiles),
   cordonNode: call(bindings.CordonNode),
   countHiddenServerFiles: call(bindings.CountHiddenServerFiles),
+  countServerTree: call(bindings.CountServerTree),
   createServerFile: call(bindings.CreateServerFile),
   createServerFolder: call(bindings.CreateServerFolder),
   deleteArgoApplication: call(bindings.DeleteArgoApplication),
@@ -479,6 +486,7 @@ export const generatedApi = {
   drainNode: call(bindings.DrainNode),
   dryRunSaveResourceYAML: call(bindings.DryRunSaveResourceYAML),
   ensureCustomResourceWatch: call(bindings.EnsureCustomResourceWatch),
+  extractServerArchive: call(bindings.ExtractServerArchive),
   fetchMetricsServerManifest: call(bindings.FetchMetricsServerManifest),
   fileLinkHistory: call(bindings.FileLinkHistory),
   forgetServerHostKey: call(bindings.ForgetServerHostKey),
@@ -844,12 +852,12 @@ export const generatedApi = {
   sendExecInput: call(bindings.SendExecInput),
   sendLocalTerminalInput: call(bindings.SendLocalTerminalInput),
   sendServerTerminalInput: call(bindings.SendServerTerminalInput),
+  serverFileAccess: call(bindings.ServerFileAccess),
   setArgoApplicationAutomation: call(bindings.SetArgoApplicationAutomation),
   setCredentialMapping: call(bindings.SetCredentialMapping),
   setFluxResourceSuspended: call(bindings.SetFluxResourceSuspended),
   setKEDAScaledJobPaused: call(bindings.SetKEDAScaledJobPaused),
   setReadOnly: call(bindings.SetReadOnly),
-  setServerFileMode: call(bindings.SetServerFileMode),
   setServerGroups: call(bindings.SetServerGroups),
   setServerSecret: call(bindings.SetServerSecret),
   setServersReadOnly: call(bindings.SetServersReadOnly),

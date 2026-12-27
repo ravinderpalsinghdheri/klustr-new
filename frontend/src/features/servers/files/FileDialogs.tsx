@@ -1,68 +1,13 @@
-import { useEffect, useEffectEvent, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { api, type ServersHiddenItems, type ServersTransferRequest } from '@/lib/api'
 import type { FileEntry } from '@/store/serverFiles'
 import { LabeledField } from '../parts'
+import { FormDialog } from './FormDialog'
 import { isFolder, isSystemPath, nameProblem, plural, type Place } from './fileInfo'
-
-function FormDialog({
-  title, description, action, destructive, disabled, onSubmit, onClose, children,
-}: {
-  title: string
-  description: ReactNode
-  action: string
-  destructive?: boolean
-  disabled?: boolean
-  onSubmit: () => Promise<unknown>
-  onClose: () => void
-  children?: ReactNode
-}) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    if (busy || disabled) return
-    setBusy(true)
-    setError(null)
-    try {
-      await onSubmit()
-      onClose()
-    } catch (err) {
-      setError(String(err))
-      setBusy(false)
-    }
-  }
-  return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent>
-        <form onSubmit={submit} className="grid min-w-0 gap-4">
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
-            <DialogDescription className="break-words">{description}</DialogDescription>
-          </DialogHeader>
-          {children}
-          {error && (
-            <p role="alert" className="text-xs break-words text-destructive">
-              {error}
-            </p>
-          )}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
-              Cancel
-            </Button>
-            <Button type="submit" variant={destructive ? 'destructive' : 'default'} disabled={busy || disabled}>
-              {action}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
 
 export function NameDialog({
   title, action, dir, initial = '', taken, onSubmit, onClose,
@@ -146,69 +91,6 @@ export function DeleteDialog({
           <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
         </LabeledField>
       )}
-    </FormDialog>
-  )
-}
-
-const WHO = ['Owner', 'Group', 'Others']
-const WHAT = ['Read', 'Write', 'Execute']
-
-export function PermissionsDialog({
-  entries, onSubmit, onClose,
-}: {
-  entries: FileEntry[]
-  onSubmit: (perm: number) => Promise<unknown>
-  onClose: () => void
-}) {
-  const octal = (perm: number) => perm.toString(8).padStart(3, '0')
-  const [text, setText] = useState(octal(entries[0].perm))
-  const valid = /^[0-7]{3,4}$/.test(text)
-  const perm = valid ? parseInt(text, 8) : 0
-  return (
-    <FormDialog
-      title="Edit permissions"
-      description={entries.length === 1 ? entries[0].name : `${plural(entries.length)}, starting from ${entries[0].name}`}
-      action="Apply"
-      disabled={!valid}
-      onSubmit={() => onSubmit(perm)}
-      onClose={onClose}
-    >
-      <table className="w-full text-xs">
-        <thead>
-          <tr className="text-muted-foreground">
-            <th />
-            {WHAT.map((what) => <th key={what} className="py-1 font-medium">{what}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {WHO.map((who, i) => (
-            <tr key={who} className="border-t border-border">
-              <th className="py-1.5 text-left font-medium">{who}</th>
-              {WHAT.map((what, j) => {
-                const bit = 1 << (8 - i * 3 - j)
-                return (
-                  <td key={what} className="text-center">
-                    <Checkbox
-                      aria-label={`${who} ${what.toLowerCase()}`}
-                      checked={(perm & bit) !== 0}
-                      disabled={!valid}
-                      onChange={() => setText(octal(perm ^ bit))}
-                    />
-                  </td>
-                )
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <LabeledField label="As a number" note="Only the selected items change, not what is inside a folder.">
-        <Input
-          value={text}
-          onChange={(e) => setText(e.target.value.replace(/[^0-7]/g, '').slice(0, 4))}
-          inputMode="numeric"
-          className="w-24 font-mono text-xs md:text-xs"
-        />
-      </LabeledField>
     </FormDialog>
   )
 }

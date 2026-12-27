@@ -91,6 +91,10 @@ export function CertManagerOrdersFor(contextName: string, $namespace: string, re
     return $Call.ByID(3394505266, contextName, $namespace, requestName);
 }
 
+export function ChangeServerFileAccess(id: string, dir: string, names: string[] | null, change: servers$0.AccessChange): $CancellablePromise<void> {
+    return $Call.ByID(571255890, id, dir, names, change);
+}
+
 export function CheckForUpdate(): $CancellablePromise<update$0.Result> {
     return $Call.ByID(2069368719);
 }
@@ -136,6 +140,14 @@ export function CloseFileLink(id: string): $CancellablePromise<servers$0.FileLin
     return $Call.ByID(2824064021, id);
 }
 
+/**
+ * CompressServerFiles and ExtractServerArchive return at once and report
+ * through servers:transfer events.
+ */
+export function CompressServerFiles(id: string, dir: string, names: string[] | null, toDir: string, archive: string, replace: boolean): $CancellablePromise<servers$0.Transfer> {
+    return $Call.ByID(3652757049, id, dir, names, toDir, archive, replace);
+}
+
 export function CordonNode(contextName: string, nodeName: string, cordon: boolean): $CancellablePromise<void> {
     return $Call.ByID(2651019428, contextName, nodeName, cordon);
 }
@@ -146,6 +158,13 @@ export function CordonNode(contextName: string, nodeName: string, cordon: boolea
  */
 export function CountHiddenServerFiles(id: string, dir: string, names: string[] | null): $CancellablePromise<servers$0.HiddenItems> {
     return $Call.ByID(3637485174, id, dir, names);
+}
+
+/**
+ * CountServerTree can take some seconds.
+ */
+export function CountServerTree(id: string, dir: string, names: string[] | null): $CancellablePromise<servers$0.TreeCount> {
+    return $Call.ByID(2942437407, id, dir, names);
 }
 
 export function CreateServerFile(id: string, dir: string, name: string): $CancellablePromise<void> {
@@ -197,6 +216,10 @@ export function DryRunSaveResourceYAML(contextName: string, original: string, ed
 
 export function EnsureCustomResourceWatch(contextName: string, group: string, version: string, resource: string): $CancellablePromise<void> {
     return $Call.ByID(1323314391, contextName, group, version, resource);
+}
+
+export function ExtractServerArchive(id: string, dir: string, name: string, toDir: string, folder: string): $CancellablePromise<servers$0.Transfer> {
+    return $Call.ByID(2250894557, id, dir, name, toDir, folder);
 }
 
 export function FetchMetricsServerManifest(): $CancellablePromise<string> {
@@ -1702,6 +1725,13 @@ export function SendServerTerminalInput(sessionID: string, data: string): $Cance
     return $Call.ByID(2052979468, sessionID, data);
 }
 
+/**
+ * ServerFileAccess reads who owns files, and the users and groups there are.
+ */
+export function ServerFileAccess(id: string, dir: string, names: string[] | null): $CancellablePromise<servers$0.FileAccess> {
+    return $Call.ByID(1735594098, id, dir, names);
+}
+
 export function SetArgoApplicationAutomation(contextName: string, $namespace: string, name: string, enabled: boolean): $CancellablePromise<void> {
     return $Call.ByID(58950635, contextName, $namespace, name, enabled);
 }
@@ -1725,10 +1755,6 @@ export function SetKEDAScaledJobPaused(contextName: string, $namespace: string, 
  */
 export function SetReadOnly(name: string, readOnly: boolean): $CancellablePromise<void> {
     return $Call.ByID(3725750725, name, readOnly);
-}
-
-export function SetServerFileMode(id: string, dir: string, names: string[] | null, perm: number): $CancellablePromise<void> {
-    return $Call.ByID(3834276305, id, dir, names, perm);
 }
 
 export function SetServerGroups(serverID: string, groupIDs: string[] | null): $CancellablePromise<void> {

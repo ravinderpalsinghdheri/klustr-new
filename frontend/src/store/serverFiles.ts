@@ -37,6 +37,8 @@ export type Pane = {
   serverId: string | null
   // '' until the first listing says where the user's home is.
   path: string
+  // What that first listing said.
+  home: string
   entries: FileEntry[]
   loaded: boolean
   loading: boolean
@@ -51,7 +53,7 @@ export type Pane = {
 }
 
 const EMPTY: Pane = {
-  serverId: null, path: '', entries: [], loaded: false, loading: false, error: null, back: [], forward: [],
+  serverId: null, path: '', home: '', entries: [], loaded: false, loading: false, error: null, back: [], forward: [],
   selected: [], anchor: null, query: '', sort: { key: 'name', desc: false },
 }
 
@@ -131,6 +133,7 @@ export const useServerFiles = create<State>((set, get) => {
         query: same ? pane.query : '',
         ...arrive(pane),
         path: listing.path,
+        home: path === '' ? listing.path : pane.home,
         entries: listing.entries,
         loaded: true,
         loading: false,

@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronRight, ChevronsUpDown, CornerLeftUp, Eye, EyeOff, Monitor, RefreshCw,
-  Server as ServerIcon, X,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronRight, ChevronsUpDown, CornerLeftUp, Ellipsis, Eye, EyeOff, Monitor,
+  RefreshCw, Server as ServerIcon, X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -9,7 +9,8 @@ import {
   ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger,
 } from '@/components/ui/context-menu'
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent,
+  DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { formatTimestamp } from '@/lib/time'
 import { cn } from '@/lib/utils'
@@ -21,7 +22,7 @@ import { connectionHealth, formatBytes, isReachable } from '../health'
 import { OptionSelect } from '../OptionSelect'
 import { FilterInput, HealthLabel } from '../parts'
 import { crumbs, fileLook, filterEntries, isFolder, isRoot, parentPath, placeKind, placeOf, plural, sortEntries } from './fileInfo'
-import { openCommand, paneMenu, type Command, type MenuEntry } from './paneActions'
+import { actionsMenu, openCommand, paneMenu, type Command, type MenuEntry } from './paneActions'
 
 const ROW = 33
 // Shorter lists are drawn whole; the rest only around what is in view.
@@ -108,7 +109,8 @@ function TransferTools({ side, onCommand }: Pick<Props, 'side' | 'onCommand'>) {
   const readOnly = useUIStore((s) => s.globalReadOnly)
   const target = useTarget(side)
   const selected = pane.entries.filter((e) => pane.selected.includes(e.name))
-  const menu = paneMenu(selected, target, readOnly, placeKind(pane.serverId))
+  const kind = placeKind(pane.serverId)
+  const menu = paneMenu(selected, target, readOnly, kind)
   const tools = (['newFolder', 'rename', 'delete', 'copy'] as Command[]).flatMap((c) => menu.filter((i) => i !== '-' && 'command' in i && i.command === c))
   return (
     <>
@@ -116,10 +118,17 @@ function TransferTools({ side, onCommand }: Pick<Props, 'side' | 'onCommand'>) {
       <HiddenButton side={side} />
       {tools.map((i) =>
         i === '-' || !('command' in i) ? null : i.command === 'copy' ? (
-          <Button key="copy" size="sm" className="text-xs" disabled={i.disabled} onClick={() => onCommand(side, 'copy', selected)}>
-            <i.icon />
-            {i.label}
-          </Button>
+          <Fragment key="copy">
+            <ActionsMenu entries={actionsMenu(selected, target, readOnly, kind)} onCommand={(c) => onCommand(side, c, selected)}>
+              <Button variant="ghost" size="icon-xs" aria-label="Actions" title="Actions">
+                <Ellipsis />
+              </Button>
+            </ActionsMenu>
+            <Button size="sm" className="text-xs" disabled={i.disabled} onClick={() => onCommand(side, 'copy', selected)}>
+              <i.icon />
+              {i.label}
+            </Button>
+          </Fragment>
         ) : (
           <Button key={i.command} variant="ghost" size="icon-xs" aria-label={i.label} title={i.label} disabled={i.disabled} onClick={() => onCommand(side, i.command, selected)}>
             <i.icon />
@@ -185,35 +194,53 @@ function PaneTools({ side, onCommand }: Pick<Props, 'side' | 'onCommand'>) {
   const readOnly = useUIStore((s) => s.globalReadOnly)
   const target = useTarget(side)
   const selected = pane.entries.filter((e) => pane.selected.includes(e.name))
-  const wanted: Command[] = ['copy', 'newFolder', 'newFile', 'uploadFiles', 'uploadFolders', 'download']
-  const items = paneMenu(selected, target, readOnly).filter((i) => i !== '-' && 'command' in i && wanted.includes(i.command))
   return (
     <>
       <FilterInput value={pane.query} onChange={(query) => patch(side, { query, selected: [], anchor: null })} placeholder="Filter files" />
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm" className="text-xs">
-            Actions
-            <ChevronDown />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-auto min-w-44">
-          {items.map((i) =>
-            i === '-' || !('command' in i) ? null : (
-              <DropdownMenuItem key={i.command} disabled={i.disabled} onSelect={() => onCommand(side, i.command, selected)}>
-                <i.icon />
-                {i.label}
-              </DropdownMenuItem>
-            ),
-          )}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => onCommand(side, 'refresh', [])}>
-            <RefreshCw />
-            Refresh
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <ActionsMenu entries={actionsMenu(selected, target, readOnly)} onCommand={(c) => onCommand(side, c, selected)}>
+        <Button variant="outline" size="sm" className="text-xs">
+          Actions
+          <ChevronDown />
+        </Button>
+      </ActionsMenu>
     </>
+  )
+}
+
+function ActionsMenu({ entries, onCommand, children }: { entries: MenuEntry[]; onCommand: (command: Command) => void; children: React.ReactNode }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-auto min-w-44">
+        {entries.map((e, i) => {
+          if (e === '-') return <DropdownMenuSeparator key={i} />
+          if ('items' in e) {
+            return (
+              <DropdownMenuSub key={e.label}>
+                <DropdownMenuSubTrigger disabled={e.disabled} className="data-disabled:pointer-events-none data-disabled:opacity-50">
+                  <e.icon />
+                  {e.label}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  {e.items.map((s) => (
+                    <DropdownMenuItem key={s.command} onSelect={() => onCommand(s.command)}>
+                      <s.icon />
+                      {s.label}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            )
+          }
+          return (
+            <DropdownMenuItem key={e.command} disabled={e.disabled} onSelect={() => onCommand(e.command)}>
+              <e.icon />
+              {e.label}
+            </DropdownMenuItem>
+          )
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 

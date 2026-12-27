@@ -5,11 +5,14 @@ import { EventsOn } from '@/lib/runtime'
 import { otherSide, useServerFiles, type FileEntry, type Side } from '@/store/serverFiles'
 import { useServersStore } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
-import { ConflictDialog, DeleteDialog, HiddenItemsDialog, NameDialog, PermissionsDialog } from './FileDialogs'
+import { CompressDialog, ExtractDialog } from './ArchiveDialogs'
+import { copyPaths } from './copyPath'
+import { ConflictDialog, DeleteDialog, HiddenItemsDialog, NameDialog } from './FileDialogs'
 import { isFolder, joinPath, placeKind, placeOf } from './fileInfo'
 import { FilePane } from './FilePane'
 import { ImageDialog, TextFileDialog } from './FileViewer'
-import type { Command } from './paneActions'
+import { isPathCommand, type Command } from './paneActions'
+import { PermissionsDialog } from './PermissionsDialog'
 import { TransferList } from './TransferList'
 
 type Shown = { command: Command; side: Side; entries: FileEntry[] }
@@ -96,6 +99,7 @@ export function FileWorkspace({ pair, children }: { pair: [Side, Side]; children
       if (command === 'open') await go(side, joinPath(pane.path, entries[0].name))
       else if (command === 'refresh') await refresh(side)
       else if (command === 'copy') copy(side)
+      else if (isPathCommand(command)) await copyPaths(command, pane.path, pane.home, entries.map((e) => e.name))
       else if (command === 'uploadFiles' || command === 'uploadFolders') upload(side, await api.pickUploads(command === 'uploadFolders'), command === 'uploadFolders')
       else if (command === 'download') {
         const toDir = await api.pickDownloadFolder()
@@ -152,6 +156,7 @@ function CommandDialog({ command, side, entries, onClose }: Shown & { onClose: (
   const readOnly = useUIStore((s) => s.globalReadOnly)
   const refresh = () => void useServerFiles.getState().refresh(side)
   if (!server) return null
+  const where = server.id ? server.name : 'this computer'
   const taken = all.map((e) => e.name)
   const common = { dir: path, onClose }
   switch (command) {
@@ -182,11 +187,16 @@ function CommandDialog({ command, side, entries, onClose }: Shown & { onClose: (
     case 'permissions':
       return (
         <PermissionsDialog
+          {...common}
+          server={server}
           entries={entries}
-          onSubmit={(perm) => api.setServerFileMode(server.id, path, entries.map((e) => e.name), perm).finally(refresh)}
-          onClose={onClose}
+          onDone={refresh}
         />
       )
+    case 'compress':
+      return <CompressDialog {...common} serverId={server.id} where={where} all={all} entries={entries} onStarted={track} />
+    case 'extract':
+      return <ExtractDialog {...common} serverId={server.id} where={where} all={all} entry={entries[0]} onStarted={track} />
     case 'image':
       return <ImageDialog {...common} server={server} name={entries[0].name} />
     default:
