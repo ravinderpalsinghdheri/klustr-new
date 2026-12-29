@@ -1,3 +1,4 @@
+#
 <p align="center">
   <img src="build/appicon.png" width="128" alt="Klustr">
 </p>
