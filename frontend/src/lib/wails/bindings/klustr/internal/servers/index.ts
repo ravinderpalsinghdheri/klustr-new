@@ -22,6 +22,7 @@ export type {
     OwnedItem,
     Package,
     PortCheck,
+    PublicIP,
     Runbook,
     Server,
     Service,

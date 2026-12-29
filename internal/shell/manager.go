@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"klustr/internal/audit"
 	"klustr/internal/servers"
 )
 
@@ -93,6 +94,36 @@ type Manager struct {
 	mu       sync.Mutex
 	sessions map[string]*session
 	counter  int
+
+	// recorder and describe record the connections; without a recorder
+	// nothing is.
+	recorder *audit.Recorder
+	describe func(s servers.Server, by string, at time.Time) audit.Start
+}
+
+// SetRecorder makes the manager record its connections in r. describe fills in
+// what the history shows about a server, such as its environment.
+func (m *Manager) SetRecorder(r *audit.Recorder, describe func(s servers.Server, by string, at time.Time) audit.Start) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.recorder, m.describe = r, describe
+}
+
+// begin starts the record of a connection to s. Every Dedicated Shell
+// connection is one the user asked for.
+func (m *Manager) begin(s servers.Server, at time.Time) *audit.Session {
+	m.mu.Lock()
+	r, describe := m.recorder, m.describe
+	m.mu.Unlock()
+	if r == nil {
+		return nil
+	}
+	start := audit.Start{ServerID: s.ID, ServerName: s.Name, Host: s.Host, Port: s.Port, RemoteUser: s.User, InitiatedBy: audit.ByUser, At: at}
+	if describe != nil {
+		start = describe(s, audit.ByUser, at)
+	}
+	start.Type = audit.TypeDedicated
+	return r.Begin(start)
 }
 
 func NewManager(events Events) *Manager {
@@ -200,7 +231,7 @@ func (m *Manager) Shutdown() {
 	m.sessions = map[string]*session{}
 	m.mu.Unlock()
 	for _, s := range sessions {
-		s.close()
+		s.closeFor("Nemesis was closed")
 	}
 }
 

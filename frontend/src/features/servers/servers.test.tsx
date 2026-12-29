@@ -18,6 +18,7 @@ import { PowerDialog } from './PowerDialog'
 import { ServerDialog } from './ServerDialog'
 import { ServersApp, ServersStatusBar } from './ServersApp'
 import { ServersSidebar } from './ServersSidebar'
+import { usePublicIP } from './publicIP'
 import { SessionDrawer } from './SessionDrawer'
 import { TelnetView } from './TelnetView'
 import { WorkspaceSwitch } from './WorkspaceSwitch'
@@ -43,6 +44,8 @@ Element.prototype.scrollIntoView = vi.fn()
 const ui = useUIStore.getState()
 const initial = useServersStore.getState()
 const mocked = api as unknown as Record<string, ReturnType<typeof vi.fn>>
+const publicIPInitial = usePublicIP.getState()
+const PUBLIC = { ip: '198.51.100.20', family: 'IPv4', source: 'api.ipify.org', checkedAt: '2026-12-29T09:00:00Z', error: '' }
 
 const server = (id: string, over: Partial<Server> = {}) =>
   model<Server>({
@@ -65,6 +68,8 @@ beforeEach(() => {
   useServersStore.setState(initial, true)
   useTablePrefs.setState({ byKind: {} })
   for (const fn of Object.values(mocked)) fn.mockReset().mockResolvedValue([])
+  usePublicIP.setState(publicIPInitial, true)
+  mocked.publicIP.mockResolvedValue(PUBLIC)
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -599,7 +604,7 @@ it('has no page for SSH sessions, which the terminal panel starts itself', async
   useServersStore.setState({ servers: [server('a')], loaded: true, status: { a: reading() } })
   await render(<><ServersSidebar /><SessionDrawer /></>)
   expect([...container.querySelectorAll('nav button')].map((b) => b.querySelector('span')?.textContent)).toEqual([
-    'Servers', 'All servers', 'Server Groups', 'File manager', 'Services', 'Updates', 'Telnet', 'Runbooks', 'Keys and access',
+    'Servers', 'All servers', 'Server Groups', 'File manager', 'Services', 'Updates', 'Telnet', 'Runbooks', 'Keys and access', 'Logs',
   ])
   act(() => useServersStore.getState().setDrawerOpen(true))
   expect(useServersStore.getState().drawerOpen).toBe(false)
@@ -631,17 +636,23 @@ it('folds the navigation group and lays the details out like the cluster side', 
   expect(container.querySelectorAll('tbody tr')).toHaveLength(2)
 })
 
-it('shows below the address both ends of the connection on the client side', async () => {
+it('shows the remote end, then this computer’s public and LAN addresses', async () => {
   useServersStore.setState({
     servers: [server('web')], loaded: true, selectedId: 'web', status: { web: reading({ connectedFrom: '203.0.113.7', lanIP: '192.168.1.100' }) },
   })
   await render(<AllServersView />)
   const connection = () => [...container.querySelectorAll('aside section')].at(-1)!.textContent
-  expect(connection()).toContain('me@10.0.0.3Connected From203.0.113.7SSH Port22Local System LAN IP192.168.1.100')
+  expect(connection()).toContain('Remote Userme' + 'Remote Address10.0.0.3SSH Port22Public IP Address198.51.100.20Local System (LAN) IP192.168.1.100')
+  // What the server saw is not shown as this computer's public address.
+  expect(connection()).not.toContain('203.0.113.7')
+  expect(mocked.publicIP).toHaveBeenCalledTimes(1)
+  expect(mocked.publicIP).toHaveBeenCalledWith(false)
   await act(async () => useServersStore.setState({ status: { web: reading({ connectedFrom: '198.51.100.4', lanIP: '10.0.0.5' }) } }))
-  expect(connection()).toContain('Connected From198.51.100.4SSH Port22Local System LAN IP10.0.0.5')
+  expect(connection()).toContain('SSH Port22Public IP Address198.51.100.20Local System (LAN) IP10.0.0.5')
   await act(async () => useServersStore.setState({ status: { web: reading({ state: 'disconnected', connectedFrom: '', lanIP: '' }) } }))
-  expect(connection()).toContain('Connected FromUnknownSSH Port22Local System LAN IPUnknown')
+  expect(connection()).toContain('SSH Port22Public IP Address198.51.100.20Local System (LAN) IPUnknown')
+  // Kept, not asked again on every reading.
+  expect(mocked.publicIP).toHaveBeenCalledTimes(1)
 })
 
 it('alerts about a server that goes away, checks it again, and drops the alert once it is back', async () => {
@@ -818,7 +829,7 @@ it('lists every server whatever its group, and leaves groups out of the details'
   await render(<AllServersView />)
   expect([...container.querySelectorAll('tbody tr')].map((r) => r.lastElementChild!.textContent)).toEqual(['Live', 'Ungrouped'])
   const connection = [...container.querySelectorAll('aside section')].at(-1)!
-  expect(connection.textContent).toMatch(/Last updated.*Address.*Connected From.*SSH Port.*Local System LAN IP.*Role.*Tags/)
+  expect(connection.textContent).toMatch(/Last Updated.*Remote User.*Remote Address.*SSH Port.*Public IP Address.*Local System \(LAN\) IP.*Role.*Tags/)
   expect(connection.textContent).not.toMatch(/Group|Live/)
 })
 
@@ -859,16 +870,16 @@ it('shows updates and a due reboot in the details, not as a filter', async () =>
   expect(container.textContent).not.toContain('Needs Updates')
 })
 
-it('shows the saved SSH port between the client address and the LAN address', async () => {
+it('shows the saved SSH port directly beneath the remote address', async () => {
   useServersStore.setState({ servers: [server('web')], loaded: true, selectedId: 'web', status: { web: reading() } })
   await render(<AllServersView />)
   const connection = () => [...container.querySelectorAll('aside section')].find((x) => x.querySelector('h3')?.textContent === 'Connection')!.textContent
-  expect(connection()).toMatch(/Connected From.*SSH Port22Local System LAN IP/)
+  expect(connection()).toContain('Remote Address10.0.0.3SSH Port22Public IP Address')
   await act(async () => useServersStore.setState({ servers: [server('web', { port: 2222 })] }))
-  expect(connection()).toContain('SSH Port2222Local System LAN IP')
+  expect(connection()).toContain('Remote Address10.0.0.3SSH Port2222Public IP Address')
 })
 
-it('copies the address, client address, port and LAN address each on its own', async () => {
+it('copies the remote address, port, public IP and LAN address each on its own', async () => {
   const writeText = vi.fn().mockResolvedValue(undefined)
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
   useServersStore.setState({
@@ -878,12 +889,12 @@ it('copies the address, client address, port and LAN address each on its own', a
   await render(<AllServersView />)
   const copies = () => [...container.querySelectorAll<HTMLButtonElement>('aside section:last-of-type button[title=Copy]')]
   for (const copy of copies()) await click(copy)
-  expect(writeText.mock.calls.flat()).toEqual(['me@10.0.0.3', '203.0.113.7', '22', '192.168.1.100'])
+  expect(writeText.mock.calls.flat()).toEqual(['10.0.0.3', '22', '198.51.100.20', '192.168.1.100'])
 
   await act(async () => useServersStore.setState({ servers: [server('web', { port: 2222 })], status: { web: reading({ connectedFrom: '', lanIP: '' }) } }))
   writeText.mockClear()
   for (const copy of copies()) await click(copy)
-  expect(writeText.mock.calls.flat()).toEqual(['me@10.0.0.3:2222', '2222'])
+  expect(writeText.mock.calls.flat()).toEqual(['10.0.0.3', '2222', '198.51.100.20'])
 })
 
 it('copies the IP of a row without opening its server', async () => {
@@ -1004,4 +1015,21 @@ it('lists updates again once the packages of a server changed, or after a failur
   expect(await check('2')).toBe(3)
   expect(useServersStore.getState().updates.web.error).toBeNull()
   expect(await check('2')).toBe(3)
+})
+
+it('says Not Available when no public IP service answers, and asks again on Refresh Now', async () => {
+  mocked.publicIP.mockResolvedValue({ ip: '', family: '', source: '', checkedAt: '2026-12-29T09:00:00Z', error: 'No public IP service answered (api.ipify.org: timeout)' })
+  useServersStore.setState({ servers: [server('web')], loaded: true, selectedId: 'web', status: { web: reading({ connectedFrom: '203.0.113.7', lanIP: '192.168.1.100' }) } })
+  await render(<AllServersView />)
+  const connection = () => [...container.querySelectorAll('aside section')].find((x) => x.querySelector('h3')?.textContent === 'Connection')!
+  expect(connection().textContent).toContain('Public IP AddressNot AvailableLocal System (LAN) IP192.168.1.100')
+  expect(connection().textContent).not.toContain('203.0.113.7')
+  expect(connection().querySelector('[title*="api.ipify.org: timeout"]')).not.toBeNull()
+  mocked.publicIP.mockResolvedValue(PUBLIC)
+  mocked.checkServer.mockResolvedValue(reading({ connectedFrom: '203.0.113.7', lanIP: '192.168.1.100' }))
+  mocked.checkServerUpdates.mockResolvedValue({ packages: [] })
+  await click(button('Refresh Now')!)
+  expect(mocked.publicIP).toHaveBeenLastCalledWith(true)
+  expect(connection().textContent).toContain('Public IP Address198.51.100.20')
+  expect(connection().querySelector('[title*="not necessarily your ISP"]')).not.toBeNull()
 })

@@ -12,6 +12,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"klustr/internal/audit"
 )
 
 // errReadOnly mirrors the guard internal/kube applies to a context: an
@@ -34,6 +36,8 @@ type Manager struct {
 	tasks    []*task
 	onTask   func(Task)
 	onConn   func(serverID string)
+	// audit records the connections; nil records nothing.
+	audit *audit.Recorder
 
 	links  map[string]*fileLink
 	onLink func(FileLink)
@@ -217,7 +221,7 @@ func (m *Manager) Update(s Server) (Server, error) {
 	if stale != nil {
 		m.dropAllLinks(s.ID)
 		m.terminals.stopServer(s.ID)
-		stale.close()
+		stale.closeFor("The server's connection settings were changed")
 	}
 	return s, nil
 }
@@ -252,7 +256,7 @@ func (m *Manager) Remove(id string) error {
 	m.history.forget(id)
 	m.terminals.stopServer(id)
 	if c != nil {
-		c.close()
+		c.closeFor("The server was removed from Nemesis")
 	}
 	return nil
 }
@@ -368,7 +372,7 @@ func (m *Manager) Shutdown() {
 		t.cancel()
 	}
 	for _, c := range conns {
-		c.close()
+		c.closeFor("Nemesis was closed")
 	}
 }
 

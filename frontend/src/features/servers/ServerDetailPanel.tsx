@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { Download, FolderSync, Maximize2, Minimize2, Pencil, Power, RefreshCcw, RotateCw, ScrollText, SquareTerminal, Trash2, X } from 'lucide-react'
+import { Download, FolderSync, History, Maximize2, Minimize2, Pencil, Power, RefreshCcw, RotateCw, ScrollText, SquareTerminal, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -19,6 +19,7 @@ import { ConnectionButton } from './ConnectionButton'
 import { DetailCards, LayoutControls } from './DetailCards'
 import { LogsDialog } from './LogsDialog'
 import { PowerDialog } from './PowerDialog'
+import { PUBLIC_IP_NOTE, usePublicIP } from './publicIP'
 import { SERVICE_STATE } from './serviceState'
 
 type OpenDialog = 'logs' | 'reboot' | 'shutdown' | 'updates' | 'remove' | null
@@ -38,9 +39,13 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
     s.tasks.some((t) => t.serverId === server.id && t.title === INSTALL_TITLE && t.state === 'running'),
   )
   const lastRead = useServersStore((s) => s.lastRead[server.id])
+  const publicIP = usePublicIP((s) => s.value)
+  const loadPublicIP = usePublicIP((s) => s.load)
+  // Asked once, when a server's details first show; kept after that.
+  useEffect(() => void loadPublicIP(), [loadPublicIP])
   const readOnly = useUIStore((s) => s.globalReadOnly)
   const unmounted = useServersStore((s) => s.disks[server.id]?.gone) ?? []
-  const { select, check, load, openFiles, openSession, setView, dismissDisk } = useServersStore.getState()
+  const { select, check, load, openFiles, openLogs, openSession, setView, dismissDisk } = useServersStore.getState()
   const [dialog, setDialog] = useState<OpenDialog>(null)
   const [checking, setChecking] = useState(false)
   const online = isReachable(status)
@@ -106,15 +111,13 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
     services: status?.state === 'online' && <ServicesSection status={status} onShowAll={() => setView('services')} />,
     connection: (
       <Section title="Connection">
-        <Field label="Last updated">{formatReadTime(lastRead)}</Field>
-        <Field label="Address" mono>
-          <span className="allow-select">
-            <Copyable value={`${server.user}@${server.host}${server.port === 22 ? '' : `:${server.port}`}`} title="Copy" />
-          </span>
+        <Field label="Last Updated">{formatReadTime(lastRead)}</Field>
+        <Field label="Remote User" mono>
+          <span className="allow-select">{server.user}</span>
         </Field>
-        <Field label="Connected From" mono={!!status?.connectedFrom}>
-          <span title="The client address the server sees this SSH connection come from">
-            {status?.connectedFrom ? <Copyable value={status.connectedFrom} title="Copy" /> : 'Unknown'}
+        <Field label="Remote Address" mono>
+          <span className="allow-select">
+            <Copyable value={server.host} title="Copy" />
           </span>
         </Field>
         <Field label="SSH Port" mono>
@@ -122,7 +125,12 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
             <Copyable value={String(server.port)} title="Copy" />
           </span>
         </Field>
-        <Field label="Local System LAN IP" mono={!!status?.lanIP}>
+        <Field label="Public IP Address" mono={!!publicIP?.ip}>
+          <span title={publicIP?.ip ? `${PUBLIC_IP_NOTE} Found by ${publicIP.source}.` : publicIP?.error || PUBLIC_IP_NOTE}>
+            {publicIP?.ip ? <Copyable value={publicIP.ip} title="Copy" /> : publicIP ? 'Not Available' : 'Checking…'}
+          </span>
+        </Field>
+        <Field label="Local System (LAN) IP" mono={!!status?.lanIP}>
           <span title="This computer's own address on its Ethernet or Wi-Fi network">
             {status?.lanIP ? <Copyable value={status.lanIP} title="Copy" /> : 'Unknown'}
           </span>
@@ -190,6 +198,10 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
           <Button size="xs" variant="outline" disabled={!online} onClick={() => setDialog('logs')}>
             <ScrollText />
             View logs
+          </Button>
+          <Button size="xs" variant="outline" title="Who connected to this server, when and for how long" onClick={() => openLogs(server.id)}>
+            <History />
+            Connection history
           </Button>
           <Button size="xs" variant="outline" title="Transfer files over a connection of its own" onClick={() => openFiles(server.id)}>
             <FolderSync />

@@ -20,6 +20,7 @@ import { FilesView } from './files/FilesView'
 import { ServerTransferView } from './files/ServerTransferView'
 import { GroupsView } from './GroupsView'
 import { KeysView } from './KeysView'
+import { LogsView } from './logs/LogsView'
 import { RunbooksView } from './RunbooksView'
 import { ServersSidebar } from './ServersSidebar'
 import { ServicesView } from './ServicesView'
@@ -106,6 +107,7 @@ export function ServersApp() {
               {view === 'telnet' && <TelnetView visible={visible} />}
               {view === 'runbooks' && <RunbooksView />}
               {view === 'keys' && <KeysView />}
+              {view === 'logs' && <LogsView />}
             </main>
             <SessionDrawer />
           </div>

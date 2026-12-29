@@ -14,7 +14,7 @@ export type { Runbook, Server, ServerGroup, ServerStatus, ServerTask, ServerUpda
 // Live data and view state of the Servers workspace. It has a store of its own
 // so nothing here is mixed with, or reset along with, the cluster stores.
 
-export type ServersView = 'all' | 'groups' | 'files' | 'services' | 'updates' | 'telnet' | 'runbooks' | 'keys'
+export type ServersView = 'all' | 'groups' | 'files' | 'services' | 'updates' | 'telnet' | 'runbooks' | 'keys' | 'logs'
 
 export type SessionState = 'connecting' | 'connected' | 'disconnected'
 
@@ -67,6 +67,8 @@ type State = {
   view: ServersView
   // The server whose FTP / SFTP window covers the list.
   filesFor: string | null
+  // The server the Logs view opened for, null for all of them.
+  logsFor: string | null
   selectedId: string | null
   sessions: SSHSession[]
   activeSessionId: string | null
@@ -92,6 +94,8 @@ type State = {
   setTasks: (tasks: ServerTask[]) => void
   setView: (view: ServersView) => void
   openFiles: (serverId: string | null) => void
+  // Opens the connection history, of one server or of all.
+  openLogs: (serverId: string | null) => void
   select: (id: string | null) => void
   openSession: (serverId: string) => void
   closeSession: (id: string) => void
@@ -127,6 +131,7 @@ export const useServersStore = create<State>((set, get) => ({
   runbooks: [],
   view: 'all',
   filesFor: null,
+  logsFor: null,
   selectedId: null,
   sessions: [],
   activeSessionId: null,
@@ -289,8 +294,15 @@ export const useServersStore = create<State>((set, get) => ({
     set((s) => ({ tasks: tasks.map((t) => s.tasks.find((known) => known.id === t.id && known.state !== 'running') ?? t) })),
 
   // Asking for the list while the files cover it closes them.
-  setView: (view) => set((s) => ({ view, filesFor: view === 'all' && s.view === 'all' ? null : s.filesFor })),
+  setView: (view) =>
+    set((s) => ({
+      view,
+      filesFor: view === 'all' && s.view === 'all' ? null : s.filesFor,
+      // The Logs entry of the sidebar shows every server.
+      logsFor: view === 'logs' ? null : s.logsFor,
+    })),
   openFiles: (filesFor) => set(filesFor ? { view: 'all', filesFor } : { filesFor }),
+  openLogs: (logsFor) => set({ view: 'logs', logsFor }),
   // Details asked for from elsewhere must not open unseen, below the files.
   select: (selectedId) => set(selectedId ? { selectedId, filesFor: null } : { selectedId }),
 

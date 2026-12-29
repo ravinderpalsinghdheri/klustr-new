@@ -3,7 +3,22 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as audit$0 from "../internal/audit/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as databases$0 from "../internal/databases/models.js";
+
+/**
+ * AccessHistoryInfo tells the Logs view whether the connection history works
+ * and who it records as the user.
+ */
+export interface AccessHistoryInfo {
+    "available": boolean;
+    "error": string;
+    "user": string;
+    "path": string;
+    "health": audit$0.Health;
+}
 
 /**
  * DatabasesOverview is everything the workspace shows at once.

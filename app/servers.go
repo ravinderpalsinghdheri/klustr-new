@@ -416,3 +416,9 @@ func WatchFileDrops(window *application.WebviewWindow) {
 		}
 	})
 }
+
+// PublicIP is the address internet services see this computer's traffic come
+// from, asked of an HTTPS service and kept a while. force asks again.
+func (a *App) PublicIP(force bool) servers.PublicIP {
+	return a.publicIP.Get(context.Background(), force)
+}

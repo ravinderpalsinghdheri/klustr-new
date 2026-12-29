@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"klustr/internal/audit"
+
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -70,6 +72,8 @@ type conn struct {
 	// held is set by Disconnect: nothing touches the server until the user
 	// connects again. It implies loggedOut.
 	held bool
+	// audit records the live connection.
+	audit *audit.Session
 	// received counts the bytes the live connection has brought in.
 	received *atomic.Int64
 	// opened, when set, sees the raw connection before SSH begins, and banner
@@ -111,6 +115,9 @@ func (c *conn) traffic() *atomic.Int64 {
 // a server they logged out of.
 type background struct{}
 
+// userAsked marks a background call the user started, such as a retry.
+type userAsked struct{}
+
 var errLoggedOut = errors.New("logged out")
 
 func (c *conn) unblock() {
@@ -132,7 +139,9 @@ func (c *conn) ended() bool {
 	return c.held || c.closed
 }
 
-func (c *conn) close() {
+func (c *conn) close() { c.closeFor("The server was changed or removed") }
+
+func (c *conn) closeFor(reason string) {
 	c.mu.Lock()
 	client := c.client
 	c.client = nil
@@ -141,6 +150,7 @@ func (c *conn) close() {
 	if client != nil {
 		_ = client.Close()
 	}
+	c.endAudit(reason)
 }
 
 // drop forgets client if it is still the current one, so the next call dials.
@@ -152,6 +162,9 @@ func (c *conn) drop(client *ssh.Client) bool {
 	}
 	c.mu.Unlock()
 	_ = client.Close()
+	if current {
+		c.endAudit("The connection was lost: the server stopped answering or closed it")
+	}
 	return current
 }
 
@@ -177,6 +190,7 @@ func (m *Manager) logout(id string) {
 	c.mu.Unlock()
 	if client != nil {
 		_ = client.Close()
+		c.endAudit("Signed out: the last shell on the server was closed")
 		m.connectionChanged(id)
 	}
 }
@@ -200,6 +214,7 @@ func (m *Manager) Disconnect(id string) error {
 	if client != nil {
 		_ = client.Close()
 	}
+	c.endAudit("Disconnected by the user")
 	m.connectionChanged(id)
 	return nil
 }
@@ -339,20 +354,34 @@ func (m *Manager) connect(ctx context.Context, s Server) (*ssh.Client, string, e
 	if c.blocked != nil {
 		return nil, "", c.blocked
 	}
+	by := audit.ByUser
+	if ctx.Value(background{}) != nil && ctx.Value(userAsked{}) == nil {
+		by = audit.ByBackground
+	}
+	began := time.Now()
 	client, err := m.dial(ctx, s, c)
 	if err != nil {
 		var fatal *connectError
 		if errors.As(err, &fatal) {
 			c.blocked = fatal
 		}
+		// A background check retries an unreachable server on every round;
+		// only a refusal, which blocks further tries, is recorded from it.
+		if fatal != nil || by == audit.ByUser {
+			m.recordFailure(s, audit.TypeShared, by, began, err)
+		}
 		return nil, "", err
 	}
+	sess := m.recorder().Begin(m.AuditStart(s, audit.TypeShared, by, began))
+	sess.Connected(localIP(client))
 	platform, err := detectPlatform(ctx, client)
 	if err != nil {
 		_ = client.Close()
+		sess.End("Signed in, but the platform could not be detected: " + err.Error())
 		return nil, "", err
 	}
 	c.client, c.platform, c.loggedOut, c.held = client, platform, false, false
+	c.audit = sess
 	go m.watch(s.ID, c, client, c.received)
 	m.noteConnected(s.ID)
 	m.connectionChanged(s.ID)
@@ -467,6 +496,7 @@ func (m *Manager) ForgetHostKey(id string) error {
 	if client != nil {
 		_ = client.Close()
 	}
+	c.endAudit("The host key was forgotten by the user")
 	return nil
 }
 

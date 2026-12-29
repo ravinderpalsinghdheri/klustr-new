@@ -10,6 +10,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as apps$0 from "../internal/apps/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as audit$0 from "../internal/audit/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as kube$0 from "../internal/kube/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -21,6 +24,44 @@ import * as update$0 from "../internal/update/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
+
+/**
+ * AccessAdminTrail lists the exports, policy changes and deletions.
+ */
+export function AccessAdminTrail(): $CancellablePromise<audit$0.AdminEvent[] | null> {
+    return $Call.ByID(3094125994);
+}
+
+/**
+ * AccessHistoryFacets lists the users, remote users and source addresses seen,
+ * for the filters.
+ */
+export function AccessHistoryFacets(): $CancellablePromise<audit$0.Facets> {
+    return $Call.ByID(2807622741);
+}
+
+export function AccessHistoryInfo(): $CancellablePromise<$models.AccessHistoryInfo> {
+    return $Call.ByID(2194670249);
+}
+
+export function AccessRetention(): $CancellablePromise<audit$0.Retention> {
+    return $Call.ByID(4198856055);
+}
+
+/**
+ * AddAccessComment adds a comment by the current user to a session.
+ */
+export function AddAccessComment(sessionID: string, category: string, text: string): $CancellablePromise<audit$0.Comment> {
+    return $Call.ByID(380083607, sessionID, category, text);
+}
+
+/**
+ * AddAccessReference ties a session to a deployment, incident, change,
+ * maintenance ticket or task.
+ */
+export function AddAccessReference(sessionID: string, refType: string, refID: string, description: string): $CancellablePromise<audit$0.Reference> {
+    return $Call.ByID(779141663, sessionID, refType, refID, description);
+}
 
 export function AddCluster(source: kube$0.KubeconfigSource, contextName: string, newName: string): $CancellablePromise<kube$0.AddedCluster | null> {
     return $Call.ByID(1620496570, source, contextName, newName);
@@ -44,6 +85,14 @@ export function AddServer(server: servers$0.Server, secret: string): $Cancellabl
 
 export function AddServersToGroup(groupID: string, serverIDs: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(3961471728, groupID, serverIDs);
+}
+
+/**
+ * ApplyAccessRetention deletes what the preview showed, only when the user
+ * confirmed that many sessions.
+ */
+export function ApplyAccessRetention(policy: audit$0.Retention, expected: number): $CancellablePromise<number> {
+    return $Call.ByID(1653668257, policy, expected);
 }
 
 export function ApplyResourceYAML(contextName: string, yamlBody: string): $CancellablePromise<void> {
@@ -197,6 +246,10 @@ export function CreateServerFolder(id: string, dir: string, name: string): $Canc
     return $Call.ByID(1200778790, id, dir, name);
 }
 
+export function DeleteAccessComment(id: number): $CancellablePromise<void> {
+    return $Call.ByID(790397173, id);
+}
+
 export function DeleteArgoApplication(contextName: string, $namespace: string, name: string, cascade: string): $CancellablePromise<void> {
     return $Call.ByID(1931126347, contextName, $namespace, name, cascade);
 }
@@ -236,8 +289,25 @@ export function DryRunSaveResourceYAML(contextName: string, original: string, ed
     return $Call.ByID(1739677549, contextName, original, edited);
 }
 
+/**
+ * EditAccessComment and DeleteAccessComment change only the current user's
+ * own comments; every version stays in the comment's history.
+ */
+export function EditAccessComment(id: number, category: string, text: string): $CancellablePromise<void> {
+    return $Call.ByID(3369574348, id, category, text);
+}
+
 export function EnsureCustomResourceWatch(contextName: string, group: string, version: string, resource: string): $CancellablePromise<void> {
     return $Call.ByID(1323314391, contextName, group, version, resource);
+}
+
+/**
+ * ExportAccessHistory saves the sessions the filter matches as CSV or JSON,
+ * owner-only, and notes the export in the admin trail. It returns the path,
+ * "" when the user cancels.
+ */
+export function ExportAccessHistory(filter: audit$0.Filter, format: string): $CancellablePromise<string> {
+    return $Call.ByID(260982847, filter, format);
 }
 
 export function ExtractServerArchive(id: string, dir: string, name: string, toDir: string, folder: string): $CancellablePromise<servers$0.Transfer> {
@@ -276,6 +346,13 @@ export function FreeServerSpace(id: string, dir: string): $CancellablePromise<nu
 
 export function GetAPIService(contextName: string, name: string): $CancellablePromise<kube$0.APIServiceDetail | null> {
     return $Call.ByID(3661082224, contextName, name);
+}
+
+/**
+ * GetAccessSession returns a session with its timeline.
+ */
+export function GetAccessSession(id: string): $CancellablePromise<audit$0.Detail> {
+    return $Call.ByID(2650790283, id);
 }
 
 export function GetArgoAppProject(contextName: string, $namespace: string, name: string): $CancellablePromise<kube$0.ArgoAppProjectDetail | null> {
@@ -843,6 +920,13 @@ export function KeepServerEdit(id: string): $CancellablePromise<string> {
 
 export function ListAPIServices(name: string): $CancellablePromise<kube$0.APIServiceInfo[] | null> {
     return $Call.ByID(2578789235, name);
+}
+
+/**
+ * ListAccessSessions returns one page of the SSH connection history.
+ */
+export function ListAccessSessions(filter: audit$0.Filter): $CancellablePromise<audit$0.Page> {
+    return $Call.ByID(2848591690, filter);
 }
 
 export function ListAccessSubjects(contextName: string): $CancellablePromise<kube$0.AccessSubject[] | null> {
@@ -1621,6 +1705,21 @@ export function PolicyViolationsFor(contextName: string, policyKey: string): $Ca
 }
 
 /**
+ * PreviewAccessRetention tells what deleting by policy would remove now.
+ */
+export function PreviewAccessRetention(policy: audit$0.Retention): $CancellablePromise<audit$0.RetentionPreview> {
+    return $Call.ByID(2852210205, policy);
+}
+
+/**
+ * PublicIP is the address internet services see this computer's traffic come
+ * from, asked of an HTTPS service and kept a while. force asks again.
+ */
+export function PublicIP(force: boolean): $CancellablePromise<servers$0.PublicIP> {
+    return $Call.ByID(84973229, force);
+}
+
+/**
  * ReadServerImage returns the file as base64.
  */
 export function ReadServerImage(id: string, file: string): $CancellablePromise<string> {
@@ -1645,6 +1744,10 @@ export function ReconcileFluxResource(contextName: string, kind: string, $namesp
 
 export function RefreshArgoApplication(contextName: string, $namespace: string, name: string, mode: string): $CancellablePromise<void> {
     return $Call.ByID(1560869377, contextName, $namespace, name, mode);
+}
+
+export function RemoveAccessReference(id: number): $CancellablePromise<void> {
+    return $Call.ByID(2063070124, id);
 }
 
 export function RemoveCluster(contextName: string): $CancellablePromise<void> {
@@ -1822,10 +1925,25 @@ export function SendServerTerminalInput(sessionID: string, data: string): $Cance
 }
 
 /**
+ * ServerAccessSummary counts a server's recorded sessions.
+ */
+export function ServerAccessSummary(serverID: string): $CancellablePromise<audit$0.Summary> {
+    return $Call.ByID(408849592, serverID);
+}
+
+/**
  * ServerFileAccess reads who owns files, and their permissions.
  */
 export function ServerFileAccess(id: string, dir: string, names: string[] | null): $CancellablePromise<servers$0.FileAccess> {
     return $Call.ByID(1735594098, id, dir, names);
+}
+
+export function SetAccessRetention(policy: audit$0.Retention): $CancellablePromise<void> {
+    return $Call.ByID(2888237441, policy);
+}
+
+export function SetAccessSessionBookmark(id: string, bookmarked: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3026034347, id, bookmarked);
 }
 
 export function SetArgoApplicationAutomation(contextName: string, $namespace: string, name: string, enabled: boolean): $CancellablePromise<void> {

@@ -151,6 +151,9 @@ func (m *Manager) check(ctx context.Context, id string, retry bool) (Status, err
 	}
 	if retry {
 		m.conn(id).unblock()
+		// Still a background call for signing back in, but one the user asked
+		// for, as the connection history says.
+		ctx = context.WithValue(ctx, userAsked{}, true)
 	}
 	ctx, cancel := context.WithTimeout(context.WithValue(ctx, background{}, true), probeTimeout)
 	defer cancel()

@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"klustr/internal/audit"
+
 	"golang.org/x/crypto/ssh"
 )
 
@@ -99,20 +101,26 @@ func (m *Manager) OpenTerminal(ctx context.Context, id string, cols, rows uint16
 		return "", err
 	}
 	own := &conn{}
+	began := time.Now()
 	client, err := m.dial(ctx, s, own)
 	if err != nil {
+		m.recordFailure(s, audit.TypeTerminal, audit.ByUser, began, err)
 		return "", err
 	}
+	record := m.recorder().Begin(m.AuditStart(s, audit.TypeTerminal, audit.ByUser, began))
+	record.Connected(localIP(client))
 	opened := false
 	defer func() {
 		if !opened {
 			_ = client.Close()
+			record.End("Signed in, but no shell was opened")
 		}
 	}()
 	openCtx, cancelOpen := context.WithTimeout(ctx, handshakeTimeout)
 	defer cancelOpen()
 	session, err := newSession(openCtx, client)
 	if err != nil {
+		record.Event(audit.EventConnectFailed, "The server did not open a shell: "+err.Error())
 		return "", fmt.Errorf("the server did not open a shell: %w", err)
 	}
 	if cols == 0 {
@@ -130,9 +138,11 @@ func (m *Manager) OpenTerminal(ctx context.Context, id string, cols, rows uint16
 		err = session.Shell()
 	}
 	if err != nil {
+		record.Event(audit.EventConnectFailed, "The shell could not start: "+err.Error())
 		return "", err
 	}
 	opened = true
+	record.Event(audit.EventTerminalOpened, fmt.Sprintf("Interactive shell opened (%dx%d)", cols, rows))
 
 	ctx, cancel := context.WithCancel(ctx)
 	t := m.terminals
@@ -190,6 +200,8 @@ func (m *Manager) OpenTerminal(ctx context.Context, id string, cols, rows uint16
 		}
 		t.mu.Unlock()
 		_ = out.Close()
+		record.Event(audit.EventTerminalClosed, terminalEnd(stopped, err))
+		record.End(terminalEnd(stopped, err))
 		switch {
 		// A shell that ends is not an error, whatever its last command returned.
 		case stopped, errors.As(err, &exit):
@@ -223,5 +235,20 @@ func (m *Manager) ResizeTerminal(termID string, cols, rows uint16) {
 func (m *Manager) StopTerminal(termID string) {
 	if s := m.terminals.get(termID); s != nil {
 		s.cancel()
+	}
+}
+
+// terminalEnd says why a terminal's shell ended, as far as SSH tells.
+func terminalEnd(stopped bool, err error) string {
+	var exit *ssh.ExitError
+	switch {
+	case stopped:
+		return "Closed in Nemesis"
+	case err == nil:
+		return "The shell exited"
+	case errors.As(err, &exit):
+		return fmt.Sprintf("The shell exited with status %d", exit.ExitStatus())
+	default:
+		return "The connection was lost"
 	}
 }

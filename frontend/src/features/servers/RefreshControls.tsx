@@ -6,6 +6,7 @@ import { useServersStore } from '@/store/servers'
 import { useUIStore } from '@/store/ui'
 import { formatReadTime } from './health'
 import { OptionSelect } from './OptionSelect'
+import { usePublicIP } from './publicIP'
 
 const OPTIONS = SERVER_REFRESH_SECONDS.map((s) => ({
   id: String(s),
@@ -37,7 +38,8 @@ export function RefreshControls({ serverIds }: { serverIds: string[] }) {
         disabled={refreshing || serverIds.length === 0}
         onClick={() => {
           setRefreshing(true)
-          void useServersStore.getState().checkAll().finally(() => setRefreshing(false))
+          // Refreshing also asks again for this computer's public IP.
+          void Promise.all([useServersStore.getState().checkAll(), usePublicIP.getState().load(true)]).finally(() => setRefreshing(false))
         }}
       >
         <RefreshCcw className={refreshing ? 'size-3 animate-spin' : 'size-3'} />

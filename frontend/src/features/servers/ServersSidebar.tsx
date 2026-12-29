@@ -1,4 +1,4 @@
-import { Activity, ChevronRight, Download, EthernetPort, FileCode2, Folders, FolderTree, KeyRound, PanelLeftClose, PanelLeftOpen, Server } from 'lucide-react'
+import { Activity, ChevronRight, Download, EthernetPort, FileCode2, Folders, FolderTree, History, KeyRound, PanelLeftClose, PanelLeftOpen, Server } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { SidebarResizeHandle } from '@/features/_shared/SidebarResizeHandle'
 import { cn } from '@/lib/utils'
@@ -15,6 +15,7 @@ const ITEMS: { view: ServersView; label: string; icon: typeof Server; countLabel
   { view: 'telnet', label: 'Telnet', icon: EthernetPort },
   { view: 'runbooks', label: 'Runbooks', icon: FileCode2 },
   { view: 'keys', label: 'Keys and access', icon: KeyRound },
+  { view: 'logs', label: 'Logs', icon: History },
 ]
 
 // Its own entry among the collapsed groups, which the cluster sidebar shares.

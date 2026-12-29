@@ -13,6 +13,7 @@ export {
 };
 
 export type {
+    AccessHistoryInfo,
     DatabasesOverview,
     LocalSelection
 } from "./models.js";

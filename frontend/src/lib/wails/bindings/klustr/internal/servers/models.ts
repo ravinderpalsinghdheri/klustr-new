@@ -408,6 +408,30 @@ export interface PortCheck {
 }
 
 /**
+ * PublicIP is the address internet services see this computer's traffic come
+ * from. Behind a VPN, proxy or corporate gateway it is theirs, not
+ * necessarily the one the ISP assigned.
+ */
+export interface PublicIP {
+    /**
+     * IP is "" when it could not be found; Error then says why.
+     */
+    "ip": string;
+
+    /**
+     * Family is "IPv4" or "IPv6".
+     */
+    "family": string;
+
+    /**
+     * Source is the service that answered.
+     */
+    "source": string;
+    "checkedAt": string;
+    "error": string;
+}
+
+/**
  * Runbook is a saved script that can be run on any number of servers.
  */
 export interface Runbook {

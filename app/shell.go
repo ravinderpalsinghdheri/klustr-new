@@ -5,7 +5,9 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"time"
 
+	"klustr/internal/audit"
 	"klustr/internal/kube"
 	"klustr/internal/servers"
 	"klustr/internal/shell"
@@ -36,6 +38,9 @@ func NewDedicatedShell(a *App, url string) *DedicatedShell {
 		Output: func(owner uint, id string) io.WriteCloser {
 			return kube.NewStreamCoalescer(func(data string) { d.emit(owner, "shell:out:"+id, data) })
 		},
+	})
+	d.sessions.SetRecorder(a.history, func(s servers.Server, by string, at time.Time) audit.Start {
+		return a.servers.AuditStart(s, audit.TypeDedicated, by, at)
 	})
 	return d
 }

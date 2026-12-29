@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"runtime/debug"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"klustr/internal/apps"
+	"klustr/internal/audit"
 	"klustr/internal/kube"
 	"klustr/internal/servers"
 	"klustr/internal/update"
@@ -34,7 +36,9 @@ type App struct {
 	ctx     context.Context
 	clients *kube.ClientManager
 	servers *servers.Manager
-	apps    *apps.Finder
+	// publicIP finds this computer's public address, on request only.
+	publicIP *servers.PublicIPFinder
+	apps     *apps.Finder
 	// wails is the running application, set in ServiceStartup. Events and
 	// dialogs go through it.
 	wails *application.App
@@ -46,14 +50,27 @@ type App struct {
 	closing atomic.Bool
 	// center has the Dedicated FTP/SFTP window.
 	center *TransferCenter
+	// history records the SSH connections; nil when it could not be opened,
+	// with historyErr saying why.
+	history    *audit.Recorder
+	historyErr error
 }
 
 func New() *App {
-	return &App{
-		clients: kube.NewClientManager(),
-		servers: servers.NewManager(),
-		apps:    apps.New(),
+	a := &App{
+		clients:  kube.NewClientManager(),
+		servers:  servers.NewManager(),
+		publicIP: servers.NewPublicIPFinder(),
+		apps:     apps.New(),
 	}
+	// Without a history the app still works; the Logs view says why it is
+	// empty.
+	a.history, a.historyErr = audit.Open(audit.DefaultPath())
+	if a.historyErr != nil {
+		log.Printf("connection history unavailable: %v", a.historyErr)
+	}
+	a.servers.SetRecorder(a.history)
+	return a
 }
 
 func (a *App) Version() string {
@@ -128,6 +145,7 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 	a.servers.SetConnectionCallback(func(id string) {
 		a.emit("servers:connection", id)
 	})
+	a.history.SetOnChange(func() { a.emit("audit:changed") })
 	return nil
 }
 
@@ -135,6 +153,9 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 // so port-forwards, log streams and exec sessions tear down gracefully
 // instead of dying with the process.
 func (a *App) ServiceShutdown() error {
+	// First, so that what is still open is recorded as ended by the app
+	// closing rather than by each connection going down.
+	_ = a.history.Close()
 	a.servers.Shutdown()
 	a.clients.Shutdown()
 	return nil

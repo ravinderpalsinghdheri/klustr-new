@@ -3,10 +3,12 @@ package shell
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 	"time"
 
+	"klustr/internal/audit"
 	"klustr/internal/servers"
 
 	"golang.org/x/crypto/ssh"
@@ -28,9 +30,11 @@ type session struct {
 	live    *liveShell
 	closed  bool
 	// run counts the runs; what an earlier one still reports is ignored.
-	run    int
-	cancel context.CancelFunc
-	done   chan struct{}
+	run int
+	// endReason says why the user ended the run, for the history.
+	endReason string
+	cancel    context.CancelFunc
+	done      chan struct{}
 }
 
 type liveShell struct {
@@ -70,6 +74,7 @@ func (s *session) connect(ctx context.Context) error {
 		return errors.New("this session is closed")
 	}
 	if s.cancel != nil {
+		s.endReason = "Connected again by the user"
 		s.cancel()
 	}
 	before, done := s.done, make(chan struct{})
@@ -98,14 +103,18 @@ func (s *session) connect(ctx context.Context) error {
 func (s *session) stop() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.endReason = "Disconnected by the user"
 	if s.cancel != nil {
 		s.cancel()
 	}
 }
 
-func (s *session) close() {
+func (s *session) close() { s.closeFor("The shell tab was closed") }
+
+func (s *session) closeFor(reason string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.endReason = reason
 	s.closed, s.secret, s.refused = true, "", nil
 	if s.cancel != nil {
 		s.cancel()
@@ -129,12 +138,23 @@ func (s *session) setAutoReconnect(on bool) {
 func (s *session) keepConnected(ctx context.Context, run int) {
 	attempt := 0
 	lost := false
+	// record is the history of this run: one session from the first sign-in,
+	// through its reconnects, to the end.
+	var record *audit.Session
 	for {
+		began := time.Now()
 		link, err := s.dial(ctx)
 		if err == nil {
+			if record == nil {
+				record = s.m.begin(s.server, began)
+				record.Connected(link.LocalIP())
+			} else {
+				record.Reconnected(link.LocalIP())
+			}
 			started := time.Now()
-			err = s.serve(ctx, run, link)
+			err = s.serve(ctx, run, link, record)
 			if errors.Is(err, errEnded) {
+				record.End("The shell exited")
 				s.update(run, func(i *Info) { i.State, i.Problem = Disconnected, "" })
 				return
 			}
@@ -143,27 +163,46 @@ func (s *session) keepConnected(ctx context.Context, run int) {
 				if time.Since(started) >= stableAfter {
 					attempt = 0
 				}
+				record.Event(audit.EventLost, "The connection was lost: "+err.Error())
 				s.update(run, func(i *Info) { i.State, i.Problem = Lost, err.Error() })
 			}
 		}
 		if ctx.Err() != nil {
+			reason := s.reason()
+			if record == nil {
+				s.m.begin(s.server, began).Fail(audit.EventConnectFailed, "Stopped before signing in: "+reason)
+			}
+			record.End(reason)
 			s.update(run, func(i *Info) { i.State, i.Problem, i.Attempt, i.NextAttemptAt = Disconnected, "", 0, "" })
 			return
 		}
 		var refused *servers.SignInError
 		if errors.As(err, &refused) {
+			if record == nil {
+				s.m.begin(s.server, began).Fail(servers.FailureEvent(err), refused.Message)
+			} else {
+				record.Event(servers.FailureEvent(err), "Reconnect refused: "+refused.Message)
+				record.End("The reconnect was refused: " + refused.Message)
+			}
 			s.refuse(run, refused)
 			return
 		}
 		if !lost || attempt >= len(s.m.delays) {
+			if record == nil {
+				s.m.begin(s.server, began).Fail(servers.FailureEvent(err), err.Error())
+			} else {
+				record.End("Could not reconnect: " + err.Error())
+			}
 			s.update(run, func(i *Info) { i.State, i.Problem, i.NextAttemptAt = Failed, err.Error(), "" })
 			return
 		}
 		if !s.snapshot().AutoReconnect {
+			record.End("The connection was lost and automatic reconnect is off")
 			return
 		}
 		delay := s.m.delays[attempt]
 		attempt++
+		record.Event(audit.EventReconnecting, fmt.Sprintf("Reconnect attempt %d of %d in %s: %s", attempt, len(s.m.delays), delay, err.Error()))
 		s.update(run, func(i *Info) {
 			i.State, i.Problem, i.Attempt = Reconnecting, err.Error(), attempt
 			i.NextAttemptAt = time.Now().Add(delay).UTC().Format(time.RFC3339)
@@ -224,7 +263,7 @@ func (s *session) dial(ctx context.Context) (*servers.Link, error) {
 
 // serve runs a shell on link until it ends, and closes link. It returns
 // errEnded when the shell exited by itself, and otherwise why it is gone.
-func (s *session) serve(ctx context.Context, run int, link *servers.Link) error {
+func (s *session) serve(ctx context.Context, run int, link *servers.Link, record *audit.Session) error {
 	out := s.m.events.Output(s.owner, s.info.ID)
 	defer func() { _ = out.Close() }()
 	defer func() { _ = link.Close() }()
@@ -236,8 +275,11 @@ func (s *session) serve(ctx context.Context, run int, link *servers.Link) error 
 	defer cancelOpen()
 	session, stdin, err := link.Shell(openCtx, cols, rows, out)
 	if err != nil {
+		record.Event(audit.EventConnectFailed, "The shell could not start: "+err.Error())
 		return err
 	}
+	record.Event(audit.EventTerminalOpened, fmt.Sprintf("Interactive shell opened (%dx%d)", cols, rows))
+	defer record.Event(audit.EventTerminalClosed, "Shell closed")
 	ended := make(chan error, 1)
 	go func() { ended <- session.Wait() }()
 
@@ -373,4 +415,14 @@ func (s *session) resize(cols, rows uint16) {
 		// Off the caller's goroutine: the write blocks on a stalled connection.
 		go func() { _ = live.session.WindowChange(int(rows), int(cols)) }()
 	}
+}
+
+// reason is why the user ended the run.
+func (s *session) reason() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.endReason == "" {
+		return "Disconnected by the user"
+	}
+	return s.endReason
 }
