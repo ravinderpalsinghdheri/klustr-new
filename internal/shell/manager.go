@@ -99,6 +99,28 @@ type Manager struct {
 	// nothing is.
 	recorder *audit.Recorder
 	describe func(s servers.Server, by string, at time.Time) audit.Start
+
+	login func(serverID string) (servers.Server, string, error)
+}
+
+// SetLogin tells where to ask how a saved server is signed in to by now. It is
+// asked only after the key a session was opened with was removed.
+func (m *Manager) SetLogin(login func(serverID string) (servers.Server, string, error)) {
+	m.login = login
+}
+
+// KeyRemoved makes the sessions that signed in with the key forget it. They stay
+// connected; only a new sign-in needs another way.
+func (m *Manager) KeyRemoved(key servers.RemovedKey) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, s := range m.sessions {
+		if key.Matches(s.server) {
+			s.mu.Lock()
+			s.keyRemoved, s.secret = true, ""
+			s.mu.Unlock()
+		}
+	}
 }
 
 // SetRecorder makes the manager record its connections in r. describe fills in

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"klustr/internal/audit"
 )
 
 // Group names a set of saved servers by ID. It never holds a server, so no
@@ -15,9 +17,22 @@ type Group struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
 	ServerIDs   []string `json:"serverIds"`
+	// Environment is one of groupEnvironments, a name of the user's own, or ""
+	// when none was chosen.
+	Environment string `json:"environment"`
+	// Icon is one of groupIcons, or "" for the usual one.
+	Icon string `json:"icon"`
 }
 
-const maxDescriptionLen = 1024
+const (
+	maxDescriptionLen = 1024
+	maxEnvironmentLen = 32
+)
+
+var (
+	groupEnvironments = []string{audit.EnvProduction, audit.EnvStaging, audit.EnvDevelopment, audit.EnvTesting}
+	groupIcons        = []string{"", "server", "database", "globe", "box", "cloud"}
+)
 
 func (g Group) clone() Group {
 	g.ServerIDs = append([]string{}, g.ServerIDs...)
@@ -103,16 +118,22 @@ func (m *Manager) joinLocked(g *Group, serverIDs []string) error {
 	return nil
 }
 
-// SaveGroup creates g with its servers, or gives the group with its ID a new
-// name and description. The servers of an existing group stay as they are.
+// SaveGroup creates g, or replaces the group with its ID, which keeps its
+// servers when g has nil for them.
 func (m *Manager) SaveGroup(g Group) (Group, error) {
 	g.Name = strings.TrimSpace(g.Name)
 	g.Description = strings.TrimSpace(g.Description)
+	g.Environment = strings.TrimSpace(g.Environment)
+	if known := strings.ToLower(g.Environment); slices.Contains(groupEnvironments, known) {
+		g.Environment = known
+	}
 	switch {
 	case g.Name == "":
 		return g, errors.New("enter a group name")
-	case len(g.Name) > maxNameLen || len(g.Description) > maxDescriptionLen || hasControl(g.Name+g.Description):
+	case len(g.Name) > maxNameLen || len(g.Description) > maxDescriptionLen || len(g.Environment) > maxEnvironmentLen || hasControl(g.Name+g.Description+g.Environment):
 		return g, errors.New("a field is too long or holds a control character")
+	case !slices.Contains(groupIcons, g.Icon):
+		return g, errors.New("unknown group icon")
 	}
 	err := m.changeGroups(func(groups []Group) ([]Group, error) {
 		for _, other := range groups {
@@ -120,16 +141,20 @@ func (m *Manager) SaveGroup(g Group) (Group, error) {
 				return nil, fmt.Errorf("a group named %q already exists", other.Name)
 			}
 		}
+		chosen := g.ServerIDs
 		if g.ID != "" {
 			i, err := groupIndex(groups, g.ID)
 			if err != nil {
 				return nil, err
 			}
-			g.ServerIDs = groups[i].ServerIDs
+			if chosen == nil {
+				chosen = groups[i].ServerIDs
+			}
+			g.ServerIDs = []string{}
+			err = m.joinLocked(&g, chosen)
 			groups[i] = g
-			return groups, nil
+			return groups, err
 		}
-		chosen := g.ServerIDs
 		g.ID, g.ServerIDs = newID(), []string{}
 		if err := m.joinLocked(&g, chosen); err != nil {
 			return nil, err
@@ -158,6 +183,22 @@ func (m *Manager) RemoveFromGroup(groupID, serverID string) error {
 		}
 		groups[i].ServerIDs = slices.DeleteFunc(groups[i].ServerIDs, func(id string) bool { return id == serverID })
 		return groups, nil
+	})
+}
+
+// MoveToGroup takes a server out of one group and into another, in one save.
+func (m *Manager) MoveToGroup(serverID, fromID, toID string) error {
+	return m.changeGroups(func(groups []Group) ([]Group, error) {
+		from, err := groupIndex(groups, fromID)
+		if err != nil {
+			return nil, err
+		}
+		to, err := groupIndex(groups, toID)
+		if err != nil {
+			return nil, err
+		}
+		groups[from].ServerIDs = slices.DeleteFunc(groups[from].ServerIDs, func(id string) bool { return id == serverID })
+		return groups, m.joinLocked(&groups[to], []string{serverID})
 	})
 }
 

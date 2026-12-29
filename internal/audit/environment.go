@@ -10,6 +10,7 @@ const (
 	EnvProduction   = "production"
 	EnvStaging      = "staging"
 	EnvDevelopment  = "development"
+	EnvTesting      = "testing"
 	EnvUnclassified = "unclassified"
 )
 
@@ -21,6 +22,7 @@ var envWords = []struct {
 	{EnvProduction, []string{"prod", "production", "prd", "live"}},
 	{EnvStaging, []string{"staging", "stage", "stg", "uat", "preprod"}},
 	{EnvDevelopment, []string{"dev", "development", "develop"}},
+	{EnvTesting, []string{"testing"}},
 }
 
 // Environment reads the environment from a server's labels: its group names,

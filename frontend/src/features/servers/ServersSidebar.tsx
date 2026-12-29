@@ -1,4 +1,4 @@
-import { Activity, ChevronRight, Download, EthernetPort, FileCode2, Folders, FolderTree, History, KeyRound, PanelLeftClose, PanelLeftOpen, Server } from 'lucide-react'
+import { Activity, ChevronRight, Download, EthernetPort, FileCode2, Folders, FolderTree, History, KeyRound, PanelLeft, PanelLeftOpen, Server } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { SidebarResizeHandle } from '@/features/_shared/SidebarResizeHandle'
 import { cn } from '@/lib/utils'
@@ -41,7 +41,7 @@ export function ServersSidebar() {
   const icons = mode === 'icons'
   const collapsed = useUIStore((s) => s.collapsedNavGroups.includes(GROUP)) && !icons
   const toggleGroup = useUIStore((s) => s.toggleNavGroup)
-  const ToggleIcon = icons ? PanelLeftOpen : PanelLeftClose
+  const ToggleIcon = icons ? PanelLeftOpen : PanelLeft
   const toggleLabel = icons ? 'Expand sidebar' : 'Collapse sidebar'
 
   return (
@@ -60,7 +60,7 @@ export function ServersSidebar() {
             aria-label={toggleLabel}
             className={cn(
               'flex items-center justify-center rounded text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-              icons ? 'm-1 size-8 self-center' : 'absolute right-1 top-1 z-10 size-7',
+              icons ? 'm-1 size-8 self-center' : 'absolute right-5 top-5 z-10 size-8',
             )}
           >
             <ToggleIcon className="size-4" aria-hidden />
@@ -70,16 +70,16 @@ export function ServersSidebar() {
           {toggleLabel}
         </TooltipContent>
       </Tooltip>
-      <nav aria-label="Servers" className={cn('flex flex-1 flex-col overflow-y-auto', icons ? 'items-center gap-1 p-1' : 'p-3')}>
+      <nav aria-label="Servers" className={cn('flex flex-1 flex-col overflow-y-auto', icons ? 'items-center gap-1 p-1' : 'gap-1 p-3')}>
         {!icons && (
           <button
             type="button"
             onClick={() => toggleGroup(GROUP)}
             aria-expanded={!collapsed}
-            className="flex w-full items-center gap-1 px-2 pb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground hover:text-sidebar-foreground"
+            className="mt-2 mb-3 flex h-8 w-full shrink-0 items-center gap-1 px-3 text-sm text-muted-foreground hover:text-sidebar-foreground"
           >
-            <ChevronRight className={cn('size-3 shrink-0 transition-transform', !collapsed && 'rotate-90')} />
             <span>Servers</span>
+            {collapsed && <ChevronRight className="size-3.5 shrink-0" />}
           </button>
         )}
         {!collapsed &&
@@ -95,17 +95,17 @@ export function ServersSidebar() {
                 onClick={() => setView(id)}
                 className={cn(
                   'relative flex items-center rounded text-sm text-sidebar-foreground outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-1 focus-visible:ring-ring',
-                  icons ? 'size-8 shrink-0 justify-center' : 'gap-2 border-l-2 border-transparent py-1 pr-2 pl-2 text-left',
-                  active && (icons ? 'bg-sidebar-accent text-primary hover:text-primary' : 'border-primary bg-sidebar-accent text-sidebar-accent-foreground'),
+                  icons ? 'size-8 shrink-0 justify-center' : 'h-[37px] shrink-0 gap-3 rounded-lg px-3 text-left',
+                  active && (icons ? 'bg-sidebar-accent text-primary hover:text-primary' : 'bg-primary/15 font-medium text-sidebar-accent-foreground hover:bg-primary/20'),
                 )}
               >
                 {icons && active && (
                   <span aria-hidden className="absolute top-1/2 left-0 h-4 w-0.5 -translate-y-1/2 rounded-r-full bg-primary" />
                 )}
-                <Icon className="size-4 shrink-0" aria-hidden />
+                <Icon className={cn('size-4 shrink-0', !icons && (active ? 'text-primary' : 'text-muted-foreground'))} aria-hidden />
                 {!icons && <span className="flex-1 truncate">{label}</span>}
                 {!icons && count > 0 && (
-                  <span className="text-xs tabular-nums text-muted-foreground" title={`${count} ${countLabel}`}>
+                  <span className={cn('text-[13px] tabular-nums', active ? 'text-primary' : 'text-muted-foreground')} title={`${count} ${countLabel}`}>
                     {count}
                   </span>
                 )}

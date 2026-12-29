@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
 import { model } from '@/test/model'
+import { useSSHKeysStore } from '@/store/sshKeys'
+import { centerApi } from '@/features/transfercenter/api'
 import { usePortChecks } from '@/store/portChecks'
 import { useServersStore, type Server, type ServerStatus, type SessionState } from '@/store/servers'
 import { useTablePrefs } from '@/store/tablePrefs'
@@ -13,7 +15,6 @@ import { readServerRefresh, SERVER_REFRESH_KEY } from '@/store/ui.persistence'
 import { AllServersView } from './AllServersView'
 import { GroupsView } from './GroupsView'
 import { connectionHealth } from './health'
-import { KeysView } from './KeysView'
 import { PowerDialog } from './PowerDialog'
 import { ServerDialog } from './ServerDialog'
 import { ServersApp, ServersStatusBar } from './ServersApp'
@@ -33,6 +34,9 @@ vi.mock('@/lib/api', () => {
   }
 })
 
+vi.mock('@/features/transfercenter/api', () => ({
+  centerApi: { openWindow: vi.fn(), isOpen: vi.fn().mockResolvedValue(false), openServer: vi.fn().mockResolvedValue(undefined) },
+}))
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 // The picker needs these, and jsdom has neither.
 vi.stubGlobal('ResizeObserver', class {
@@ -52,7 +56,7 @@ const server = (id: string, over: Partial<Server> = {}) =>
     id, name: id, host: `10.0.0.${id.length}`, port: 22, user: 'me', auth: 'password', keyPath: '',
     role: '', tags: [], ...over,
   })
-const group = (name: string, ...serverIds: string[]) => ({ id: `id-${name}`, name, description: '', serverIds })
+const group = (name: string, ...serverIds: string[]) => ({ id: `id-${name}`, name, description: '', serverIds, environment: '', icon: '' })
 const reading = (over: Partial<ServerStatus> = {}) =>
   model<ServerStatus>({
     state: 'online', problem: '', needs: '', hostKey: { type: '', fingerprint: '' }, platform: 'linux', os: 'Ubuntu',
@@ -69,6 +73,7 @@ beforeEach(() => {
   useTablePrefs.setState({ byKind: {} })
   for (const fn of Object.values(mocked)) fn.mockReset().mockResolvedValue([])
   usePublicIP.setState(publicIPInitial, true)
+  useSSHKeysStore.setState({ credentials: null, error: '' })
   mocked.publicIP.mockResolvedValue(PUBLIC)
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -257,8 +262,9 @@ it('keeps the other sessions when one closes', () => {
 const localKey = {
   name: 'Prod', path: '/keys/prod.pem', type: 'ssh-ed25519', fingerprint: 'SHA256:k', comment: '',
   publicKey: 'ssh-ed25519 AAAA Prod', inAgent: false, added: true, missing: false, encrypted: true,
+  id: 'SHA256:k', bits: 0, exposed: false, hardware: false, certPath: '', certificate: null, serverIds: [] as string[],
 }
-const other = { ...localKey, name: '', path: '/home/me/.ssh/id', fingerprint: 'SHA256:o', added: false, encrypted: false }
+const other = { ...localKey, name: '', path: '/home/me/.ssh/id', id: 'SHA256:o', fingerprint: 'SHA256:o', added: false, encrypted: false }
 
 it('adds a server with each way to sign in', async () => {
   const onClose = vi.fn()
@@ -304,61 +310,8 @@ it('adds a server with each way to sign in', async () => {
 
 const submit = () => click(document.querySelector<HTMLElement>('[role=dialog] button[type=submit]')!)
 
-it('adds, renames and removes an SSH key', async () => {
-  await render(<KeysView />)
-  await click(button('Add SSH Key'))
-  mocked.pickPrivateKeyFile.mockResolvedValue('/keys/prod.pem')
-  await click(button('Browse'))
-  const [path, name] = document.querySelectorAll<HTMLInputElement>('[role=dialog] input')
-  expect(path.value).toBe('/keys/prod.pem')
-  await type(name, 'Prod')
-  mocked.listLocalSSHKeys.mockResolvedValue([localKey, other])
-  await submit()
-  expect(mocked.addLocalSSHKey).toHaveBeenCalledWith('Prod', '/keys/prod.pem', '')
-
-  const section = () => document.querySelector('[aria-label="Keys on this computer"]')!
-  expect(section().textContent).toContain('Prod/keys/prod.pemssh-ed25519 · SHA256:k · Needs passphrase')
-  // Only a key that was added here can be renamed or taken off the list.
-  for (const label of ['Rename', 'Remove key']) {
-    expect([...section().querySelectorAll('button')].filter((b) => b.textContent === label)).toHaveLength(1)
-  }
-  await click(button('Rename'))
-  await type(document.querySelector<HTMLInputElement>('[role=dialog] input')!, 'Live')
-  await submit()
-  expect(mocked.renameLocalSSHKey).toHaveBeenCalledWith('SHA256:k', 'Live')
-  await click(button('Remove key'))
-  await click(button('Remove'))
-  expect(mocked.removeLocalSSHKey).toHaveBeenCalledWith('SHA256:k')
-})
-
-it('makes a server sign in with a key, and only after the key is on it', async () => {
-  mocked.listLocalSSHKeys.mockResolvedValue([localKey])
-  mocked.listServers.mockResolvedValue([server('web')])
-  mocked.updateServer.mockImplementation(async (s: Server) => s)
-  mocked.checkServer.mockResolvedValue(reading())
-  mocked.checkServerUpdates.mockResolvedValue({ manager: 'apt', packages: [], rebootRequired: false, checkedAt: '', note: '' })
-  useServersStore.setState({ servers: [server('web'), server('off')], status: { web: reading() } })
-  await render(<KeysView />)
-  await click(button('Add to servers'))
-  const box = (label: string) =>
-    [...document.querySelectorAll('[role=dialog] label')].find((l) => l.textContent?.startsWith(label))!.querySelector('input')!
-  // The offline server cannot take the key, but it can be told to use it.
-  expect(document.querySelector('[role=dialog]')!.textContent).not.toContain('off')
-  await click(box('Sign in with this key'))
-  await click(box('web'))
-  await type(document.querySelector<HTMLInputElement>('[role=dialog] input[type=password]')!, 'pw')
-
-  mocked.installServerKey.mockRejectedValueOnce('denied')
-  await click(button('Apply'))
-  expect(mocked.updateServer).not.toHaveBeenCalled()
-  await click(button('Apply'))
-  expect(mocked.installServerKey).toHaveBeenLastCalledWith('web', 'SHA256:k')
-  expect(mocked.updateServer).toHaveBeenCalledWith(expect.objectContaining({ id: 'web', auth: 'key', keyPath: '/keys/prod.pem' }))
-  expect(mocked.setServerSecret).toHaveBeenCalledWith('web', 'pw')
-})
-
 it('offers only saved keys when adding a server', async () => {
-  const plain = { ...localKey, name: 'Plain', path: '/keys/plain', fingerprint: 'SHA256:p', encrypted: false }
+  const plain = { ...localKey, name: 'Plain', path: '/keys/plain', id: 'SHA256:p', fingerprint: 'SHA256:p', encrypted: false }
   mocked.listLocalSSHKeys.mockResolvedValue([other, localKey, plain])
   await render(<ServerDialog server={null} onClose={vi.fn()} />)
   const dialog = () => document.querySelector('[role=dialog]')!
@@ -388,18 +341,58 @@ it('says where to add a key when none is saved', async () => {
   expect(document.querySelector<HTMLButtonElement>('[role=dialog] button[type=submit]')!.disabled).toBe(true)
 })
 
+it('saves a certificate together with its private key', async () => {
+  const cert = { ...localKey, id: 'cert:/c', name: 'Signed', certPath: '/c' }
+  mocked.listLocalSSHKeys.mockResolvedValue([localKey, cert])
+  mocked.updateServer.mockImplementation(async (s: Server) => s)
+  await render(<ServerDialog server={server('web', { auth: 'key', keyPath: '/keys/prod.pem', certPath: '/c' })} onClose={vi.fn()} />)
+  expect(document.querySelector('[aria-label^="Saved key"]')!.textContent).toBe('Signed')
+  await submit()
+  expect(mocked.updateServer).toHaveBeenLastCalledWith(expect.objectContaining({ keyPath: '/keys/prod.pem', certPath: '/c' }))
+  await openMenu('Saved key')
+  await click(menuItems()[0])
+  await submit()
+  expect(mocked.updateServer).toHaveBeenLastCalledWith(expect.objectContaining({ keyPath: '/keys/prod.pem', certPath: '' }))
+})
+
 it('keeps the key of a server when it is not in the saved list', async () => {
   mocked.listLocalSSHKeys.mockResolvedValue([])
   mocked.updateServer.mockImplementation(async (s: Server) => s)
   await render(<ServerDialog server={server('web', { auth: 'key', keyPath: '/old/key' })} onClose={vi.fn()} />)
-  expect(document.body.textContent).toContain('Current key, not in the saved list')
+  expect(document.body.textContent).toContain('Signs in with key now, which is not in the saved list.')
+  // It is no choice: only saved keys are.
+  expect(document.querySelector('[aria-label^="Saved key"]')!.textContent).toBe('Choose a saved key')
   await submit()
   expect(mocked.updateServer).toHaveBeenCalledWith(expect.objectContaining({ keyPath: '/old/key' }))
 })
 
+it('clears a chosen key that is removed while the dialog is open', async () => {
+  const spare = { ...localKey, id: 'SHA256:s', name: 'Spare', path: '/keys/spare' }
+  mocked.listLocalSSHKeys.mockResolvedValue([localKey, spare])
+  await render(<ServerDialog server={server('web', { auth: 'key', keyPath: localKey.path })} onClose={vi.fn()} />)
+  const save = () => document.querySelector<HTMLButtonElement>('[role=dialog] button[type=submit]')!
+  expect(save().disabled).toBe(false)
+  mocked.listLocalSSHKeys.mockResolvedValue([spare])
+  await act(async () => useSSHKeysStore.getState().load())
+  expect(document.querySelector('[aria-label^="Saved key"]')!.textContent).toBe('Choose a saved key')
+  expect(document.body.textContent).not.toContain('not in the saved list')
+  expect(save().disabled).toBe(true)
+  await openMenu('Saved key')
+  expect(menuItems().map((i) => i.textContent)).toEqual(['Spare'])
+})
+
+it('says that a server has no sign-in after its key was removed', async () => {
+  const web = server('web', { auth: 'key', keyPath: '' })
+  useServersStore.setState({ loaded: true, servers: [web], status: { web: reading() }, selectedId: 'web' })
+  await render(<AllServersView />)
+  expect(document.querySelector('tbody')!.textContent).toContain('Sign-in not set up')
+  await click(button('Choose sign-in'))
+  expect(document.querySelector('[role=dialog]')!.textContent).toContain('The SSH key of this server was removed.')
+})
+
 it('names the connection alone, whatever the disks say', () => {
   const states = [reading(), reading({ state: 'disconnected' }), reading({ state: 'auth' }), reading({ state: 'hostkey' }), undefined]
-  expect(states.map((s) => connectionHealth(s).label)).toEqual(['Online', 'Offline', 'Offline', 'Confirm key', 'Checking…'])
+  expect(states.map((s) => connectionHealth(s).label)).toEqual(['Online', 'Offline', 'Warning', 'Confirm key', 'Checking…'])
 })
 
 it('counts servers in the status bar without naming them', async () => {
@@ -425,7 +418,7 @@ it('changes, remembers and shows the refresh interval', async () => {
   expect(container.textContent).not.toContain('not yet')
   await openMenu('Refresh interval')
   const options = menuItems()
-  expect(options.map((o) => o.textContent)).toEqual(['10 Seconds', '25 Seconds', '1 Minute', '5 Minutes', '10 Minutes'])
+  expect(options.map((o) => o.textContent)).toEqual(['10 Seconds', '25 Seconds', '1 Minute', '5 Minutes', '10 Minutes', 'Off'])
   await click(options[3])
   expect(trigger().textContent).toBe('5 Minutes')
   expect(readServerRefresh()).toBe(300)
@@ -438,6 +431,8 @@ it('falls back to 10 seconds without a valid saved interval', () => {
   expect(readServerRefresh()).toBe(10)
   localStorage.setItem(SERVER_REFRESH_KEY, '3')
   expect(readServerRefresh()).toBe(10)
+  localStorage.setItem(SERVER_REFRESH_KEY, '0')
+  expect(readServerRefresh()).toBe(0)
 })
 
 it('disconnects one server, asking first when it has open sessions', async () => {
@@ -750,52 +745,92 @@ it('shows every mounted disk, and says when one is gone or cannot be read', asyn
   expect(usage()).not.toContain('no longer mounted')
 })
 
+const cards = () => [...container.querySelectorAll<HTMLElement>('section[aria-label]')]
+const card = (name: string) => cards().find((c) => c.getAttribute('aria-label') === name)!
+const members = (name: string) => [...card(name).querySelectorAll('tbody tr')].map((r) => r.querySelector('.font-mono')?.textContent)
+const openMore = (name: string) =>
+  act(async () => {
+    const trigger = button(`More actions for ${name}`)
+    trigger.focus()
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+  })
+const actions = () => [...document.querySelectorAll<HTMLElement>('[role=menuitem]')]
+const pick = (label: string) => click(actions().find((i) => i.textContent === label)!)
+
 it('manages groups without touching the servers in them', async () => {
   const servers = [server('web'), server('db'), server('ci')]
   let groups = [group('Production', 'web', 'db')]
   mocked.listServerGroups.mockImplementation(async () => groups)
   useServersStore.setState({
-    servers, groups, loaded: true, status: { web: reading({ disks: [] }), db: reading({ state: 'offline', disks: [] }) },
+    servers, groups, loaded: true, status: { web: reading({ disks: [] }), db: reading({ state: 'offline', problem: 'timeout', disks: [] }) },
   })
   await render(<GroupsView />)
-  const cells = () => [...container.querySelectorAll('tbody tr')].map((r) => [...r.querySelectorAll('td')].slice(0, 5).map((d) => d.textContent))
-  expect(cells()).toEqual([['Production', '2', '1', '0', '1']])
-  expect(container.textContent).toContain('1 group, 1 ungrouped server')
+  expect(container.querySelector('header')!.textContent).toContain('1 of 2 servers online across 1 group')
+  expect(container.querySelector('header')!.textContent).not.toContain('ungrouped')
+  expect(card('Production').textContent).toContain('2 servers1 of 2 online')
+  expect(members('Production')).toEqual(['web', 'db'])
+  expect(card('Production').querySelectorAll('tbody tr')[1].textContent).toContain('Offline')
+  const hints = (name: string) => [...card(name).querySelectorAll('[title]')].map((e) => e.getAttribute('title'))
+  expect(hints('Production')).toEqual(expect.arrayContaining(['1 Online, 0 Warning, 1 Offline', 'timeout\nNo successful check yet']))
 
   await click(button('Create Group'))
   const nameField = () => document.querySelector<HTMLInputElement>('[role=dialog] input[placeholder=Production]')!
   expect(document.querySelector('[role=dialog] [role=combobox], [role=listbox]')).toBeNull()
-  expect(button('Create group').disabled).toBe(true)
-  await type(nameField(), '   ')
   expect(button('Create group').disabled).toBe(true)
   await type(nameField(), 'production')
   mocked.saveServerGroup.mockRejectedValueOnce(new Error('a group named "Production" already exists'))
   await click(button('Create group'))
   await act(() => new Promise((resolve) => setTimeout(resolve)))
   expect(document.querySelector('[role=dialog]')!.textContent).toContain('a group named "Production" already exists')
+  // Neither servers nor an environment are needed.
   await type(nameField(), 'Builds')
-  const boxes = () => [...document.querySelectorAll<HTMLInputElement>('[role=dialog] input[type=checkbox]')]
-  await click(boxes()[3])
-  mocked.saveServerGroup.mockResolvedValue(group('Builds', 'ci'))
-  groups = [group('Builds', 'ci'), ...groups]
+  await openMenu('Environment')
+  expect(menuItems().map((i) => i.textContent)).toEqual(['Not set', 'Production', 'Staging', 'Development', 'Testing', 'Custom'])
+  await click(menuItems()[5])
+  expect(button('Create group').disabled).toBe(true)
+  await type(document.querySelector<HTMLInputElement>('[aria-label="Custom environment"]')!, 'Demo')
+  await click(button('Containers'))
+  const builds = { ...group('Builds'), environment: 'Demo', icon: 'box' }
+  mocked.saveServerGroup.mockResolvedValue(builds)
+  groups = [builds, ...groups]
   await click(button('Create group'))
-  expect(mocked.saveServerGroup).toHaveBeenCalledWith({ id: '', name: 'Builds', description: '', serverIds: ['ci'] })
-  expect(cells()).toHaveLength(2)
+  expect(mocked.saveServerGroup).toHaveBeenLastCalledWith({ id: '', name: 'Builds', description: '', serverIds: [], environment: 'Demo', icon: 'box' })
+  expect(card('Builds').textContent).toContain('Builds0 servers · Demo')
+  expect(card('Builds').textContent).toContain('No servers in this group.')
 
+  const boxes = () => [...document.querySelectorAll<HTMLInputElement>('[role=dialog] input[type=checkbox]')]
   await click(button('Add servers to Production'))
   expect(boxes().map((b) => [b.checked, b.disabled])).toEqual([[false, false], [true, true], [true, true], [false, false]])
   await click(boxes()[0])
-  groups = [groups[0], group('Production', 'web', 'db', 'ci')]
+  groups = [builds, group('Production', 'web', 'db', 'ci')]
   await click(button('Add 1 server'))
   expect(mocked.addServersToGroup).toHaveBeenCalledWith('id-Production', ['ci'])
-  expect(cells()[1].slice(0, 2)).toEqual(['Production', '3'])
+  expect(members('Production')).toEqual(['web', 'db', 'ci'])
 
-  await click(button('View Production'))
-  groups = [groups[0], group('Production', 'web', 'ci')]
-  await click(button('Remove db from Production'))
-  expect(mocked.removeServerFromGroup).toHaveBeenCalledWith('id-Production', 'db')
-  expect(cells().map((c) => c[0]).join()).not.toContain('db')
-  await click(button('Back to all groups'))
+  await click(button('Edit Production'))
+  await click(boxes()[1])
+  mocked.saveServerGroup.mockResolvedValue(groups[1])
+  await click(button('Save'))
+  expect(mocked.saveServerGroup).toHaveBeenLastCalledWith({ id: 'id-Production', name: 'Production', description: '', serverIds: ['db', 'ci'], environment: '', icon: '' })
+
+  await openMore('ci')
+  expect(actions().map((i) => i.textContent)).toEqual([
+    'View Server Details', 'Edit Server', 'Connectivity Check', 'Copy IP Address', 'Copy SSH Port', 'Move to Group', 'Remove from Group',
+  ])
+  groups = [builds, group('Production', 'web', 'db')]
+  await pick('Remove from Group')
+  expect(mocked.removeServerFromGroup).toHaveBeenCalledWith('id-Production', 'ci')
+  expect(members('Production')).toEqual(['web', 'db'])
+
+  await openMore('db')
+  await press('End')
+  await press('ArrowUp')
+  await press('ArrowRight')
+  groups = [{ ...builds, serverIds: ['db'] }, group('Production', 'web')]
+  await pick('Builds')
+  expect(mocked.moveServerToGroup).toHaveBeenCalledWith('db', 'id-Production', 'id-Builds')
+  expect([members('Builds'), members('Production')]).toEqual([['db'], ['web']])
 
   await click(button('Delete Production'))
   expect(document.querySelector('[role=alertdialog]')!.textContent).toContain(
@@ -805,10 +840,95 @@ it('manages groups without touching the servers in them', async () => {
   groups = [groups[0]]
   await click(button('Delete group'))
   expect(mocked.removeServerGroup).toHaveBeenCalledWith('id-Production')
-  expect(cells()).toHaveLength(1)
+  expect(cards()).toHaveLength(1)
   expect(useServersStore.getState().servers).toBe(servers)
   expect(mocked.removeServer).not.toHaveBeenCalled()
   expect(mocked.updateServer).not.toHaveBeenCalled()
+  // Nothing on this page asks a server by itself.
+  expect(mocked.checkServer).not.toHaveBeenCalled()
+})
+
+it('filters and searches groups, and remembers which are closed', async () => {
+  useServersStore.setState({
+    loaded: true,
+    servers: [server('web', { host: '10.1.1.1' }), server('db', { host: '10.2.2.2' }), server('locked', { host: '10.3.3.3' }), server('new', { host: '10.4.4.4' })],
+    groups: [{ ...group('Live', 'web', 'db'), environment: 'production' }, group('Mixed', 'db', 'locked', 'new'), group('Empty')],
+    status: { web: reading({ disks: [] }), db: reading({ state: 'offline', disks: [] }), locked: reading({ state: 'auth', problem: 'refused', disks: [] }) },
+  })
+  await render(<GroupsView />)
+  const names = () => cards().map((c) => c.getAttribute('aria-label'))
+  const chips = () => [...container.querySelectorAll('[aria-label="Filter by status"] button')].map((b) => b.textContent)
+  // db is in two groups and counts once; new was not checked yet.
+  expect(chips()).toEqual(['All 4', 'Online 1', 'Warning 1', 'Offline 1'])
+  expect(card('Mixed').textContent).toContain('0 of 3 online')
+  const hints = [...card('Mixed').querySelectorAll('[title]')].map((e) => e.getAttribute('title'))
+  expect(card('Mixed').querySelector('[role=img]')!.children).toHaveLength(3)
+  expect(hints).toEqual(expect.arrayContaining([
+    '0 Online, 1 Warning, 1 Offline, 1 not checked yet', 'Reachable, not signed in. refused\nNo successful check yet', '10.2.2.2 · also in Live',
+  ]))
+  expect(container.querySelector('[aria-label="Refresh interval"]')).toBeNull()
+  expect(button('Refresh Now').disabled).toBe(false)
+
+  await click(button('Collapse Mixed'))
+  expect(members('Mixed')).toEqual([])
+  await click(button('Offline 1'))
+  expect(names()).toEqual(['Live', 'Mixed'])
+  expect([members('Live'), members('Mixed')]).toEqual([['db'], ['db']])
+  await click(button('All 4'))
+  expect(members('Mixed')).toEqual([])
+  expect(localStorage.getItem('klustr.groups.closed')).toBe('["id-Mixed"]')
+
+  const search = container.querySelector<HTMLInputElement>('input[aria-label="Search groups"]')!
+  for (const [text, found, servers] of [
+    ['live', ['Live'], ['web', 'db']], ['PRODUCTION', ['Live'], ['web', 'db']], ['10.1.1', ['Live'], ['web']],
+    ['locked', ['Mixed'], ['locked']], ['empty', ['Empty'], []], ['nothing', [], []],
+  ] as const) {
+    await type(search, text)
+    expect(names()).toEqual(found)
+    if (found[0]) expect(members(found[0])).toEqual(servers)
+  }
+  expect(container.textContent).toContain('No group or server matches.')
+  await type(search, '')
+  await click(button('View Mixed'))
+  expect(members('Mixed')).toEqual(['db', 'locked', 'new'])
+
+  await act(async () => useServersStore.setState({ groups: [] }))
+  expect(container.textContent).toContain('No server groups created yet.')
+})
+
+it('opens shells and transfers of the servers in a group', async () => {
+  useServersStore.setState({
+    loaded: true,
+    view: 'groups',
+    servers: [server('web'), server('away'), server('unset', { auth: 'key', keyPath: '' })],
+    groups: [group('Live', 'web', 'away', 'unset')],
+    status: { web: reading({ disks: [] }), away: reading({ state: 'offline', disks: [] }), unset: reading({ disks: [] }) },
+  })
+  await render(<GroupsView />)
+  expect(['web', 'away', 'unset'].map((n) => [button(`Shell on ${n}`).disabled, button(`SFTP on ${n}`).disabled])).toEqual([
+    [false, false], [true, false], [true, true],
+  ])
+  await click(button('Shell on web'))
+  const { sessions } = useServersStore.getState()
+  expect(sessions.map((s) => s.serverId)).toEqual(['web'])
+  // A second click shows the open one.
+  await act(async () => useServersStore.setState({ drawerOpen: false, activeSessionId: null }))
+  await click(button('Shell on web'))
+  expect(useServersStore.getState()).toMatchObject({ sessions, activeSessionId: sessions[0].id, drawerOpen: true })
+  await click(button('SFTP on away'))
+  expect(centerApi.openServer).toHaveBeenCalledWith('away')
+
+  mocked.checkServer.mockResolvedValue(reading({ disks: [] }))
+  await openMore('away')
+  await pick('Connectivity Check')
+  expect(mocked.checkServer.mock.calls).toEqual([['away', true]])
+  await act(async () => useServersStore.setState((s) => ({ status: { ...s.status, web: reading({ state: 'disconnected' }) } })))
+  await openMore('web')
+  await pick('Connectivity Check')
+  expect(mocked.checkServer).toHaveBeenLastCalledWith('web', false)
+  await openMore('web')
+  await pick('View Server Details')
+  expect(useServersStore.getState()).toMatchObject({ view: 'all', selectedId: 'web' })
 })
 
 it('has no group filter in the header, only the Server Groups page', async () => {

@@ -18,7 +18,7 @@ import { useServersStore, type Server } from '@/store/servers'
 import { GroupPicker } from './GroupPicker'
 import { groupsOf } from './groups'
 import { LabeledField } from './parts'
-import { EMPTY_SIGN_IN, type SignIn } from './signIn'
+import { EMPTY_SIGN_IN, needsSignIn, type SignIn } from './signIn'
 import { SignInFields } from './SignInFields'
 import { SuggestInput } from './SuggestInput'
 
@@ -33,7 +33,7 @@ export function ServerDialog({ server, onClose }: { server: Server | null; onClo
   const [tags, setTags] = useState(server?.tags.join(', ') ?? '')
   const [signIn, setSignIn] = useState<SignIn>(
     server
-      ? { user: server.user, port: String(server.port), auth: server.auth, keyPath: server.keyPath, secret: '' }
+      ? { user: server.user, port: String(server.port), auth: server.auth, keyPath: server.keyPath, certPath: server.certPath ?? '', secret: '' }
       : EMPTY_SIGN_IN,
   )
 
@@ -47,6 +47,7 @@ export function ServerDialog({ server, onClose }: { server: Server | null; onClo
         user: signIn.user,
         auth: signIn.auth,
         keyPath: signIn.keyPath,
+        certPath: signIn.certPath,
         role,
         tags: tags.split(','),
       }
@@ -103,6 +104,11 @@ export function ServerDialog({ server, onClose }: { server: Server | null; onClo
             <LabeledField label="Name">
               <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={host || 'db-01'} disabled={pending} />
             </LabeledField>
+            {server && needsSignIn(server) && (
+              <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
+                The SSH key of this server was removed. Choose how to sign in from now on.
+              </p>
+            )}
             <SignInFields value={signIn} onChange={setSignIn} disabled={pending} />
             <div className="grid grid-cols-2 gap-3">
               <div className="flex min-w-0 flex-col gap-1.5">

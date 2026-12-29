@@ -25,7 +25,7 @@ import { pendingOf } from '@/store/serverEdits'
 import { isActive, useServerFiles, type FileLink, type Side, type Transfer } from '@/store/serverFiles'
 import { serverById, useServersStore, type Server } from '@/store/servers'
 import { centerStatus } from './status'
-import { CENTER, sftpLogin, startCenter, useCenterStore, type CenterSide } from './store'
+import { CENTER, sftpLogin, showWanted, startCenter, useCenterStore, type CenterSide } from './store'
 import { TransferQueue } from './TransferQueue'
 
 const LOCAL = 'local'
@@ -52,6 +52,8 @@ export function CenterApp() {
       stop = await startCenter()
       if (left) return stop()
       setReady(true)
+      stops.push(EventsOn('transfers:show-server', () => void showWanted().catch(console.error)))
+      void showWanted().catch(console.error)
       files.setTransfers(await api.listServerTransfers().catch(() => []))
     })
     // Servers are added and renamed in the main window.

@@ -21,6 +21,7 @@ import { LogsDialog } from './LogsDialog'
 import { PowerDialog } from './PowerDialog'
 import { PUBLIC_IP_NOTE, usePublicIP } from './publicIP'
 import { SERVICE_STATE } from './serviceState'
+import { needsSignIn, NO_SIGN_IN } from './signIn'
 
 type OpenDialog = 'logs' | 'reboot' | 'shutdown' | 'updates' | 'remove' | null
 
@@ -239,7 +240,7 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
         </div>
       </header>
       <DetailCards serverId={server.id} cards={cards}>
-        <ConnectionHelp server={server} status={status} />
+        <ConnectionHelp server={server} status={status} onEdit={onEdit} />
       </DetailCards>
 
       {dialog === 'logs' && <LogsDialog server={server} onClose={() => setDialog(null)} />}
@@ -272,7 +273,7 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
 }
 
 // What the user has to do before the server can be reached, if anything.
-function ConnectionHelp({ server, status }: { server: Server; status: ServerStatus | undefined }) {
+function ConnectionHelp({ server, status, onEdit }: { server: Server; status: ServerStatus | undefined; onEdit: () => void }) {
   const [secret, setSecret] = useState('')
   const { check } = useServersStore.getState()
   const signIn = useMutation({
@@ -289,6 +290,18 @@ function ConnectionHelp({ server, status }: { server: Server; status: ServerStat
       await check(server.id, true)
     },
   })
+  if (needsSignIn(server)) {
+    return (
+      <Notice>
+        <p className="font-medium">{NO_SIGN_IN}</p>
+        <p>
+          The SSH key of this server was removed.
+          {status?.state === 'online' && ' The open connection goes on, but it cannot be made again until you choose how to sign in.'}
+        </p>
+        <Button size="sm" onClick={onEdit}>Choose sign-in</Button>
+      </Notice>
+    )
+  }
   if (!status || (status.state === 'online' && !status.problem)) return null
   const error = signIn.error ?? trust.error
 

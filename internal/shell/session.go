@@ -21,14 +21,16 @@ type session struct {
 	owner  uint
 	server servers.Server
 
-	mu      sync.Mutex
-	info    Info
-	secret  string
-	cols    uint16
-	rows    uint16
-	refused *servers.SignInError
-	live    *liveShell
-	closed  bool
+	mu     sync.Mutex
+	info   Info
+	secret string
+	cols   uint16
+	rows   uint16
+	// keyRemoved is set once the key of server is off the list.
+	keyRemoved bool
+	refused    *servers.SignInError
+	live       *liveShell
+	closed     bool
 	// run counts the runs; what an earlier one still reports is ignored.
 	run int
 	// endReason says why the user ended the run, for the history.
@@ -230,22 +232,49 @@ func (s *session) refuse(run int, refused *servers.SignInError) {
 	})
 }
 
+// signIn is what to sign in with now. After the key was removed that is what the
+// saved server uses since, if anything.
+func (s *session) signIn() (servers.Server, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	server := s.server
+	if !s.keyRemoved {
+		return server, s.secret, nil
+	}
+	refused := &servers.SignInError{State: servers.StateAuth, Message: servers.ErrNoKey.Error()}
+	if server.ID == "" || s.m.login == nil {
+		refused.Message = "the SSH key of this session was removed; open a new session"
+		return server, "", refused
+	}
+	saved, secret, err := s.m.login(server.ID)
+	if err != nil || saved.NeedsSignIn() {
+		return server, "", refused
+	}
+	server.Auth, server.KeyPath, server.CertPath = saved.Auth, saved.KeyPath, saved.CertPath
+	s.info.Auth = saved.Auth
+	if s.secret != "" {
+		secret = s.secret
+	}
+	return server, secret, nil
+}
+
 // dial returns as soon as ctx ends. A sign-in cannot be interrupted, so one that
 // still succeeds after that is closed again.
 func (s *session) dial(ctx context.Context) (*servers.Link, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	secret := s.secret
-	s.mu.Unlock()
+	server, secret, err := s.signIn()
+	if err != nil {
+		return nil, err
+	}
 	type result struct {
 		link *servers.Link
 		err  error
 	}
 	ch := make(chan result, 1)
 	go func() {
-		link, err := s.m.dial(ctx, s.server, secret)
+		link, err := s.m.dial(ctx, server, secret)
 		ch <- result{link, err}
 	}()
 	select {

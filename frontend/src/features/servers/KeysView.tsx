@@ -1,199 +1,201 @@
-import { useEffect, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { History, LayoutGrid, List, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { api, type ServersLocalKey } from '@/lib/api'
-import { ClipboardSetText } from '@/lib/runtime'
-import { useUIStore } from '@/store/ui'
+import { api, type ServersHostKeyInfo } from '@/lib/api'
+import { cn } from '@/lib/utils'
+import { useSSHKeys } from '@/store/sshKeys'
 import { useServersStore, type Server } from '@/store/servers'
-import { AddKeyDialog } from './AddKeyDialog'
-import { isReachable, listCount } from './health'
-import { InstallKeyDialog } from './InstallKeyDialog'
-import { KeyDetailsDialog, KeyStatus, RenameKeyDialog } from './KeyDialogs'
-import { ConfirmDialog, SectionHeading, ViewHeader } from './parts'
+import { useUIStore } from '@/store/ui'
+import { listCount } from './health'
+import { ActivityDialog } from './keys/ActivityDialog'
+import { AddCredentialDialog } from './keys/AddCredentialDialog'
+import { AssignDialog } from './keys/AssignDialog'
+import { CredentialCards, type Layout } from './keys/CredentialCards'
+import { DetailsDialog, RemoveDialog, RenameDialog } from './keys/CredentialDialogs'
+import { CredentialPanel, type PanelAction, type ServerAction } from './keys/CredentialPanel'
+import { filterCredentials, filterServers, type Credential } from './keys/credentials'
+import { HostKeyDialog } from './keys/HostKeyDialog'
+import { ConfirmDialog, FilterInput } from './parts'
 import { ServerDialog } from './ServerDialog'
-import { ServersTable, type Column } from './ServersTable'
-import { AUTH_LABELS } from './signIn'
+
+const LAYOUT = 'klustr.keys.layout'
+const LAYOUTS = [
+  { id: 'grid', label: 'Grid View', icon: LayoutGrid },
+  { id: 'list', label: 'List View', icon: List },
+] as const
+
+type Open = { action: PanelAction; credential: Credential } | { action: 'add' | 'activity' }
 
 export function KeysView() {
   const servers = useServersStore((s) => s.servers)
-  const status = useServersStore((s) => s.status)
+  // A connection made or refused is when a host key was seen.
+  const states = useServersStore((s) => s.servers.map((x) => s.status[x.id]?.state ?? '').join())
   const readOnly = useUIStore((s) => s.globalReadOnly)
-  const [keys, setKeys] = useState<ServersLocalKey[] | null>(null)
-  const [installing, setInstalling] = useState<ServersLocalKey | null>(null)
-  const [adding, setAdding] = useState(false)
-  const [removing, setRemoving] = useState<ServersLocalKey | null>(null)
-  const [details, setDetails] = useState<ServersLocalKey | null>(null)
-  const [renaming, setRenaming] = useState<ServersLocalKey | null>(null)
+  const { credentials: found, error, load } = useSSHKeys()
+  // The ones the user added come before those that were only found.
+  const credentials = useMemo(() => found && [...found].sort((a, b) => Number(b.added) - Number(a.added)), [found])
+  const [hostKeys, setHostKeys] = useState<Record<string, ServersHostKeyInfo>>({})
   const [reload, setReload] = useState(0)
-  const [editing, setEditing] = useState<Server | null>(null)
-  const [forgetting, setForgetting] = useState<Server | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [all, setAll] = useState(false)
+  const [filter, setFilter] = useState('')
+  const [layout, setLayout] = useState<Layout>(() => (localStorage.getItem(LAYOUT) === 'list' ? 'list' : 'grid'))
+  const [open, setOpen] = useState<Open | null>(null)
+  const [onServer, setOnServer] = useState<{ action: ServerAction; server: Server } | null>(null)
+  const refresh = () => {
+    setReload((n) => n + 1)
+    void load()
+  }
 
+  // Editing or removing a server changes what a credential is used for.
+  useEffect(() => void load(), [load, servers])
   useEffect(() => {
-    let cancelled = false
+    if (error) toast.error('The credentials could not be read', { description: error })
+  }, [error])
+  useEffect(() => {
+    let left = false
     api
-      .listLocalSSHKeys()
-      .then((list) => !cancelled && setKeys(list))
-      .catch(() => !cancelled && setKeys([]))
+      .listServerHostKeys()
+      .then((list) => !left && setHostKeys(Object.fromEntries(list.map((h) => [h.serverId, h]))))
+      .catch(console.error)
     return () => {
-      cancelled = true
+      left = true
     }
-  }, [reload])
+  }, [reload, servers, states])
 
-  const remove = (key: ServersLocalKey) =>
-    api
-      .removeLocalSSHKey(key.fingerprint)
-      .then(() => setReload((n) => n + 1))
-      .catch((e) => toast.error('The key was not removed', { description: String(e) }))
+  const shown = useMemo(() => filterCredentials(credentials ?? [], servers, filter), [credentials, servers, filter])
+  const selected = shown.find((k) => k.id === selectedId) ?? shown[0] ?? null
+  const rows = filterServers(servers, all ? null : selected, filter)
+  const total = credentials?.length ?? 0
 
   const forget = (server: Server) =>
     api
       .forgetServerHostKey(server.id)
       .then(() => useServersStore.getState().check(server.id, true))
+      .then(refresh)
       .catch((e) => toast.error('The host key was not removed', { description: String(e) }))
 
-  const access: Column<Server>[] = [
-    { id: 'name', header: 'Server', sort: (s) => s.name, cell: (s) => <span className="font-medium">{s.name}</span> },
-    { id: 'user', header: 'User', sort: (s) => s.user, cell: (s) => <span className="font-mono text-xs">{s.user}</span> },
-    {
-      id: 'auth',
-      header: 'Signs in with',
-      sort: (s) => s.auth,
-      cell: (s) => (
-        <div>
-          {AUTH_LABELS[s.auth]}
-          {s.keyPath && <div className="font-mono text-[11px] text-muted-foreground">{s.keyPath}</div>}
-        </div>
-      ),
-    },
-    {
-      id: 'hostkey',
-      header: 'Host key',
-      cell: (s) => (
-        <span className="allow-select font-mono text-[11px] break-all text-muted-foreground">
-          {(isReachable(status[s.id]) && status[s.id]?.hostKey.fingerprint) || '–'}
-        </span>
-      ),
-    },
-    {
-      id: 'actions',
-      header: '',
-      cell: (s) => (
-        <div className="flex justify-end gap-1.5">
-          <Button size="xs" variant="outline" onClick={() => setEditing(s)}>
-            Edit
-          </Button>
-          <Button size="xs" variant="outline" onClick={() => setForgetting(s)}>
-            Forget host key
-          </Button>
-        </div>
-      ),
-    },
-  ]
-
+  const closeServer = () => setOnServer(null)
+  const close = () => setOpen(null)
   return (
-    <div className="flex min-w-0 flex-1 flex-col">
-      <ViewHeader
-        title="Keys and access"
-        count={`${listCount(keys?.length ?? 0, keys?.length ?? 0, 'key')}, ${listCount(servers.length, servers.length, 'server', true)}`}
-      >
-        <Button size="sm" onClick={() => setAdding(true)}>
-          <Plus />
-          Add SSH Key
-        </Button>
-      </ViewHeader>
-      <section aria-label="Keys on this computer" className="max-h-[45%] shrink-0 overflow-y-auto border-b border-border">
-        <SectionHeading className="px-4 pt-3 pb-1">Keys on this computer</SectionHeading>
-        {keys?.length === 0 && (
-          <p className="px-4 pb-3 text-xs text-muted-foreground">
-            No key pairs in ~/.ssh and none in the SSH agent. Create one with ssh-keygen.
+    <div className="@container flex min-w-0 flex-1 flex-col">
+      <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-3">
+        <div className="mr-auto">
+          <h1 className="text-base font-semibold">Keys and Access</h1>
+          <p className="text-xs text-muted-foreground">
+            {listCount(total, total, 'credential')}, {listCount(servers.length, servers.length, 'server')}
           </p>
-        )}
-        {keys?.map((key) => (
-          <div key={key.fingerprint} className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5 border-t border-border px-4 py-1.5 text-xs transition-colors first-of-type:border-t-0 hover:bg-muted/50">
-            <div className="min-w-64 flex-1">
-              <div className="truncate text-sm font-medium">{key.name || key.path || key.comment || 'Key in the SSH agent'}</div>
-              {key.name && (
-                <div className="allow-select truncate font-mono text-[11px] text-muted-foreground" title={key.path}>
-                  {key.path}
-                </div>
-              )}
-              <div className="allow-select flex font-mono text-[11px] whitespace-pre text-muted-foreground">
-                <span className="truncate">
-                  {key.type} · {key.fingerprint}
-                </span>
-                {' · '}
-                <KeyStatus localKey={key} />
-              </div>
-            </div>
-            <Button size="xs" variant="outline" onClick={() => setDetails(key)}>
-              Details
-            </Button>
+        </div>
+        <FilterInput value={filter} onChange={setFilter} placeholder="Search keys and servers" />
+        <div role="group" aria-label="View" className="flex items-center gap-0.5 rounded-lg border border-border p-0.5">
+          {LAYOUTS.map(({ id, label, icon: Icon }) => (
             <Button
-              size="xs"
-              variant="outline"
-              onClick={() =>
-                ClipboardSetText(key.publicKey)
-                  .then(() => toast.success('Copied the public key'))
-                  .catch((e) => toast.error('Could not copy', { description: String(e) }))
-              }
+              key={id}
+              variant="ghost"
+              size="icon-xs"
+              aria-label={label}
+              title={label}
+              aria-pressed={layout === id}
+              className={cn(layout === id ? 'bg-primary! text-primary-foreground!' : 'text-muted-foreground')}
+              onClick={() => {
+                setLayout(id)
+                localStorage.setItem(LAYOUT, id)
+              }}
             >
-              Copy public key
+              <Icon />
             </Button>
-            <Button size="xs" variant="outline" disabled={readOnly} onClick={() => setInstalling(key)}>
-              Add to servers
-            </Button>
-            {key.added && (
-              <>
-                <Button size="xs" variant="outline" onClick={() => setRenaming(key)}>
-                  Rename
-                </Button>
-                <Button size="xs" variant="outline" onClick={() => setRemoving(key)}>
-                  Remove key
-                </Button>
-              </>
-            )}
-          </div>
-        ))}
-      </section>
-      <SectionHeading className="px-4 pt-3 pb-1">Access to servers</SectionHeading>
-      <ServersTable
-        label="Access to servers"
-        columns={access}
-        rows={servers}
-        rowKey={(s) => s.id}
-        empty="No servers yet."
+          ))}
+        </div>
+        <Button size="sm" variant="outline" onClick={() => setOpen({ action: 'activity' })}>
+          <History />
+          Activity
+        </Button>
+        <Button size="sm" onClick={() => setOpen({ action: 'add' })}>
+          <Plus />
+          Add Credential
+        </Button>
+      </header>
+
+      <div className="max-h-[45%] shrink-0 overflow-y-auto p-4">
+        {shown.length > 0 ? (
+          <CredentialCards
+            credentials={shown}
+            selectedId={selected?.id ?? null}
+            layout={layout}
+            onSelect={(id) => {
+              setSelectedId(id)
+              setAll(false)
+            }}
+          />
+        ) : (
+          credentials && (
+            <p className="py-4 text-center text-sm text-muted-foreground">
+              {total > 0 ? 'No credential matches the search.' : 'No credentials yet. Add one with Add Credential.'}
+            </p>
+          )
+        )}
+      </div>
+
+      <CredentialPanel
+        credential={selected}
+        credentials={credentials ?? []}
+        servers={rows}
+        hostKeys={hostKeys}
+        all={all}
+        onAll={setAll}
+        readOnly={readOnly}
+        onAction={(action) => selected && setOpen({ action, credential: selected })}
+        onServer={(action, server) => setOnServer({ action, server })}
       />
-      {adding && <AddKeyDialog onAdded={() => setReload((n) => n + 1)} onClose={() => setAdding(false)} />}
-      {details && <KeyDetailsDialog localKey={details} onClose={() => setDetails(null)} />}
-      {renaming && (
-        <RenameKeyDialog
-          localKey={renaming}
-          onRenamed={() => setReload((n) => n + 1)}
-          onClose={() => setRenaming(null)}
+
+      {open?.action === 'add' && (
+        <AddCredentialDialog
+          credentials={credentials ?? []}
+          onAdded={(id) => {
+            if (id) setSelectedId(id)
+            setFilter('')
+            refresh()
+          }}
+          onAssign={(credential) => setOpen({ action: 'assign', credential })}
+          onClose={close}
         />
       )}
-      {removing && (
-        <ConfirmDialog
-          title={`Remove ${removing.name} from the list?`}
-          action="Remove"
-          destructive
-          onConfirm={() => void remove(removing)}
-          onClose={() => setRemoving(null)}
-        >
-          The key file stays on this computer, and servers that use it keep working.
-        </ConfirmDialog>
+      {open?.action === 'activity' && <ActivityDialog onClose={close} />}
+      {open?.action === 'details' && <DetailsDialog credential={open.credential} onClose={close} />}
+      {open?.action === 'rename' && <RenameDialog credential={open.credential} onRenamed={refresh} onClose={close} />}
+      {open?.action === 'remove' && <RemoveDialog credential={open.credential} onRemoved={() => {
+            refresh()
+            void useServersStore.getState().load()
+          }} onClose={close} />}
+      {open?.action === 'assign' && (
+        <AssignDialog
+          credential={open.credential}
+          credentials={credentials ?? []}
+          onClose={() => {
+            close()
+            refresh()
+          }}
+        />
       )}
-      {editing && <ServerDialog server={editing} onClose={() => setEditing(null)} />}
-      {installing && <InstallKeyDialog localKey={installing} onClose={() => setInstalling(null)} />}
-      {forgetting && (
+      {onServer?.action === 'edit' && <ServerDialog server={onServer.server} onClose={closeServer} />}
+      {onServer?.action === 'hostKey' && hostKeys[onServer.server.id] && (
+        <HostKeyDialog
+          server={onServer.server}
+          info={hostKeys[onServer.server.id]}
+          onChanged={refresh}
+          onForget={() => setOnServer({ action: 'forget', server: onServer.server })}
+          onClose={closeServer}
+        />
+      )}
+      {onServer?.action === 'forget' && (
         <ConfirmDialog
-          title={`Forget the host key of ${forgetting.name}?`}
+          title={`Forget the host key of ${onServer.server.name}?`}
           action="Forget"
-          onConfirm={() => void forget(forgetting)}
-          onClose={() => setForgetting(null)}
+          onConfirm={() => void forget(onServer.server)}
+          onClose={closeServer}
         >
-          You confirm its key again on the next connection. Open SSH sessions to it close.
+          You confirm its key again on the next connection. Open SSH sessions to it close. Your own keys are not touched.
         </ConfirmDialog>
       )}
     </div>

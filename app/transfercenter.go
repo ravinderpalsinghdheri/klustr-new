@@ -22,6 +22,8 @@ type TransferCenter struct {
 	window  *application.WebviewWindow
 	files   *servers.Manager
 	closing bool
+	// wanted is the server the page still has to show.
+	wanted string
 }
 
 func NewTransferCenter(a *App, url string) *TransferCenter {
@@ -38,6 +40,31 @@ func (c *TransferCenter) ServiceShutdown() error {
 type PendingWork struct {
 	Transfers int `json:"transfers"`
 	Edits     int `json:"edits"`
+}
+
+// OpenServer opens the window with a server in it, or shows the server in the
+// open one. What is connected or running there stays.
+func (c *TransferCenter) OpenServer(serverID string) {
+	c.mu.Lock()
+	c.wanted = serverID
+	c.mu.Unlock()
+	c.OpenWindow()
+	c.mu.Lock()
+	window := c.window
+	c.mu.Unlock()
+	if window != nil {
+		dispatch(window, "transfers:show-server")
+	}
+}
+
+// TakeWanted returns the server to show, once. A page that is only starting
+// misses the event, so it also asks when it is ready.
+func (c *TransferCenter) TakeWanted() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	id := c.wanted
+	c.wanted = ""
+	return id
 }
 
 // OpenWindow opens the window, or brings the open one to the front.

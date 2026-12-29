@@ -161,7 +161,7 @@ func TestAddedKeysAreListedAndRemoved(t *testing.T) {
 	if keys := m.LocalKeys(); keys[0].Name != "Live" || !strings.HasSuffix(keys[0].PublicKey, " Live") || keys[1].Name != "second" {
 		t.Errorf("after the rename: %+v", keys)
 	}
-	if err := m.RemoveKey(m.LocalKeys()[1].Fingerprint); err != nil {
+	if _, err := m.RemoveKey(m.LocalKeys()[1].Fingerprint, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -174,7 +174,7 @@ func TestAddedKeysAreListedAndRemoved(t *testing.T) {
 	if err := os.Rename(path+".moved", path); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.RemoveKey(fingerprint); err != nil {
+	if _, err := m.RemoveKey(fingerprint, nil); err != nil {
 		t.Fatal(err)
 	}
 	if keys := newManagerAt(m.dir).LocalKeys(); len(keys) != 0 {
@@ -183,7 +183,7 @@ func TestAddedKeysAreListedAndRemoved(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Errorf("the key file was removed: %v", err)
 	}
-	if m.RemoveKey(fingerprint) == nil || m.RenameKey(fingerprint, "x") == nil {
+	if _, err := m.RemoveKey(fingerprint, nil); err == nil || m.RenameKey(fingerprint, "x") == nil {
 		t.Error("changing a key that is gone succeeded")
 	}
 }

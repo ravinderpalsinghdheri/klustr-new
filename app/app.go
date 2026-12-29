@@ -36,6 +36,8 @@ type App struct {
 	ctx     context.Context
 	clients *kube.ClientManager
 	servers *servers.Manager
+	// keyRemoved tells the Dedicated Shell windows.
+	keyRemoved func(servers.RemovedKey)
 	// publicIP finds this computer's public address, on request only.
 	publicIP *servers.PublicIPFinder
 	apps     *apps.Finder

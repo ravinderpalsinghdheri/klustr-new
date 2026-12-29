@@ -97,6 +97,9 @@ func newManagerAt(dir string) *Manager {
 		return m
 	}
 	m.data, m.loadErr = loadFile(m.path())
+	if m.loadErr == nil && m.data.RemovedKeys == nil {
+		m.data.RemovedKeys = m.removedBefore()
+	}
 	return m
 }
 
@@ -162,6 +165,14 @@ func clash(list []Server, s Server) error {
 // Add saves a new server. secret, when set, is its password or key passphrase;
 // it is kept in memory only.
 func (m *Manager) Add(s Server, secret string) (Server, error) {
+	s, err := m.add(s, secret)
+	if err == nil {
+		m.noteAssignment(Server{}, s)
+	}
+	return s, err
+}
+
+func (m *Manager) add(s Server, secret string) (Server, error) {
 	s, err := normalizeServer(s)
 	if err != nil {
 		return s, err
@@ -211,13 +222,25 @@ func (m *Manager) Update(s Server) (Server, error) {
 		return s, err
 	}
 	var stale *conn
-	if old.Host != s.Host || old.Port != s.Port || old.User != s.User || old.Auth != s.Auth || old.KeyPath != s.KeyPath {
-		stale = m.conns[s.ID]
-		delete(m.conns, s.ID)
+	moved := old.Host != s.Host || old.Port != s.Port || old.User != s.User
+	otherKey := old.Auth != s.Auth || old.KeyPath != s.KeyPath || old.CertPath != s.CertPath
+	if moved || otherKey {
 		// A secret belongs to the account it was typed for.
 		delete(m.secrets, s.ID)
 	}
+	if moved {
+		stale = m.conns[s.ID]
+		delete(m.conns, s.ID)
+	}
 	m.mu.Unlock()
+	if otherKey {
+		m.noteAssignment(old, s)
+		if !moved {
+			// It is the same account on the same server, so what is open stays
+			// open and the next sign-in uses the new way.
+			m.conn(s.ID).retry()
+		}
+	}
 	if stale != nil {
 		m.dropAllLinks(s.ID)
 		m.terminals.stopServer(s.ID)
@@ -228,6 +251,7 @@ func (m *Manager) Update(s Server) (Server, error) {
 
 // Remove forgets a server. The machine itself is not touched.
 func (m *Manager) Remove(id string) error {
+	gone, _ := m.server(id)
 	m.mu.Lock()
 	next := m.data
 	next.Servers = nil
@@ -252,6 +276,7 @@ func (m *Manager) Remove(id string) error {
 	delete(m.conns, id)
 	delete(m.secrets, id)
 	m.mu.Unlock()
+	m.noteAssignment(gone, Server{ID: gone.ID, Name: gone.Name})
 	m.dropAllLinks(id)
 	m.history.forget(id)
 	m.terminals.stopServer(id)

@@ -35,7 +35,7 @@ func (a *App) ListServerGroups() []servers.Group {
 	return a.servers.Groups()
 }
 
-// SaveServerGroup creates a group with its servers, or renames and describes
+// SaveServerGroup creates a group with its servers, or changes
 // the one with its ID.
 func (a *App) SaveServerGroup(group servers.Group) (servers.Group, error) {
 	return a.servers.SaveGroup(group)
@@ -48,6 +48,10 @@ func (a *App) AddServersToGroup(groupID string, serverIDs []string) error {
 // RemoveServerFromGroup and RemoveServerGroup leave the servers in the list.
 func (a *App) RemoveServerFromGroup(groupID, serverID string) error {
 	return a.servers.RemoveFromGroup(groupID, serverID)
+}
+
+func (a *App) MoveServerToGroup(serverID, fromID, toID string) error {
+	return a.servers.MoveToGroup(serverID, fromID, toID)
 }
 
 func (a *App) RemoveServerGroup(id string) error {
@@ -146,28 +150,93 @@ func (a *App) ListLocalSSHKeys() []servers.LocalKey {
 }
 
 func (a *App) AddLocalSSHKey(name, path, passphrase string) error {
-	return a.servers.AddKey(name, path, passphrase)
+	return a.credentialsChanged(a.servers.AddKey(name, path, passphrase))
 }
 
-func (a *App) RenameLocalSSHKey(fingerprint, name string) error {
-	return a.servers.RenameKey(fingerprint, name)
+// AddSSHCertificate lists an SSH user certificate with its private key.
+func (a *App) AddSSHCertificate(name, certPath, keyPath, passphrase string) error {
+	return a.credentialsChanged(a.servers.AddCertificate(name, certPath, keyPath, passphrase))
 }
 
-func (a *App) RemoveLocalSSHKey(fingerprint string) error {
-	return a.servers.RemoveKey(fingerprint)
+// InspectSSHKey describes a key file, or a certificate with its key, without
+// adding it.
+func (a *App) InspectSSHKey(path, certPath, passphrase string) (servers.LocalKey, error) {
+	return a.servers.InspectKey(path, certPath, passphrase)
 }
 
-func (a *App) InstallServerKey(id, fingerprint string) error {
-	return a.servers.InstallKey(a.ctx, id, fingerprint)
+func (a *App) NewSSHKeyDestination(name string) servers.KeyDestination {
+	return a.servers.NewKeyDestination(name)
+}
+
+func (a *App) GenerateSSHKey(name, keyType, passphrase string) (servers.LocalKey, error) {
+	key, err := a.servers.GenerateKey(name, keyType, passphrase)
+	return key, a.credentialsChanged(err)
+}
+
+func (a *App) LocalSSHKeySupport() servers.KeySupport {
+	return servers.LocalKeySupport()
+}
+
+func (a *App) RenameLocalSSHKey(id, name string) error {
+	return a.credentialsChanged(a.servers.RenameKey(id, name))
+}
+
+// RemoveLocalSSHKey takes a key off the list and off its servers, which the user
+// has seen as serverIDs. The key file stays.
+func (a *App) RemoveLocalSSHKey(id string, serverIDs []string) error {
+	removed, err := a.servers.RemoveKey(id, serverIDs)
+	if err == nil && a.keyRemoved != nil {
+		a.keyRemoved(removed)
+	}
+	return a.credentialsChanged(err)
+}
+
+// credentialsChanged tells every window to read the list of credentials again,
+// unless the change failed.
+func (a *App) credentialsChanged(err error) error {
+	if err == nil {
+		a.emit("credentials:changed")
+	}
+	return err
+}
+
+func (a *App) InstallServerKey(id, keyID string) error {
+	return a.servers.InstallKey(a.ctx, id, keyID)
+}
+
+// AssignServerKey tries the key on the server first and changes nothing when it
+// is refused.
+func (a *App) AssignServerKey(id, keyID, passphrase string) error {
+	return a.credentialsChanged(a.servers.AssignKey(a.ctx, id, keyID, passphrase))
+}
+
+func (a *App) ListSSHKeyActivity() []servers.KeyActivity {
+	return a.servers.KeyActivity()
+}
+
+func (a *App) ListServerHostKeys() []servers.HostKeyInfo {
+	return a.servers.HostKeys()
+}
+
+func (a *App) VerifyServerHostKey(id string) (servers.HostKeyInfo, error) {
+	return a.servers.VerifyHostKey(a.ctx, id)
 }
 
 // PickPrivateKeyFile returns the chosen path, or "" when the user cancels.
 func (a *App) PickPrivateKeyFile() (string, error) {
+	return a.pickKeyFile("Select a private key file")
+}
+
+func (a *App) PickSSHCertificateFile() (string, error) {
+	return a.pickKeyFile("Select an SSH certificate file")
+}
+
+func (a *App) pickKeyFile(title string) (string, error) {
 	return a.wails.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
 		CanChooseFiles: true,
 		// The usual place, ~/.ssh, is hidden.
 		ShowHiddenFiles: true,
-		Title:           "Select a private key file",
+		Title:           title,
 	}).PromptForSingleSelection()
 }
 

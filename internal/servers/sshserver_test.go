@@ -37,7 +37,9 @@ type testServer struct {
 	signer   ssh.Signer
 	password string
 	key      ssh.PublicKey
-	conns    []net.Conn
+	// ca, when set, is who may sign user certificates.
+	ca    ssh.PublicKey
+	conns []net.Conn
 	// budget, when set, is how many bytes SFTP clients may still send before
 	// every connection drops.
 	budget atomic.Int64
@@ -170,7 +172,11 @@ func (ts *testServer) serve(nc net.Conn) {
 			}
 			return nil, nil
 		},
-		PublicKeyCallback: func(_ ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+		PublicKeyCallback: func(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+			if _, ok := key.(*ssh.Certificate); ok && ts.ca != nil {
+				checker := ssh.CertChecker{IsUserAuthority: func(by ssh.PublicKey) bool { return string(by.Marshal()) == string(ts.ca.Marshal()) }}
+				return checker.Authenticate(meta, key)
+			}
 			if ts.key == nil || string(key.Marshal()) != string(ts.key.Marshal()) {
 				return nil, errors.New("unknown key")
 			}

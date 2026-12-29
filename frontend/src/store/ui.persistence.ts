@@ -414,11 +414,11 @@ export function persistWorkspace(value: Workspace): void {
   localStorage.setItem(WORKSPACE_KEY, value)
 }
 
-// Seconds between two readings of a server's metrics.
-export const SERVER_REFRESH_SECONDS = [10, 25, 60, 300, 600]
+// Seconds between two readings of a server's metrics. 0 turns auto refresh off.
+export const SERVER_REFRESH_SECONDS = [10, 25, 60, 300, 600, 0]
 
 export function readServerRefresh(): number {
-  const saved = Number(localStorage.getItem(SERVER_REFRESH_KEY))
+  const saved = Number(localStorage.getItem(SERVER_REFRESH_KEY) ?? NaN)
   return SERVER_REFRESH_SECONDS.includes(saved) ? saved : SERVER_REFRESH_SECONDS[0]
 }
 

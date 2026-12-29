@@ -435,6 +435,7 @@ export type WorkloadRevision = Strict<kube.WorkloadRevision>
 export type ServersAccessChange = Strict<servers.AccessChange>
 export type ServersAccount = Strict<servers.Account>
 export type ServersCertificate = Strict<servers.Certificate>
+export type ServersCertificateInfo = Strict<servers.CertificateInfo>
 export type ServersDisk = Strict<servers.Disk>
 export type ServersEdit = Strict<servers.Edit>
 export type ServersFileAccess = Strict<servers.FileAccess>
@@ -446,6 +447,10 @@ export type ServersFolderNames = Strict<servers.FolderNames>
 export type ServersGroup = Strict<servers.Group>
 export type ServersHiddenItems = Strict<servers.HiddenItems>
 export type ServersHostKey = Strict<servers.HostKey>
+export type ServersHostKeyInfo = Strict<servers.HostKeyInfo>
+export type ServersKeyActivity = Strict<servers.KeyActivity>
+export type ServersKeyDestination = Strict<servers.KeyDestination>
+export type ServersKeySupport = Strict<servers.KeySupport>
 export type ServersLinkEvent = Strict<servers.LinkEvent>
 export type ServersLinkFailure = Strict<servers.LinkFailure>
 export type ServersLocalKey = Strict<servers.LocalKey>
@@ -479,11 +484,13 @@ export const generatedApi = {
   addCluster: call(bindings.AddCluster),
   addHelmRepo: call(bindings.AddHelmRepo),
   addLocalSSHKey: call(bindings.AddLocalSSHKey),
+  addSSHCertificate: call(bindings.AddSSHCertificate),
   addServer: call(bindings.AddServer),
   addServersToGroup: call(bindings.AddServersToGroup),
   applyAccessRetention: call(bindings.ApplyAccessRetention),
   applyResourceYAML: call(bindings.ApplyResourceYAML),
   approveCertificateSigningRequest: call(bindings.ApproveCertificateSigningRequest),
+  assignServerKey: call(bindings.AssignServerKey),
   attachServerTerminal: call(bindings.AttachServerTerminal),
   cancelServerTask: call(bindings.CancelServerTask),
   cancelServerTransfer: call(bindings.CancelServerTransfer),
@@ -529,6 +536,7 @@ export const generatedApi = {
   flushServerEdits: call(bindings.FlushServerEdits),
   forgetServerHostKey: call(bindings.ForgetServerHostKey),
   freeServerSpace: call(bindings.FreeServerSpace),
+  generateSSHKey: call(bindings.GenerateSSHKey),
   getAPIService: call(bindings.GetAPIService),
   getAccessSession: call(bindings.GetAccessSession),
   getArgoAppProject: call(bindings.GetArgoAppProject),
@@ -665,6 +673,7 @@ export const generatedApi = {
   getWorkloadsOverview: call(bindings.GetWorkloadsOverview),
   helmChartVersions: call(bindings.HelmChartVersions),
   inspectKubeconfig: call(bindings.InspectKubeconfig),
+  inspectSSHKey: call(bindings.InspectSSHKey),
   installHelmRelease: call(bindings.InstallHelmRelease),
   installServerKey: call(bindings.InstallServerKey),
   installServerUpdates: call(bindings.InstallServerUpdates),
@@ -800,11 +809,13 @@ export const generatedApi = {
   listRoles: call(bindings.ListRoles),
   listRunbooks: call(bindings.ListRunbooks),
   listRuntimeClasses: call(bindings.ListRuntimeClasses),
+  listSSHKeyActivity: call(bindings.ListSSHKeyActivity),
   listSecrets: call(bindings.ListSecrets),
   listServerEdits: call(bindings.ListServerEdits),
   listServerFiles: call(bindings.ListServerFiles),
   listServerFolders: call(bindings.ListServerFolders),
   listServerGroups: call(bindings.ListServerGroups),
+  listServerHostKeys: call(bindings.ListServerHostKeys),
   listServerServices: call(bindings.ListServerServices),
   listServerTasks: call(bindings.ListServerTasks),
   listServerTransfers: call(bindings.ListServerTransfers),
@@ -832,6 +843,9 @@ export const generatedApi = {
   listValidatingAdmissionPolicyBindings: call(bindings.ListValidatingAdmissionPolicyBindings),
   listValidatingWebhookConfigurations: call(bindings.ListValidatingWebhookConfigurations),
   listVolumeAttachments: call(bindings.ListVolumeAttachments),
+  localSSHKeySupport: call(bindings.LocalSSHKeySupport),
+  moveServerToGroup: call(bindings.MoveServerToGroup),
+  newSSHKeyDestination: call(bindings.NewSSHKeyDestination),
   nextPortForwardPod: call(bindings.NextPortForwardPod),
   openFileLink: call(bindings.OpenFileLink),
   openInSystemTerminal: call(bindings.OpenInSystemTerminal),
@@ -849,6 +863,7 @@ export const generatedApi = {
   pickDownloadFolder: call(bindings.PickDownloadFolder),
   pickKubeconfigFile: call(bindings.PickKubeconfigFile),
   pickPrivateKeyFile: call(bindings.PickPrivateKeyFile),
+  pickSSHCertificateFile: call(bindings.PickSSHCertificateFile),
   pickUploads: call(bindings.PickUploads),
   pingContext: call(bindings.PingContext),
   podLogTargets: call(bindings.PodLogTargets),
@@ -947,5 +962,6 @@ export const generatedApi = {
   updateServer: call(bindings.UpdateServer),
   upgradeHelmRelease: call(bindings.UpgradeHelmRelease),
   uploadServerEdit: call(bindings.UploadServerEdit),
+  verifyServerHostKey: call(bindings.VerifyServerHostKey),
   version: call(bindings.Version),
 }

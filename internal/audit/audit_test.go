@@ -370,6 +370,8 @@ func TestEnvironment(t *testing.T) {
 		{[]string{"dev", "prod"}, EnvProduction},
 		{[]string{"Staging servers"}, EnvStaging},
 		{[]string{"", "Web", "dev"}, EnvDevelopment},
+		{[]string{"testing", "dev"}, EnvDevelopment},
+		{[]string{"testing"}, EnvTesting},
 		{[]string{"products"}, EnvUnclassified},
 		{nil, EnvUnclassified},
 	} {

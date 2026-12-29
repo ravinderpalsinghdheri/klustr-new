@@ -26,15 +26,20 @@ const (
 
 // Server is one saved machine. It never holds a secret.
 type Server struct {
-	ID      string   `json:"id"`
-	Name    string   `json:"name"`
-	Host    string   `json:"host"`
-	Port    int      `json:"port"`
-	User    string   `json:"user"`
-	Auth    string   `json:"auth"`
-	KeyPath string   `json:"keyPath"`
-	Role    string   `json:"role"`
-	Tags    []string `json:"tags"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Host string `json:"host"`
+	Port int    `json:"port"`
+	User string `json:"user"`
+	Auth string `json:"auth"`
+	// With AuthKey it is empty after the key was removed from Keys and Access:
+	// then the user has to choose how to sign in.
+	KeyPath string `json:"keyPath"`
+	// CertPath is the SSH user certificate to sign in with, issued for the key
+	// at KeyPath; "" for the key alone.
+	CertPath string   `json:"certPath,omitempty"`
+	Role     string   `json:"role"`
+	Tags     []string `json:"tags"`
 }
 
 // Runbook is a saved script that can be run on any number of servers.
@@ -47,13 +52,14 @@ type Runbook struct {
 	Elevated bool `json:"elevated"`
 }
 
-// savedKey points at a private key file outside ~/.ssh. The file stays where
-// it is: only its public half is stored.
+// savedKey points at a private key file, and with CertPath at a certificate
+// for it. The files stay where they are: only the public half is stored.
 type savedKey struct {
 	Name      string `json:"name"`
 	Path      string `json:"path"`
 	PublicKey string `json:"publicKey"`
 	Encrypted bool   `json:"encrypted"`
+	CertPath  string `json:"certPath,omitempty"`
 }
 
 type fileData struct {
@@ -61,6 +67,9 @@ type fileData struct {
 	Groups   []Group    `json:"groups"`
 	Runbooks []Runbook  `json:"runbooks"`
 	Keys     []savedKey `json:"keys,omitempty"`
+	// RemovedKeys are the IDs of keys the user took off the list. Their files
+	// may still be in ~/.ssh, from where they must not come back.
+	RemovedKeys []string `json:"removedKeys"`
 	// LastConnected holds when each server was last signed in to, by ID.
 	LastConnected map[string]string `json:"lastConnected,omitempty"`
 }
@@ -124,11 +133,18 @@ func writeFileAtomic(path string, content []byte) error {
 
 func hasControl(s string) bool { return strings.ContainsFunc(s, unicode.IsControl) }
 
+// ErrNoKey is what a server says that has no key to sign in with.
+var ErrNoKey = errors.New("the SSH key of this server was removed; edit the server and choose how to sign in")
+
+// NeedsSignIn reports whether the user has to choose how to sign in to s.
+func (s Server) NeedsSignIn() bool { return s.Auth == AuthKey && s.KeyPath == "" }
+
 func normalizeServer(s Server) (Server, error) {
 	s.Name = strings.TrimSpace(s.Name)
 	s.Host = strings.TrimSpace(s.Host)
 	s.User = strings.TrimSpace(s.User)
 	s.KeyPath = strings.TrimSpace(s.KeyPath)
+	s.CertPath = strings.TrimSpace(s.CertPath)
 	s.Role = strings.TrimSpace(s.Role)
 	// A pasted [::1] is an address, not part of one.
 	if strings.HasPrefix(s.Host, "[") && strings.HasSuffix(s.Host, "]") {
@@ -166,7 +182,7 @@ func normalizeServer(s Server) (Server, error) {
 			return s, errors.New("choose a private key file")
 		}
 	case AuthAgent, AuthPassword:
-		s.KeyPath = ""
+		s.KeyPath, s.CertPath = "", ""
 	default:
 		return s, fmt.Errorf("unknown sign-in method %q", s.Auth)
 	}

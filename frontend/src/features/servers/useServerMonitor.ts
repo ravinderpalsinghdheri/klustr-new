@@ -26,6 +26,8 @@ export function useServerMonitor() {
     void load().then(() => checkDue(Infinity, Infinity))
   }, [visible])
   useEffect(() => {
+    // Auto refresh is off: what was read last stays, with its time.
+    if (refreshMs === 0) return
     const least = visible ? 0 : HIDDEN_INTERVAL_MS
     const tick = () =>
       useServersStore.getState().checkDue(Math.max(refreshMs, least), Math.max(OFFLINE_INTERVAL_MS, least))

@@ -192,6 +192,16 @@ func TestEnvironmentComesFromGroupsRoleAndTags(t *testing.T) {
 	if got := m.Environment(s); got != audit.EnvProduction {
 		t.Fatalf("got %q", got)
 	}
+	// What the user chose for a group counts before any name, and the riskiest
+	// choice before the others.
+	for _, tc := range [][2]string{{"Testing", audit.EnvTesting}, {"Customer demo", audit.EnvTesting}, {"development", audit.EnvDevelopment}, {"Production", audit.EnvProduction}} {
+		if _, err := m.SaveGroup(Group{Name: "Group " + tc[0], Environment: tc[0], ServerIDs: []string{s.ID}}); err != nil {
+			t.Fatal(err)
+		}
+		if got := m.Environment(s); got != tc[1] {
+			t.Errorf("%s: got %q", tc[0], got)
+		}
+	}
 }
 
 func TestFailureEventTellsTimeoutsApart(t *testing.T) {

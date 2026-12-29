@@ -146,3 +146,67 @@ func TestGroupsOfAnOlderFile(t *testing.T) {
 		t.Errorf("after a restart: groups %q, %d servers", groupsOf(again), len(list))
 	}
 }
+
+func TestGroupDetailsAndMoves(t *testing.T) {
+	m := testManager(t)
+	ids := []string{}
+	for _, name := range []string{"web", "db"} {
+		s, err := m.Add(Server{Name: name, Host: name, User: "me", Auth: AuthAgent}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, s.ID)
+	}
+	save := func(g Group) Group {
+		t.Helper()
+		g, err := m.SaveGroup(g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	a := save(Group{Name: "A", Environment: " Production ", Icon: "database", ServerIDs: ids})
+	b := save(Group{Name: "B", Environment: "Customer demo", ServerIDs: ids[1:]})
+	for _, now := range []*Manager{m, newManagerAt(m.dir)} {
+		if g := now.Groups(); g[0].Environment != "production" || g[0].Icon != "database" || g[1].Environment != "Customer demo" {
+			t.Errorf("%+v", g)
+		}
+	}
+	// Servers are changed only when they are given.
+	a.ServerIDs, a.Environment = nil, "staging"
+	if a = save(a); len(a.ServerIDs) != 2 || a.Environment != "staging" {
+		t.Errorf("%+v", a)
+	}
+	a.ServerIDs = []string{ids[1], ids[1]}
+	if save(a); groupsOf(m) != "A=db B=db" {
+		t.Error(groupsOf(m))
+	}
+	a.ServerIDs = []string{}
+	if save(a); groupsOf(m) != "A= B=db" {
+		t.Error(groupsOf(m))
+	}
+	if err := m.MoveToGroup(ids[1], b.ID, a.ID); err != nil || groupsOf(newManagerAt(m.dir)) != "A=db B=" {
+		t.Errorf("%v, %s", err, groupsOf(m))
+	}
+	// Refused as a whole.
+	for _, err := range []error{
+		m.MoveToGroup(ids[1], a.ID, "gone"),
+		m.MoveToGroup("gone", a.ID, b.ID),
+		func() error {
+			_, err := m.SaveGroup(Group{ID: a.ID, Name: "A", ServerIDs: []string{"gone"}})
+			return err
+		}(),
+		func() error { _, err := m.SaveGroup(Group{ID: a.ID, Name: "A", Icon: "<svg>"}); return err }(),
+		func() error {
+			_, err := m.SaveGroup(Group{ID: a.ID, Name: "A", Environment: strings.Repeat("x", 33)})
+			return err
+		}(),
+	} {
+		if err == nil {
+			t.Error("not refused")
+		}
+	}
+	if list, _ := m.List(); groupsOf(m) != "A=db B=" || len(list) != 2 {
+		t.Errorf("%s, %+v", groupsOf(m), list)
+	}
+}

@@ -49,7 +49,7 @@ it('checks every server from the start, on a timer and when a connection changes
   Object.assign(states, { a: 'online', b: 'auth' })
   useUIStore.setState({ workspace: 'cluster' })
   await act(async () => root.render(<Monitor />))
-  expect([kind('a'), kind('b')]).toEqual(['online', 'offline'])
+  expect([kind('a'), kind('b')]).toEqual(['online', 'warning'])
 
   states.a = 'disconnected'
   await act(async () => listeners.get('servers:connection')!('a'))
@@ -84,6 +84,23 @@ it('reads metrics at the chosen interval and applies a new one at once', async (
   expect(calls()).toBe(6)
   await act(() => vi.advanceTimersByTimeAsync(2_000))
   expect(calls()).toBe(7)
+})
+
+it('checks nothing on a timer while auto refresh is off, only once at the start and when asked', async () => {
+  Object.assign(states, { a: 'online', b: 'offline' })
+  useUIStore.setState({ workspace: 'servers', serverRefreshSeconds: 0 })
+  await act(async () => root.render(<Monitor />))
+  expect(check).toHaveBeenCalledTimes(2)
+  await act(() => vi.advanceTimersByTimeAsync(3_600_000))
+  await act(async () => useUIStore.setState({ workspace: 'cluster' }))
+  await act(async () => useUIStore.setState({ workspace: 'servers' }))
+  expect(check).toHaveBeenCalledTimes(2)
+  expect([kind('a'), kind('b')]).toEqual(['online', 'offline'])
+  await act(async () => useServersStore.getState().checkAll())
+  expect(check).toHaveBeenCalledTimes(4)
+  await act(async () => useUIStore.getState().setServerRefreshSeconds(10))
+  await act(() => vi.advanceTimersByTimeAsync(10_000))
+  expect(check.mock.calls.length).toBeGreaterThan(4)
 })
 
 it('never asks a server twice at once, and keeps the time of the last good reading', async () => {

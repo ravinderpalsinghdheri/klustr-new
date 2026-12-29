@@ -5,9 +5,10 @@ import { Input } from '@/components/ui/input'
 import { ErrorBox } from '@/features/contexts/ErrorBox'
 import { OptionSelect } from '@/features/servers/OptionSelect'
 import { LabeledField } from '@/features/servers/parts'
-import { AUTH_LABELS, EMPTY_SIGN_IN, type SignIn } from '@/features/servers/signIn'
+import { AUTH_LABELS, EMPTY_SIGN_IN, needsSignIn, type SignIn } from '@/features/servers/signIn'
 import { SignInFields } from '@/features/servers/SignInFields'
 import type { ServersServer } from '@/lib/api'
+import { useSSHKeys } from '@/store/sshKeys'
 import { shellApi } from './api'
 import { readAutoReconnect, useShellStore } from './store'
 
@@ -20,6 +21,8 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
   const [signIn, setSignIn] = useState<SignIn>(EMPTY_SIGN_IN)
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
+  const { credentials } = useSSHKeys()
+  // Removing a key also changes the servers that used it.
   useEffect(() => {
     let cancelled = false
     shellApi
@@ -30,7 +33,7 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [credentials])
   const server = saved.find((s) => s.id === choice)
 
   const submit = async (e: FormEvent) => {
@@ -44,7 +47,7 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
         : await shellApi.openSession(
             {
               id: '', name: '', host, port: Number(signIn.port || 22), user: signIn.user,
-              auth: signIn.auth, keyPath: signIn.keyPath, role: '', tags: [],
+              auth: signIn.auth, keyPath: signIn.keyPath, certPath: signIn.certPath, role: '', tags: [],
             },
             signIn.secret,
             auto,
@@ -56,7 +59,7 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
       setPending(false)
     }
   }
-  const ready = server || (host.trim() && signIn.user.trim() && (signIn.auth !== 'key' || signIn.keyPath))
+  const ready = server ? !needsSignIn(server) : (host.trim() && signIn.user.trim() && (signIn.auth !== 'key' || signIn.keyPath))
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -85,9 +88,14 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
               </LabeledField>
             )}
             {server ? (
-              <p className="font-mono text-xs text-muted-foreground">
-                {server.user}@{server.host}:{server.port}, {AUTH_LABELS[server.auth] ?? server.auth}
-              </p>
+              <>
+                <p className="font-mono text-xs text-muted-foreground">
+                  {server.user}@{server.host}:{server.port}, {AUTH_LABELS[server.auth] ?? server.auth}
+                </p>
+                {needsSignIn(server) && (
+                  <p className="text-xs text-destructive">The SSH key of this server was removed. Edit it in Servers and choose how to sign in.</p>
+                )}
+              </>
             ) : (
               <>
                 <LabeledField label="Host name or IP address">

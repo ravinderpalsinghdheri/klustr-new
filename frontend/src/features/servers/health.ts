@@ -31,7 +31,7 @@ export function serverHealth(status: ServerStatus | undefined): Health {
     case 'disconnected':
       return { kind: 'offline', label: 'Offline', detail: status.problem }
     case 'auth':
-      return { kind: 'offline', label: 'Offline', detail: `Reachable, not signed in. ${status.problem}` }
+      return { kind: 'warning', label: 'Warning', detail: `Reachable, not signed in. ${status.problem}` }
     case 'hostkey':
       return { kind: 'warning', label: 'Confirm key', detail: status.problem }
     case 'hostkey-changed':

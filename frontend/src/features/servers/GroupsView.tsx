@@ -1,112 +1,128 @@
-import { useState, type ReactNode } from 'react'
-import { ArrowLeft, Eye, FolderMinus, Pencil, Plus, ServerCog, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
 import { api } from '@/lib/api'
+import { cn } from '@/lib/utils'
 import { useServersStore, type Server, type ServerGroup } from '@/store/servers'
+import { GroupCard, type GroupAction } from './GroupCard'
 import { AddServersDialog, GroupDialog } from './GroupDialogs'
-import { countHealth, groupNames, groupsOf, membersOf } from './groups'
-import { HEALTH_TEXT, listCount, type HealthKind } from './health'
-import { ConfirmDialog, ViewHeader } from './parts'
-import { ServerCell, Text } from './serverCells'
-import { ServersTable, type Column } from './ServersTable'
+import { countHealth, groupsOf, shownGroups } from './groups'
+import { HEALTH_TEXT, listCount, type StatusFilter } from './health'
+import { ConfirmDialog, FilterInput, StatusDot } from './parts'
+import { RefreshControls } from './RefreshControls'
+import { ServerDialog } from './ServerDialog'
 
-type GroupRow = { group: ServerGroup; total: number; health: Record<HealthKind, number> }
-type OpenDialog = { kind: 'create' } | { kind: 'add' | 'edit' | 'delete'; group: ServerGroup } | null
+type OpenDialog = { kind: 'create' } | { kind: GroupAction; group: ServerGroup } | { kind: 'server'; server: Server } | null
 
-function Count({ value, kind }: { value: number; kind?: HealthKind }) {
-  return <span className={cn('tabular-nums', value === 0 ? 'text-muted-foreground' : kind && HEALTH_TEXT[kind])}>{value}</span>
+const CLOSED = 'klustr.groups.closed'
+
+function readClosed(): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(CLOSED) ?? '[]')
+    return Array.isArray(saved) ? saved.filter((id) => typeof id === 'string') : []
+  } catch {
+    return []
+  }
 }
 
+const toggled = (ids: string[], id: string) => (ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id])
+
+// Shows what the server monitor read. Nothing here checks a server on its own.
 export function GroupsView() {
   const groups = useServersStore((s) => s.groups)
   const servers = useServersStore((s) => s.servers)
   const status = useServersStore((s) => s.status)
-  const [openId, setOpenId] = useState<string | null>(null)
+  const loaded = useServersStore((s) => s.loaded)
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<StatusFilter>('all')
+  const [closed, setClosed] = useState(readClosed)
+  // Closed by hand among the groups that a search or filter opened.
+  const [folded, setFolded] = useState<string[]>([])
   const [dialog, setDialog] = useState<OpenDialog>(null)
   const close = () => setDialog(null)
 
-  const rows: GroupRow[] = groups.map((group) => {
-    const members = membersOf(group, servers)
-    return { group, total: members.length, health: countHealth(members, status) }
-  })
-  const open = rows.find((r) => r.group.id === openId)
-  const ungrouped = servers.filter((s) => groupsOf(groups, s.id).length === 0).length
+  // A server in several groups counts once.
+  const grouped = servers.filter((s) => groupsOf(groups, s.id).length > 0)
+  const health = countHealth(grouped, status)
+  const shown = shownGroups(groups, servers, status, query, filter)
 
-  const actions = (group: ServerGroup, view: boolean) => (
-    // A click on a button is not one on its row.
-    <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-      {view && (
-        <Button size="xs" variant="outline" aria-label={`View ${group.name}`} onClick={() => setOpenId(group.id)}>
-          <Eye />
-          View
-        </Button>
-      )}
-      <Button size="xs" variant="outline" aria-label={`Add servers to ${group.name}`} onClick={() => setDialog({ kind: 'add', group })}>
-        <Plus />
-        Add servers
-      </Button>
-      <Button size="icon-xs" variant="ghost" aria-label={`Edit ${group.name}`} title="Edit group" onClick={() => setDialog({ kind: 'edit', group })}>
-        <Pencil />
-      </Button>
-      <Button size="icon-xs" variant="ghost" aria-label={`Delete ${group.name}`} title="Delete group" onClick={() => setDialog({ kind: 'delete', group })}>
-        <Trash2 />
-      </Button>
-    </div>
-  )
-
-  const columns: Column<GroupRow>[] = [
-    {
-      id: 'name',
-      header: 'Group',
-      sort: (r) => r.group.name,
-      cell: ({ group }) => (
-        <div className="max-w-80 min-w-32">
-          <div className="truncate font-medium">{group.name}</div>
-          {group.description && (
-            <div className="truncate text-[11px] text-muted-foreground" title={group.description}>
-              {group.description}
-            </div>
-          )}
-        </div>
-      ),
-    },
-    { id: 'total', header: 'Total Servers', sort: (r) => r.total, cell: (r) => <Count value={r.total} /> },
-    { id: 'online', header: 'Online', sort: (r) => r.health.online, cell: (r) => <Count value={r.health.online} kind="online" /> },
-    { id: 'warning', header: 'Warning', sort: (r) => r.health.warning, cell: (r) => <Count value={r.health.warning} kind="warning" /> },
-    { id: 'offline', header: 'Offline', sort: (r) => r.health.offline, cell: (r) => <Count value={r.health.offline} kind="offline" /> },
-    { id: 'actions', header: '', cell: (r) => actions(r.group, true) },
-  ]
+  const toggle = (id: string, narrowed: boolean) => {
+    if (narrowed) return setFolded(toggled(folded, id))
+    const next = toggled(closed, id)
+    setClosed(next)
+    localStorage.setItem(CLOSED, JSON.stringify(next.filter((known) => groups.some((g) => g.id === known))))
+  }
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col">
-      {open ? (
-        <GroupMembers row={open} actions={actions(open.group, false)} onBack={() => setOpenId(null)} />
-      ) : (
-        <>
-          <ViewHeader
-            title="Server Groups"
-            count={listCount(groups.length, groups.length, 'group') + (ungrouped > 0 ? `, ${listCount(ungrouped, ungrouped, 'ungrouped server')}` : '')}
-          >
-            <Button size="sm" onClick={() => setDialog({ kind: 'create' })}>
+    <div className="@container flex min-w-0 flex-1 flex-col">
+      <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-8 pt-7 @max-xl:px-4 @max-xl:pt-4">
+        <div className="mr-auto min-w-0">
+          <h1 className="text-[26px] leading-8 font-semibold tracking-tight">Server Groups</h1>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            {health.online} of {listCount(grouped.length, grouped.length, 'server')} online across {listCount(groups.length, groups.length, 'group')}
+          </p>
+        </div>
+        {groups.length > 0 && <RefreshControls compact serverIds={servers.map((s) => s.id)} />}
+        <Button size="lg" className="gap-2 px-4 text-[13px]" onClick={() => setDialog({ kind: 'create' })}>
+          <Plus />
+          Create Group
+        </Button>
+      </header>
+      {groups.length > 0 && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-8 pt-5 @max-xl:px-4">
+          <StatusFilters
+            value={filter}
+            onChange={(next) => {
+              setFilter(next)
+              setFolded([])
+            }}
+            counts={{ ...health, all: grouped.length }}
+          />
+          <FilterInput
+            value={query}
+            onChange={(next) => {
+              setQuery(next)
+              setFolded([])
+            }}
+            placeholder="Search groups"
+            large
+          />
+        </div>
+      )}
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-8 pt-5 pb-6 @max-xl:px-4">
+        {shown.map((row) => {
+          const { group, narrowed } = row
+          const open = narrowed ? !folded.includes(group.id) : !closed.includes(group.id)
+          return (
+            <GroupCard
+              key={group.id}
+              {...row}
+              open={open}
+              onToggle={() => toggle(group.id, narrowed)}
+              onAction={(kind) => setDialog({ kind, group })}
+              onEditServer={(server) => setDialog({ kind: 'server', server })}
+            />
+          )
+        })}
+        {groups.length === 0 && loaded && (
+          <div className="m-auto flex flex-col items-center gap-2 p-6 text-center">
+            <p className="text-sm font-medium">No server groups created yet.</p>
+            <p className="text-xs text-muted-foreground">Organize your servers into groups to manage environments more efficiently.</p>
+            <Button size="sm" className="mt-1" onClick={() => setDialog({ kind: 'create' })}>
               <Plus />
               Create Group
             </Button>
-          </ViewHeader>
-          <ServersTable
-            label="Server Groups"
-            columns={columns}
-            rows={rows}
-            rowKey={(r) => r.group.id}
-            onRowClick={(r) => setOpenId(r.group.id)}
-            empty="No groups yet. A group sorts servers, and a server can be in several."
-          />
-        </>
-      )}
+          </div>
+        )}
+        {groups.length > 0 && shown.length === 0 && (
+          <p className="m-auto p-6 text-sm text-muted-foreground">No group or server matches.</p>
+        )}
+      </div>
       {dialog?.kind === 'create' && <GroupDialog group={null} onClose={close} />}
       {dialog?.kind === 'edit' && <GroupDialog group={dialog.group} onClose={close} />}
       {dialog?.kind === 'add' && <AddServersDialog group={dialog.group} onClose={close} />}
+      {dialog?.kind === 'server' && <ServerDialog server={dialog.server} onClose={close} />}
       {dialog?.kind === 'delete' && (
         <ConfirmDialog
           title={`Delete ${dialog.group.name}?`}
@@ -128,90 +144,37 @@ export function GroupsView() {
   )
 }
 
-function GroupMembers({ row, actions, onBack }: { row: GroupRow; actions: ReactNode; onBack: () => void }) {
-  const { group, health } = row
-  const servers = useServersStore((s) => s.servers)
-  const groups = useServersStore((s) => s.groups)
-  const status = useServersStore((s) => s.status)
+const FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'online', label: 'Online' },
+  { id: 'warning', label: 'Warning' },
+  { id: 'offline', label: 'Offline' },
+] as const
 
-  const show = (server: Server) => {
-    const { setView, select } = useServersStore.getState()
-    select(server.id)
-    setView('all')
-  }
-  const remove = (server: Server) =>
-    api
-      .removeServerFromGroup(group.id, server.id)
-      .then(useServersStore.getState().loadGroups)
-      .then(() => toast.success(`${server.name} removed from ${group.name}`, { description: 'It stays in All servers.' }))
-      .catch((e) => toast.error(`Could not remove ${server.name} from ${group.name}`, { description: String(e) }))
-
-  const columns: Column<Server>[] = [
-    {
-      id: 'name',
-      header: 'Server',
-      sort: (s) => s.name,
-      cell: (s) => <ServerCell server={s} status={status[s.id]} showAddress />,
-    },
-    { id: 'role', header: 'Role', sort: (s) => s.role, cell: (s) => <Text value={s.role} /> },
-    {
-      id: 'others',
-      header: 'Other groups',
-      cell: (s) => <Text value={groupNames(groups.filter((g) => g.id !== group.id), s.id)} />,
-    },
-    {
-      id: 'actions',
-      header: '',
-      cell: (s) => (
-        <div className="flex justify-end gap-1">
-          <Button size="xs" variant="outline" aria-label={`Open ${s.name}`} onClick={() => show(s)}>
-            <ServerCog />
-            Details
-          </Button>
-          <Button size="xs" variant="outline" aria-label={`Remove ${s.name} from ${group.name}`} onClick={() => void remove(s)}>
-            <FolderMinus />
-            Remove from group
-          </Button>
-        </div>
-      ),
-    },
-  ]
+function StatusFilters({
+  value,
+  counts,
+  onChange,
+}: {
+  value: StatusFilter
+  counts: Record<(typeof FILTERS)[number]['id'], number>
+  onChange: (value: StatusFilter) => void
+}) {
   return (
-    <>
-      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2">
-        <Button size="icon-sm" variant="ghost" aria-label="Back to all groups" title="Back to all groups" onClick={onBack}>
-          <ArrowLeft />
+    <div role="group" aria-label="Filter by status" className="flex flex-wrap gap-1">
+      {FILTERS.map(({ id, label }) => (
+        <Button
+          key={id}
+          size="lg"
+          variant="ghost"
+          aria-pressed={value === id}
+          onClick={() => onChange(id)}
+          className={cn('gap-2 px-3.5 text-muted-foreground', value === id && 'border-input bg-secondary text-foreground hover:bg-secondary dark:hover:bg-secondary')}
+        >
+          {id !== 'all' && <StatusDot className={cn('size-[7px]', HEALTH_TEXT[id])} />}
+          {label} <span className="font-normal text-muted-foreground tabular-nums">{counts[id]}</span>
         </Button>
-        <div className="mr-auto min-w-0">
-          <h1 className="truncate text-sm font-semibold">{group.name}</h1>
-          {group.description && <p className="text-xs break-words text-muted-foreground">{group.description}</p>}
-        </div>
-        {actions}
-      </div>
-      <dl className="flex shrink-0 flex-wrap gap-x-5 gap-y-1 border-b border-border px-4 py-2 text-xs text-muted-foreground">
-        {(
-          [
-            ['Total Servers', row.total, undefined],
-            ['Online', health.online, 'online'],
-            ['Warning', health.warning, 'warning'],
-            ['Offline', health.offline, 'offline'],
-          ] as const
-        ).map(([label, value, kind]) => (
-          <div key={label} className="flex gap-1.5">
-            <dt>{label}</dt>
-            <dd>
-              <Count value={value} kind={kind} />
-            </dd>
-          </div>
-        ))}
-      </dl>
-      <ServersTable
-        label={`Servers in ${group.name}`}
-        columns={columns}
-        rows={membersOf(group, servers)}
-        rowKey={(s) => s.id}
-        empty="No servers in this group yet."
-      />
-    </>
+      ))}
+    </div>
   )
 }

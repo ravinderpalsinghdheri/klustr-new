@@ -23,8 +23,8 @@ func (m *Manager) ownKnownHosts() string { return filepath.Join(m.dir, "known_ho
 
 func (m *Manager) hostKeyCallbacks() []ssh.HostKeyCallback {
 	paths := []string{m.ownKnownHosts()}
-	if home, err := os.UserHomeDir(); err == nil {
-		paths = append(paths, filepath.Join(home, ".ssh", "known_hosts"))
+	if own := userKnownHosts(); own != "" {
+		paths = append(paths, own)
 	}
 	var out []ssh.HostKeyCallback
 	for _, path := range paths {
@@ -69,29 +69,33 @@ func checkHostKey(callbacks []ssh.HostKeyCallback, addr string, remote net.Addr,
 // for addr. Without it a server that also has a key of another type may offer
 // that one, which would look like a changed key.
 func hostKeyAlgorithms(callbacks []ssh.HostKeyCallback, addr string) []string {
-	probe, err := ssh.NewPublicKey(ed25519.PublicKey(make([]byte, ed25519.PublicKeySize)))
-	if err != nil {
-		return nil
-	}
 	var algos []string
-	for _, cb := range callbacks {
-		var keyErr *knownhosts.KeyError
-		if !errors.As(cb(addr, &net.TCPAddr{IP: net.IPv4zero, Port: 22}, probe), &keyErr) {
-			continue
+	for _, known := range knownKeys(callbacks, addr) {
+		types := []string{known.Key.Type()}
+		if types[0] == ssh.KeyAlgoRSA {
+			types = []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA}
 		}
-		for _, want := range keyErr.Want {
-			types := []string{want.Key.Type()}
-			if types[0] == ssh.KeyAlgoRSA {
-				types = []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA}
-			}
-			for _, t := range types {
-				if !slices.Contains(algos, t) {
-					algos = append(algos, t)
-				}
+		for _, t := range types {
+			if !slices.Contains(algos, t) {
+				algos = append(algos, t)
 			}
 		}
 	}
 	return algos
+}
+
+// noKey is no server's key, so a known host answers with the keys it does have.
+var noKey, _ = ssh.NewPublicKey(ed25519.PublicKey(make([]byte, ed25519.PublicKeySize)))
+
+func knownKeys(callbacks []ssh.HostKeyCallback, addr string) []knownhosts.KnownKey {
+	var out []knownhosts.KnownKey
+	for _, cb := range callbacks {
+		var keyErr *knownhosts.KeyError
+		if errors.As(cb(addr, &net.TCPAddr{IP: net.IPv4zero, Port: 22}, noKey), &keyErr) {
+			out = append(out, keyErr.Want...)
+		}
+	}
+	return out
 }
 
 func (m *Manager) appendHostKey(addr string, key ssh.PublicKey) error {
@@ -108,7 +112,11 @@ func (m *Manager) appendHostKey(addr string, key ssh.PublicKey) error {
 		current = append(current, '\n')
 	}
 	line := knownhosts.Line([]string{knownhosts.Normalize(addr)}, key) + "\n"
-	return writeFileAtomic(m.ownKnownHosts(), append(current, line...))
+	if err := writeFileAtomic(m.ownKnownHosts(), append(current, line...)); err != nil {
+		return err
+	}
+	m.keyLog().hostAccepted(addr, ssh.FingerprintSHA256(key))
+	return nil
 }
 
 // dropHostKeys removes the keys Klustr stored for addr and reports whether

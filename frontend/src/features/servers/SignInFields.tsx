@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { Input } from '@/components/ui/input'
-import { api, type ServersLocalKey } from '@/lib/api'
+import { useSSHKeys } from '@/store/sshKeys'
 import { OptionSelect } from './OptionSelect'
 import { LabeledField } from './parts'
-import { AUTH_OPTIONS, type SignIn } from './signIn'
+import { AUTH_OPTIONS, fileName, type SignIn } from './signIn'
 
 export function SignInFields({
   value,
@@ -14,23 +14,22 @@ export function SignInFields({
   onChange: (value: SignIn) => void
   disabled?: boolean
 }) {
-  const [keys, setKeys] = useState<ServersLocalKey[] | null>(null)
+  const keys = useSSHKeys().credentials?.filter((k) => k.added)
   const patch = (next: Partial<SignIn>) => onChange({ ...value, ...next })
+  // A server can use a key that was never in the saved list.
+  const selected = keys?.find((k) => k.path === value.keyPath && (k.certPath ?? '') === value.certPath)
+  const unlisted = !!keys && value.keyPath !== '' && !selected
+  const options = (keys ?? []).map((k) => ({ id: k.id, label: k.missing ? `${k.name} (file not found)` : k.name }))
+
+  // The chosen key was in the list and is not any more: it was removed, maybe in
+  // another window, so it must not be saved.
+  const listed = useRef('')
+  const chosen = `${value.keyPath}\n${value.certPath}`
+  const isListed = !!selected
   useEffect(() => {
-    let cancelled = false
-    api
-      .listLocalSSHKeys()
-      .then((list) => !cancelled && setKeys(list.filter((k) => k.added)))
-      .catch(() => !cancelled && setKeys([]))
-    return () => {
-      cancelled = true
-    }
-  }, [])
-  // A server can use a key that is not, or no longer, in the saved list.
-  const selected = keys?.find((k) => k.path === value.keyPath)
-  const unlisted = keys !== null && value.keyPath !== '' && !selected
-  const options = (keys ?? []).map((k) => ({ id: k.path, label: k.missing ? `${k.name} (file not found)` : k.name }))
-  if (unlisted) options.push({ id: value.keyPath, label: 'Current key, not in the saved list' })
+    if (isListed) listed.current = chosen
+    else if (unlisted && listed.current === chosen) onChange({ ...value, keyPath: '', certPath: '', secret: '' })
+  })
   const asksSecret = value.auth === 'password' || (value.auth === 'key' && (unlisted || selected?.encrypted))
 
   return (
@@ -78,13 +77,21 @@ export function SignInFields({
               label="Saved key"
               className="w-full"
               options={options}
-              value={value.keyPath}
+              value={selected?.id ?? ''}
               placeholder={keys ? 'Choose a saved key' : 'Loading…'}
-              onChange={(keyPath) => patch({ keyPath, secret: '' })}
+              onChange={(id) => {
+                const key = keys?.find((k) => k.id === id)
+                if (key) patch({ keyPath: key.path, certPath: key.certPath, secret: '' })
+              }}
               disabled={disabled || !keys}
             />
           </LabeledField>
         ))}
+      {value.auth === 'key' && unlisted && (
+        <p className="text-xs break-words text-muted-foreground">
+          Signs in with {fileName(value.certPath || value.keyPath)} now, which is not in the saved list. It stays that way unless you choose a key.
+        </p>
+      )}
       {asksSecret && (
         <LabeledField
           label={value.auth === 'password' ? 'Password' : 'Key passphrase, if it has one'}

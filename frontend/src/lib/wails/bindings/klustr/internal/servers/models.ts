@@ -47,6 +47,35 @@ export interface Certificate {
 }
 
 /**
+ * CertificateInfo describes an SSH user certificate: a public key that a
+ * certificate authority signed for some accounts and some time. It has nothing
+ * to do with TLS.
+ */
+export interface CertificateInfo {
+    /**
+     * Status is one of the Cert constants. Whether a server trusts the
+     * authority is known only by signing in.
+     */
+    "status": string;
+    "problem": string;
+    "keyId": string;
+    "serial": string;
+
+    /**
+     * Principals are the accounts it is for.
+     */
+    "principals": string[] | null;
+    "validFrom": string;
+
+    /**
+     * ValidTo is "" for a certificate that does not expire.
+     */
+    "validTo": string;
+    "caType": string;
+    "caFingerprint": string;
+}
+
+/**
  * Disk is one mounted filesystem.
  */
 export interface Disk {
@@ -264,6 +293,17 @@ export interface Group {
     "name": string;
     "description": string;
     "serverIds": string[] | null;
+
+    /**
+     * Environment is one of groupEnvironments, a name of the user's own, or ""
+     * when none was chosen.
+     */
+    "environment": string;
+
+    /**
+     * Icon is one of groupIcons, or "" for the usual one.
+     */
+    "icon": string;
 }
 
 export interface HiddenItems {
@@ -287,6 +327,83 @@ export interface HiddenItems {
 export interface HostKey {
     "type": string;
     "fingerprint": string;
+}
+
+/**
+ * HostKeyInfo is what is known about the key a server proves itself with. It
+ * is not a key anyone signs in with.
+ */
+export interface HostKeyInfo {
+    "serverId": string;
+    "host": string;
+
+    /**
+     * Status is one of the HostKey constants.
+     */
+    "status": string;
+
+    /**
+     * Keys are the ones on record; a server may have one of each type.
+     */
+    "keys": HostKey[] | null;
+
+    /**
+     * Own is set when Nemesis stored the key and so can forget it.
+     */
+    "own": boolean;
+    "firstSeen": string;
+    "lastVerified": string;
+
+    /**
+     * Offered is the key the server showed instead of, or without, one on
+     * record.
+     */
+    "offered": HostKey;
+}
+
+/**
+ * KeyActivity is one thing that happened to a credential. It never holds a
+ * private key or a passphrase.
+ */
+export interface KeyActivity {
+    "at": string;
+    "action": string;
+
+    /**
+     * KeyID is the ID of the LocalKey, "" for a file that was not in the list.
+     */
+    "keyId": string;
+    "name": string;
+    "user": string;
+    "server": string;
+    "detail": string;
+    "serverId": string;
+}
+
+/**
+ * KeyDestination is where a new key of some name would go.
+ */
+export interface KeyDestination {
+    "path": string;
+
+    /**
+     * Problem says why no key can be made there, such as a file in the way.
+     */
+    "problem": string;
+}
+
+/**
+ * KeySupport is what this computer offers for signing in with SSH.
+ */
+export interface KeySupport {
+    "os": string;
+    "agent": boolean;
+
+    /**
+     * SecurityKeys counts the FIDO2 devices plugged in, -1 where that cannot be
+     * told.
+     */
+    "securityKeys": number;
 }
 
 /**
@@ -331,6 +448,11 @@ export interface LinkFailure {
  */
 export interface LocalKey {
     /**
+     * ID tells the credentials apart: a key and a certificate for it are two.
+     */
+    "id": string;
+
+    /**
      * Path is the private key file, empty for a key only the agent holds.
      */
     "path": string;
@@ -355,6 +477,34 @@ export interface LocalKey {
      * Encrypted is known for added keys only: the others are not opened.
      */
     "encrypted": boolean;
+
+    /**
+     * Bits is the size of an RSA key, 0 for the other types.
+     */
+    "bits": number;
+
+    /**
+     * Exposed is set when other users of this computer can read the file.
+     */
+    "exposed": boolean;
+
+    /**
+     * Hardware is set for a FIDO2 key, whose file is of no use without the
+     * device. Only the SSH agent can sign in with one.
+     */
+    "hardware": boolean;
+
+    /**
+     * CertPath and Certificate are set for a certificate; the other fields then
+     * describe the private key it goes with.
+     */
+    "certPath": string;
+    "certificate": CertificateInfo | null;
+
+    /**
+     * ServerIDs are the servers that sign in with it.
+     */
+    "serverIds": string[] | null;
 }
 
 /**
@@ -456,7 +606,18 @@ export interface Server {
     "port": number;
     "user": string;
     "auth": string;
+
+    /**
+     * With AuthKey it is empty after the key was removed from Keys and Access:
+     * then the user has to choose how to sign in.
+     */
     "keyPath": string;
+
+    /**
+     * CertPath is the SSH user certificate to sign in with, issued for the key
+     * at KeyPath; "" for the key alone.
+     */
+    "certPath"?: string;
     "role": string;
     "tags": string[] | null;
 }

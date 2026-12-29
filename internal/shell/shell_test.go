@@ -2,6 +2,7 @@ package shell
 
 import (
 	"bufio"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
@@ -505,5 +506,46 @@ func TestChangedHostKeyIsRefused(t *testing.T) {
 	}
 	if got, _ := ts.counts(); got != logins {
 		t.Error("the password went to the other server")
+	}
+}
+
+// A session whose key was removed stays connected and signs in again only with
+// what the saved server uses by then.
+func TestKeyRemoved(t *testing.T) {
+	key := servers.Server{ID: "a", Host: "h", Port: 22, User: "me", Auth: servers.AuthKey, KeyPath: "/k/old"}
+	var used []servers.Server
+	m := NewManager(Events{State: func(uint, Info) {}})
+	m.dial = func(_ context.Context, s servers.Server, secret string) (*servers.Link, error) {
+		used = append(used, s)
+		return nil, errors.New(secret)
+	}
+	saved := key
+	saved.KeyPath = ""
+	m.SetLogin(func(string) (servers.Server, string, error) { return saved, "new phrase", nil })
+	byHand := key
+	byHand.ID = ""
+	for _, s := range []servers.Server{key, byHand, {ID: "b", Host: "h", User: "me", Auth: servers.AuthKey, KeyPath: "/k/other"}} {
+		if _, err := m.Open(window, s, "phrase", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.KeyRemoved(servers.RemovedKey{Paths: []string{"/k/old"}})
+	dial := func(id string) error {
+		_, err := m.sessions[id].dial(t.Context())
+		return err
+	}
+	var refused *servers.SignInError
+	if err := dial("dedicated-1"); !errors.As(err, &refused) || err.Error() != servers.ErrNoKey.Error() {
+		t.Errorf("%v", err)
+	}
+	if err := dial("dedicated-2"); !errors.As(err, &refused) || len(used) != 0 {
+		t.Errorf("%v, %+v", err, used)
+	}
+	if err := dial("dedicated-3"); err.Error() != "phrase" {
+		t.Errorf("another key was forgotten: %v", err)
+	}
+	saved.KeyPath = "/k/new"
+	if err := dial("dedicated-1"); err.Error() != "new phrase" || used[1].KeyPath != "/k/new" {
+		t.Errorf("%v, %+v", err, used)
 	}
 }

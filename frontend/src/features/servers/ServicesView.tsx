@@ -37,6 +37,7 @@ export function ServicesView({ visible }: { visible: boolean }) {
   const [logs, setLogs] = useState<Row | null>(null)
 
   const chosen = serverById(servers, target)
+  const autoRefresh = useUIStore((s) => s.serverRefreshSeconds > 0)
   const scoped = servers.filter((s) => target === '' || s.id === target)
   const reachableKey = scoped
     .filter((s) => isReachable(status[s.id]))
@@ -60,9 +61,10 @@ export function ServicesView({ visible }: { visible: boolean }) {
   useEffect(() => {
     if (!visible) return
     readAll()
+    if (!autoRefresh) return
     const timer = window.setInterval(readAll, REFRESH_MS)
     return () => window.clearInterval(timer)
-  }, [visible, readAll])
+  }, [visible, readAll, autoRefresh])
 
   const act = useMutation({
     mutationFn: ({ server, service, action }: Row & { action: Action }) =>

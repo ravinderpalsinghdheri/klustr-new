@@ -17,6 +17,14 @@ export function IsOpen(): $CancellablePromise<boolean> {
 }
 
 /**
+ * OpenServer opens the window with a server in it, or shows the server in the
+ * open one. What is connected or running there stays.
+ */
+export function OpenServer(serverID: string): $CancellablePromise<void> {
+    return $Call.ByID(2906889705, serverID);
+}
+
+/**
  * OpenWindow opens the window, or brings the open one to the front.
  */
 export function OpenWindow(): $CancellablePromise<void> {
@@ -28,4 +36,12 @@ export function OpenWindow(): $CancellablePromise<void> {
  */
 export function SetTransfersAtOnce(n: number): $CancellablePromise<void> {
     return $Call.ByID(2615982650, n);
+}
+
+/**
+ * TakeWanted returns the server to show, once. A page that is only starting
+ * misses the event, so it also asks when it is ready.
+ */
+export function TakeWanted(): $CancellablePromise<string> {
+    return $Call.ByID(1582104750);
 }

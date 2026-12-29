@@ -104,6 +104,19 @@ async function connectPlace(place: string) {
   await useCenterStore.getState().connect(sftpLogin(server), '').catch(console.error)
 }
 
+// Shows a server another window asked for: where it already is, or else on the
+// right. The server that was there stays connected.
+export async function showWanted() {
+  const id = await centerApi.takeWanted()
+  if (!id) return
+  await useServersStore.getState().load()
+  if (!serverById(useServersStore.getState().servers, id)) return
+  const place = linkId(id, 'sftp')
+  const { sides, setPlace } = useCenterStore.getState()
+  if (CENTER.some((side) => sides[side].place === place)) await connectPlace(place)
+  else setPlace('second', place)
+}
+
 // Reads the folder a side shows, or home when that is gone.
 export async function load(side: CenterSide) {
   const files = useServerFiles.getState()

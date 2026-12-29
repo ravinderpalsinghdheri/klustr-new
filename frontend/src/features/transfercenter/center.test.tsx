@@ -27,7 +27,7 @@ vi.mock('@/lib/api', () => {
   const calls: Record<string, ReturnType<typeof vi.fn>> = {}
   return { api: new Proxy(calls, { get: (target, name: string) => (target[name] ??= vi.fn().mockResolvedValue([])) }) }
 })
-vi.mock('./api', () => ({ centerApi: { openWindow: vi.fn(), isOpen: vi.fn(), setTransfersAtOnce: vi.fn() } }))
+vi.mock('./api', () => ({ centerApi: { openWindow: vi.fn(), takeWanted: vi.fn(), openServer: vi.fn(), isOpen: vi.fn(), setTransfersAtOnce: vi.fn() } }))
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 vi.stubGlobal('ResizeObserver', class {
   observe() {}
@@ -65,6 +65,7 @@ beforeEach(() => {
   vi.mocked(centerApi.setTransfersAtOnce).mockResolvedValue(undefined)
   vi.mocked(centerApi.openWindow).mockResolvedValue(undefined)
   vi.mocked(centerApi.isOpen).mockResolvedValue(false)
+  vi.mocked(centerApi.takeWanted).mockResolvedValue('')
   for (const list of [api.listServerEdits, api.listFileLinks, api.listServerTransfers, api.checkServerTransfer]) vi.mocked(list).mockResolvedValue([])
   vi.mocked(api.listApps).mockResolvedValue({ apps: [], defaults: {} })
   vi.mocked(api.listServerFiles).mockImplementation((id, dir) =>
@@ -256,4 +257,27 @@ it('has a button that is blue while the window is open, and opens it again after
   await act(async () => {})
   expect(vi.mocked(centerApi.openWindow)).toHaveBeenCalledTimes(1)
   stop()
+})
+
+it('shows the server another window asked for, and leaves the others connected', async () => {
+  vi.mocked(centerApi.takeWanted).mockResolvedValueOnce('web')
+  await show()
+  const places = () => [useCenterStore.getState().sides.first.place, useCenterStore.getState().sides.second.place]
+  expect(places()).toEqual(['', 'sftp:web'])
+  expect(api.openFileLink).toHaveBeenCalledTimes(1)
+
+  // Already shown on the other side and connected: nothing moves.
+  await open('first', 'sftp:db')
+  vi.mocked(centerApi.takeWanted).mockResolvedValueOnce('db')
+  await tell('transfers:show-server')
+  expect(places()).toEqual(['sftp:db', 'sftp:web'])
+  await open('first', '')
+  vi.mocked(centerApi.takeWanted).mockResolvedValueOnce('db')
+  await tell('transfers:show-server')
+  expect(places()).toEqual(['', 'sftp:db'])
+  vi.mocked(centerApi.takeWanted).mockResolvedValueOnce('removed')
+  await tell('transfers:show-server')
+  expect(places()).toEqual(['', 'sftp:db'])
+  expect(api.openFileLink).toHaveBeenCalledTimes(2)
+  expect(api.closeFileLink).not.toHaveBeenCalled()
 })

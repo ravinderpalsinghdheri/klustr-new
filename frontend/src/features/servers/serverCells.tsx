@@ -1,9 +1,11 @@
 import { CopyButton } from '@/features/_shared/Copyable'
 import { UsageBar } from '@/features/_shared/UsageBar'
+import { cn } from '@/lib/utils'
 import type { Server, ServerStatus, UpdatesState } from '@/store/servers'
 import { HEALTH_TEXT, updateCount } from './health'
 import type { Total } from './overview'
 import { HealthLabel } from './parts'
+import { needsSignIn, NO_SIGN_IN } from './signIn'
 
 export type Row = { server: Server; status: ServerStatus | undefined; updates: UpdatesState | undefined; group: string }
 
@@ -27,6 +29,7 @@ export function ServerCell({ server, status, showAddress }: Pick<Row, 'server' |
           </span>
         )}
       </div>
+      {needsSignIn(server) && <div className={cn('truncate text-[11px]', HEALTH_TEXT.warning)}>{NO_SIGN_IN}</div>}
     </div>
   )
 }

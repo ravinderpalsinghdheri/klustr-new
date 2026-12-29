@@ -27,6 +27,7 @@ export const ENV_LABEL: Record<string, string> = {
   production: 'Production',
   staging: 'Staging',
   development: 'Development',
+  testing: 'Testing',
   unclassified: 'Unclassified',
 }
 

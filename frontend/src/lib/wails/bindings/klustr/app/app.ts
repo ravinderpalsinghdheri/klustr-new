@@ -76,6 +76,13 @@ export function AddLocalSSHKey(name: string, path: string, passphrase: string): 
 }
 
 /**
+ * AddSSHCertificate lists an SSH user certificate with its private key.
+ */
+export function AddSSHCertificate(name: string, certPath: string, keyPath: string, passphrase: string): $CancellablePromise<void> {
+    return $Call.ByID(65648229, name, certPath, keyPath, passphrase);
+}
+
+/**
  * AddServer saves a new server. secret is its password or key passphrase; it
  * stays in memory.
  */
@@ -101,6 +108,14 @@ export function ApplyResourceYAML(contextName: string, yamlBody: string): $Cance
 
 export function ApproveCertificateSigningRequest(contextName: string, name: string, message: string): $CancellablePromise<void> {
     return $Call.ByID(992154633, contextName, name, message);
+}
+
+/**
+ * AssignServerKey tries the key on the server first and changes nothing when it
+ * is refused.
+ */
+export function AssignServerKey(id: string, keyID: string, passphrase: string): $CancellablePromise<void> {
+    return $Call.ByID(1670627226, id, keyID, passphrase);
 }
 
 export function AttachServerTerminal(sessionID: string): $CancellablePromise<void> {
@@ -342,6 +357,10 @@ export function ForgetServerHostKey(id: string): $CancellablePromise<void> {
  */
 export function FreeServerSpace(id: string, dir: string): $CancellablePromise<number> {
     return $Call.ByID(2165097914, id, dir);
+}
+
+export function GenerateSSHKey(name: string, keyType: string, passphrase: string): $CancellablePromise<servers$0.LocalKey> {
+    return $Call.ByID(3342254555, name, keyType, passphrase);
 }
 
 export function GetAPIService(contextName: string, name: string): $CancellablePromise<kube$0.APIServiceDetail | null> {
@@ -891,12 +910,20 @@ export function InspectKubeconfig(source: kube$0.KubeconfigSource, replacing: st
     return $Call.ByID(1161226248, source, replacing);
 }
 
+/**
+ * InspectSSHKey describes a key file, or a certificate with its key, without
+ * adding it.
+ */
+export function InspectSSHKey(path: string, certPath: string, passphrase: string): $CancellablePromise<servers$0.LocalKey> {
+    return $Call.ByID(3319118650, path, certPath, passphrase);
+}
+
 export function InstallHelmRelease(opts: kube$0.HelmInstallOptions): $CancellablePromise<kube$0.HelmDryRunResult | null> {
     return $Call.ByID(3570981261, opts);
 }
 
-export function InstallServerKey(id: string, fingerprint: string): $CancellablePromise<void> {
-    return $Call.ByID(93212910, id, fingerprint);
+export function InstallServerKey(id: string, keyID: string): $CancellablePromise<void> {
+    return $Call.ByID(93212910, id, keyID);
 }
 
 /**
@@ -1445,6 +1472,10 @@ export function ListRuntimeClasses(name: string): $CancellablePromise<kube$0.Run
     return $Call.ByID(2395929705, name);
 }
 
+export function ListSSHKeyActivity(): $CancellablePromise<servers$0.KeyActivity[] | null> {
+    return $Call.ByID(2238643277);
+}
+
 export function ListSecrets(name: string, $namespace: string): $CancellablePromise<kube$0.SecretInfo[] | null> {
     return $Call.ByID(1660819166, name, $namespace);
 }
@@ -1470,6 +1501,10 @@ export function ListServerFolders(id: string, dir: string): $CancellablePromise<
 
 export function ListServerGroups(): $CancellablePromise<servers$0.Group[] | null> {
     return $Call.ByID(919263386);
+}
+
+export function ListServerHostKeys(): $CancellablePromise<servers$0.HostKeyInfo[] | null> {
+    return $Call.ByID(746455600);
 }
 
 export function ListServerServices(id: string): $CancellablePromise<servers$0.Service[] | null> {
@@ -1580,6 +1615,18 @@ export function ListVolumeAttachments(name: string): $CancellablePromise<kube$0.
     return $Call.ByID(4037936499, name);
 }
 
+export function LocalSSHKeySupport(): $CancellablePromise<servers$0.KeySupport> {
+    return $Call.ByID(643356840);
+}
+
+export function MoveServerToGroup(serverID: string, fromID: string, toID: string): $CancellablePromise<void> {
+    return $Call.ByID(2659153145, serverID, fromID, toID);
+}
+
+export function NewSSHKeyDestination(name: string): $CancellablePromise<servers$0.KeyDestination> {
+    return $Call.ByID(1198836944, name);
+}
+
 export function NextPortForwardPod(id: string): $CancellablePromise<void> {
     return $Call.ByID(2119146535, id);
 }
@@ -1676,6 +1723,10 @@ export function PickPrivateKeyFile(): $CancellablePromise<string> {
     return $Call.ByID(432477248);
 }
 
+export function PickSSHCertificateFile(): $CancellablePromise<string> {
+    return $Call.ByID(3706701327);
+}
+
 /**
  * PickUploads asks for files, or for folders, to upload. It returns an empty
  * list when the user cancels.
@@ -1758,8 +1809,12 @@ export function RemoveHelmRepo(name: string): $CancellablePromise<void> {
     return $Call.ByID(810776357, name);
 }
 
-export function RemoveLocalSSHKey(fingerprint: string): $CancellablePromise<void> {
-    return $Call.ByID(4127650069, fingerprint);
+/**
+ * RemoveLocalSSHKey takes a key off the list and off its servers, which the user
+ * has seen as serverIDs. The key file stays.
+ */
+export function RemoveLocalSSHKey(id: string, serverIDs: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(4127650069, id, serverIDs);
 }
 
 export function RemoveRunbook(id: string): $CancellablePromise<void> {
@@ -1789,8 +1844,8 @@ export function RenameContext(contextName: string, newName: string): $Cancellabl
     return $Call.ByID(1982795846, contextName, newName);
 }
 
-export function RenameLocalSSHKey(fingerprint: string, name: string): $CancellablePromise<void> {
-    return $Call.ByID(2529050875, fingerprint, name);
+export function RenameLocalSSHKey(id: string, name: string): $CancellablePromise<void> {
+    return $Call.ByID(2529050875, id, name);
 }
 
 export function RenameServerFile(id: string, dir: string, name: string, newName: string): $CancellablePromise<void> {
@@ -1889,7 +1944,7 @@ export function SaveRunbook(runbook: servers$0.Runbook): $CancellablePromise<ser
 }
 
 /**
- * SaveServerGroup creates a group with its servers, or renames and describes
+ * SaveServerGroup creates a group with its servers, or changes
  * the one with its ID.
  */
 export function SaveServerGroup(group: servers$0.Group): $CancellablePromise<servers$0.Group> {
@@ -2105,6 +2160,10 @@ export function UpgradeHelmRelease(opts: kube$0.HelmInstallOptions): $Cancellabl
  */
 export function UploadServerEdit(id: string): $CancellablePromise<void> {
     return $Call.ByID(656217967, id);
+}
+
+export function VerifyServerHostKey(id: string): $CancellablePromise<servers$0.HostKeyInfo> {
+    return $Call.ByID(192418804, id);
 }
 
 export function Version(): $CancellablePromise<string> {

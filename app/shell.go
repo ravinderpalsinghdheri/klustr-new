@@ -39,6 +39,8 @@ func NewDedicatedShell(a *App, url string) *DedicatedShell {
 			return kube.NewStreamCoalescer(func(data string) { d.emit(owner, "shell:out:"+id, data) })
 		},
 	})
+	d.sessions.SetLogin(a.servers.SavedLogin)
+	a.keyRemoved = d.sessions.KeyRemoved
 	d.sessions.SetRecorder(a.history, func(s servers.Server, by string, at time.Time) audit.Start {
 		return a.servers.AuditStart(s, audit.TypeDedicated, by, at)
 	})
@@ -177,6 +179,9 @@ func (d *DedicatedShell) OpenSavedSession(ctx context.Context, serverID string, 
 	server, secret, err := d.saved.SavedLogin(serverID)
 	if err != nil {
 		return shell.Info{}, err
+	}
+	if server.NeedsSignIn() {
+		return shell.Info{}, servers.ErrNoKey
 	}
 	return d.sessions.Open(window.ID(), server, secret, autoReconnect)
 }

@@ -30,6 +30,11 @@ export function HealthLabel({ status, detailed }: { status: ServerStatus | undef
   )
 }
 
+// In the colour of the text around it.
+export function StatusDot({ className }: { className?: string }) {
+  return <span aria-hidden className={cn('size-2 shrink-0 rounded-full bg-current ring-3 ring-current/20', className)} />
+}
+
 // The toolbar of a list: what it shows on the left, its controls on the right.
 export function ViewHeader({
   title,
@@ -70,14 +75,18 @@ export function FilterInput({
   value,
   onChange,
   placeholder,
+  large,
 }: {
   value: string
   onChange: (value: string) => void
   placeholder: string
+  large?: boolean
 }) {
   return (
-    <div className="relative w-64 min-w-24 shrink @max-xl:flex-1">
-      <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground/70" />
+    <div className={cn('relative min-w-24 shrink @max-xl:flex-1', large ? 'w-60' : 'w-64')}>
+      <Search
+        className={cn('pointer-events-none absolute top-1/2 -translate-y-1/2 text-muted-foreground/70', large ? 'left-3 size-4 text-muted-foreground' : 'left-2 size-3.5')}
+      />
       <input
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -89,7 +98,10 @@ export function FilterInput({
         spellCheck={false}
         placeholder={placeholder}
         aria-label={placeholder}
-        className="h-7 w-full rounded border border-border bg-background pl-7 pr-7 text-xs text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:ring-1 focus:ring-ring"
+        className={cn(
+          'h-7 w-full rounded border border-border bg-background pl-7 pr-7 text-xs text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:ring-1 focus:ring-ring',
+          large && 'h-9 rounded-lg bg-[color-mix(in_oklch,var(--sidebar),var(--background))] pl-10 text-sm placeholder:text-muted-foreground',
+        )}
       />
       {value && (
         <button

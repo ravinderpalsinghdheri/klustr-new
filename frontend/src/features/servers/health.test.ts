@@ -24,7 +24,7 @@ describe('serverHealth', () => {
     expect(serverHealth(online({ state: 'offline', problem: 'refused' }))).toMatchObject({ kind: 'offline', detail: 'refused' })
     expect(serverHealth(online({ state: 'disconnected' })).kind).toBe('offline')
     expect(serverHealth(online({ state: 'auth', problem: 'refused' }))).toMatchObject({
-      kind: 'offline',
+      kind: 'warning',
       detail: 'Reachable, not signed in. refused',
     })
     for (const state of ['hostkey', 'hostkey-changed']) {

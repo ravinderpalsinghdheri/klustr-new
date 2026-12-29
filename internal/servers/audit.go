@@ -29,16 +29,21 @@ func (m *Manager) recorder() *audit.Recorder {
 	return m.audit
 }
 
-// Environment tells a server's environment from the names of its groups, its
-// role and its tags.
+// Environment is the one chosen for a group of the server, or else what the
+// names of its groups, its role and its tags tell.
 func (m *Manager) Environment(s Server) string {
 	labels := append([]string{s.Role}, s.Tags...)
+	var chosen []string
 	for _, g := range m.Groups() {
 		for _, id := range g.ServerIDs {
 			if id == s.ID && s.ID != "" {
 				labels = append(labels, g.Name)
+				chosen = append(chosen, g.Environment)
 			}
 		}
+	}
+	if env := audit.Environment(chosen...); env != audit.EnvUnclassified {
+		return env
 	}
 	return audit.Environment(labels...)
 }

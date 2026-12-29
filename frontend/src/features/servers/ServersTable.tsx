@@ -20,6 +20,7 @@ export function ServersTable<T>({
   selectedKey,
   onRowClick,
   empty,
+  card,
 }: {
   label: string
   columns: Column<T>[]
@@ -28,6 +29,8 @@ export function ServersTable<T>({
   selectedKey?: string | null
   onRowClick?: (row: T) => void
   empty: ReactNode
+  // Inside a card: roomy rows under a darker header.
+  card?: boolean
 }) {
   const [sort, setSort] = useState<{ id: string; desc: boolean } | null>(null)
   const sorted = useMemo(() => {
@@ -44,7 +47,7 @@ export function ServersTable<T>({
   return (
     <div className="min-h-0 flex-1 overflow-auto">
       <table aria-label={label} className="w-full border-collapse text-sm">
-        <thead className="sticky top-0 z-10 bg-background">
+        <thead className={cn('sticky top-0 z-10', card ? 'bg-[color-mix(in_oklch,var(--sidebar),var(--background))]' : 'bg-background')}>
           <tr className="border-b border-border">
             {columns.map((c) => {
               const active = sort?.id === c.id
@@ -52,7 +55,7 @@ export function ServersTable<T>({
                 <th
                   key={c.id}
                   aria-sort={active ? (sort.desc ? 'descending' : 'ascending') : undefined}
-                  className={cn('px-3 py-2 text-left align-middle text-xs font-medium tracking-wide whitespace-nowrap text-muted-foreground select-none hover:text-foreground', c.className)}
+                  className={cn('px-3 py-2 text-left align-middle text-xs font-medium tracking-wide whitespace-nowrap text-muted-foreground select-none hover:text-foreground', card && 'h-9 px-5 py-0 text-[13px] tracking-normal hover:text-muted-foreground', c.className)}
                 >
                   {c.sort ? (
                     <button
@@ -111,7 +114,7 @@ export function ServersTable<T>({
                 )}
               >
                 {columns.map((c) => (
-                  <td key={c.id} className={cn('px-3 py-1.5 align-middle', c.className)}>
+                  <td key={c.id} className={cn('px-3 py-1.5 align-middle', card && 'h-[55px] px-5 py-0', c.className)}>
                     {c.cell(row)}
                   </td>
                 ))}

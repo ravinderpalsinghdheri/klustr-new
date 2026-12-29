@@ -126,6 +126,14 @@ func (c *conn) unblock() {
 	c.blocked, c.loggedOut, c.held = nil, false, false
 }
 
+// retry lets the next check sign in after a refusal, unless the user ended the
+// connection.
+func (c *conn) retry() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.blocked = nil
+}
+
 func (c *conn) isLoggedOut() (loggedOut, held bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -287,7 +295,8 @@ func dialAgent() (io.ReadWriteCloser, error) {
 }
 
 // authMethod returns how to sign in, and a function to call once signed in.
-func authMethod(s Server, secret string) ([]ssh.AuthMethod, func(), error) {
+// used is told the public half of a private key file.
+func authMethod(s Server, secret string, used func(ssh.PublicKey)) ([]ssh.AuthMethod, func(), error) {
 	done := func() {}
 	switch s.Auth {
 	case AuthPassword:
@@ -316,6 +325,9 @@ func authMethod(s Server, secret string) ([]ssh.AuthMethod, func(), error) {
 		}
 		return []ssh.AuthMethod{ssh.PublicKeysCallback(agent.NewClient(sock).Signers)}, func() { _ = sock.Close() }, nil
 	default:
+		if s.NeedsSignIn() {
+			return nil, done, &connectError{state: StateAuth, msg: ErrNoKey.Error()}
+		}
 		raw, err := os.ReadFile(expandHome(s.KeyPath))
 		if err != nil {
 			return nil, done, &connectError{state: StateAuth, msg: "Private key: " + err.Error()}
@@ -323,6 +335,9 @@ func authMethod(s Server, secret string) ([]ssh.AuthMethod, func(), error) {
 		signer, err := ssh.ParsePrivateKey(raw)
 		var locked *ssh.PassphraseMissingError
 		if errors.As(err, &locked) {
+			if locked.PublicKey != nil {
+				used(locked.PublicKey)
+			}
 			if secret == "" {
 				return nil, done, &connectError{state: StateAuth, needs: NeedsPassphrase, msg: "Enter the passphrase for the private key"}
 			}
@@ -332,6 +347,12 @@ func authMethod(s Server, secret string) ([]ssh.AuthMethod, func(), error) {
 		}
 		if err != nil {
 			return nil, done, &connectError{state: StateAuth, msg: "Private key: " + err.Error()}
+		}
+		used(signer.PublicKey())
+		if s.CertPath != "" {
+			if signer, err = certSigner(expandHome(s.CertPath), signer); err != nil {
+				return nil, done, &connectError{state: StateAuth, msg: "Certificate: " + err.Error()}
+			}
 		}
 		return []ssh.AuthMethod{ssh.PublicKeys(signer)}, done, nil
 	}
@@ -389,9 +410,15 @@ func (m *Manager) connect(ctx context.Context, s Server) (*ssh.Client, string, e
 }
 
 func (m *Manager) dial(ctx context.Context, s Server, c *conn) (*ssh.Client, error) {
-	methods, done, err := authMethod(s, m.secret(s.ID))
+	var public ssh.PublicKey
+	methods, done, err := authMethod(s, m.secret(s.ID), func(key ssh.PublicKey) { public = key })
 	defer done()
 	if err != nil {
+		var fatal *connectError
+		// A passphrase still to be typed is a question, not a failure.
+		if errors.As(err, &fatal) && (fatal.needs == "" || m.secret(s.ID) != "") && !s.NeedsSignIn() {
+			m.noteSignIn(s, public, err)
+		}
 		return nil, err
 	}
 	addr := address(s)
@@ -406,7 +433,9 @@ func (m *Manager) dial(ctx context.Context, s Server, c *conn) (*ssh.Client, err
 			fingerprint := ssh.FingerprintSHA256(key)
 			c.fingerprint = fingerprint
 			offered := HostKey{Type: key.Type(), Fingerprint: fingerprint}
-			switch checkHostKey(callbacks, addr, remote, key) {
+			verdict := checkHostKey(callbacks, addr, remote, key)
+			m.noteHostKey(addr, offered, verdict)
+			switch verdict {
 			case hostKeyTrusted:
 				return nil
 			case hostKeyChanged:
@@ -443,11 +472,13 @@ func (m *Manager) dial(ctx context.Context, s Server, c *conn) (*ssh.Client, err
 			if s.Auth == AuthPassword {
 				refused.needs = NeedsPassword
 			}
+			m.noteSignIn(s, public, refused)
 			return nil, refused
 		}
 		return nil, err
 	}
 	_ = raw.SetDeadline(time.Time{})
+	m.noteSignIn(s, public, nil)
 	c.received = received
 	return ssh.NewClient(sc, chans, reqs), nil
 }
@@ -487,6 +518,7 @@ func (m *Manager) ForgetHostKey(id string) error {
 	if !dropped {
 		return fmt.Errorf("the key is in your own known_hosts file; remove it with: ssh-keygen -R %s", shellQuote(knownHostsName(s)))
 	}
+	m.keyLog().forgetHost(address(s))
 	c := m.conn(id)
 	c.mu.Lock()
 	client := c.client
