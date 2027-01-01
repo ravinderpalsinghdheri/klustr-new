@@ -120,16 +120,16 @@ export function ServersApp() {
   )
 }
 
-function SessionsButton() {
+export function SessionsButton() {
   const open = useServersStore((s) => s.drawerOpen)
   const count = useServersStore(selectOpenSessions)
   const setOpen = useServersStore((s) => s.setDrawerOpen)
   return (
     <TerminalToggle
       open={open}
-      count={count}
+      text={count > 0 ? `SSH Sessions Open: ${count}` : 'SSH Sessions Open'}
       label="Toggle SSH sessions panel"
-      hint="Toggle SSH sessions (Cmd/Ctrl+`)"
+      hint="SSH Sessions Open (Cmd/Ctrl+`)"
       onToggle={() => setOpen(!open)}
     />
   )
@@ -148,7 +148,7 @@ export function ServersStatusBar() {
         <Server className="size-3" />
         {reachable} of {servers.length} servers reachable
       </span>
-      <span className="inline-flex shrink-0 items-center gap-1.5" title={`Terminal panel: ${sessions}, Dedicated Shell: ${dedicated}`}>
+      <span className="inline-flex shrink-0 items-center gap-1.5" title={`SSH Sessions Open: ${sessions}, Dedicated Shell: ${dedicated}`}>
         <SquareTerminal className="size-3" />
         SSH Sessions: {sessions + dedicated} Active
       </span>

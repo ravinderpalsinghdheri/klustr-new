@@ -2,9 +2,10 @@ import { SquareTerminal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
-type Props = { open: boolean; count: number; label: string; hint: string; onToggle: () => void }
+// text is what the button says, which depends on what its workspace opens.
+type Props = { open: boolean; text: string; label: string; hint: string; onToggle: () => void }
 
-export function TerminalToggle({ open, count, label, hint, onToggle }: Props) {
+export function TerminalToggle({ open, text, label, hint, onToggle }: Props) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -16,7 +17,7 @@ export function TerminalToggle({ open, count, label, hint, onToggle }: Props) {
           className={open ? 'text-foreground' : 'text-muted-foreground'}
         >
           <SquareTerminal />
-          <span className="text-xs">{count > 0 ? `${count} terminal${count === 1 ? '' : 's'}` : 'Terminal'}</span>
+          <span className="text-xs">{text}</span>
         </Button>
       </TooltipTrigger>
       <TooltipContent side="bottom">{hint}</TooltipContent>

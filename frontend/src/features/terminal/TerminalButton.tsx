@@ -6,6 +6,12 @@ export function TerminalButton() {
   const count = useTerminalStore((s) => s.tabs.length)
   const toggle = useTerminalStore((s) => s.toggleDrawer)
   return (
-    <TerminalToggle open={open} count={count} label="Toggle terminal panel" hint="Toggle terminal (Cmd/Ctrl+`)" onToggle={toggle} />
+    <TerminalToggle
+      open={open}
+      text={count > 0 ? `${count} terminal${count === 1 ? '' : 's'}` : 'Terminal'}
+      label="Toggle terminal panel"
+      hint="Toggle terminal (Cmd/Ctrl+`)"
+      onToggle={toggle}
+    />
   )
 }
