@@ -95,6 +95,7 @@ func (m *Manager) ServiceAction(ctx context.Context, id, name, action string) er
 	if !ok {
 		return fmt.Errorf("unknown service action %q", action)
 	}
+	defer m.conn(id).expire()
 	return m.act(ctx, s, scripts{
 		linux:   "systemctl " + action + " " + shellQuote(name+".service"),
 		windows: verb + " -Name " + psQuote(name) + " -ErrorAction Stop\n",

@@ -3,13 +3,12 @@ import { Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
-import { cn } from '@/lib/utils'
 import { useServersStore, type Server, type ServerGroup } from '@/store/servers'
 import { GroupCard, type GroupAction } from './GroupCard'
 import { AddServersDialog, GroupDialog } from './GroupDialogs'
 import { countHealth, groupsOf, shownGroups } from './groups'
-import { HEALTH_TEXT, listCount, type StatusFilter } from './health'
-import { ConfirmDialog, FilterInput, StatusDot } from './parts'
+import { listCount, type StatusFilter } from './health'
+import { ConfirmDialog, FilterInput, StatusFilters } from './parts'
 import { RefreshControls } from './RefreshControls'
 import { ServerDialog } from './ServerDialog'
 
@@ -140,41 +139,6 @@ export function GroupsView() {
           group and its assignments will be removed.
         </ConfirmDialog>
       )}
-    </div>
-  )
-}
-
-const FILTERS = [
-  { id: 'all', label: 'All' },
-  { id: 'online', label: 'Online' },
-  { id: 'warning', label: 'Warning' },
-  { id: 'offline', label: 'Offline' },
-] as const
-
-function StatusFilters({
-  value,
-  counts,
-  onChange,
-}: {
-  value: StatusFilter
-  counts: Record<(typeof FILTERS)[number]['id'], number>
-  onChange: (value: StatusFilter) => void
-}) {
-  return (
-    <div role="group" aria-label="Filter by status" className="flex flex-wrap gap-1">
-      {FILTERS.map(({ id, label }) => (
-        <Button
-          key={id}
-          size="lg"
-          variant="ghost"
-          aria-pressed={value === id}
-          onClick={() => onChange(id)}
-          className={cn('gap-2 px-3.5 text-muted-foreground', value === id && 'border-input bg-secondary text-foreground hover:bg-secondary dark:hover:bg-secondary')}
-        >
-          {id !== 'all' && <StatusDot className={cn('size-[7px]', HEALTH_TEXT[id])} />}
-          {label} <span className="font-normal text-muted-foreground tabular-nums">{counts[id]}</span>
-        </Button>
-      ))}
     </div>
   )
 }

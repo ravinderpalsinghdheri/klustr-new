@@ -8,7 +8,7 @@ import { DetailCards, LayoutControls } from './DetailCards'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 const web = model<Server>({ id: 'web', name: 'web', host: '10.0.0.5', port: 22, user: 'me', auth: 'key', keyPath: '', role: '', tags: [] })
-const ALL: Record<CardId, React.ReactNode> = { usage: 'U', system: 'S', services: 'V', connection: 'C' }
+const ALL: Record<CardId, React.ReactNode> = { usage: 'U', system: 'S', services: 'V', connection: 'C', history: false }
 const OFFLINE = { ...ALL, usage: false, services: false }
 
 let container: HTMLDivElement
@@ -66,7 +66,7 @@ it('moves nothing until Customize Layout is on, and keeps the order when it is o
   expect(card('system').style.transform).toBe('translateY(-124px)')
   await send(window, 'pointerup', 210, 0)
   expect(shown()).toBe('SVUC')
-  expect(saved()).toEqual({ customize: true, orders: { web: ['system', 'services', 'usage', 'connection'] } })
+  expect(saved()).toEqual({ customize: true, orders: { web: ['system', 'history', 'services', 'usage', 'connection'] } })
 
   await drag(handle('connection')!, 380, 0)
   await act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
@@ -114,7 +114,7 @@ it('restores the switch and the order after a restart, whatever was saved', asyn
   }
   expect(await restart('{"customize":true,"orders":{"web":["connection","gone","usage"]}}')).toEqual({
     customize: true,
-    orders: { web: ['connection', 'usage', 'system', 'services'] },
+    orders: { web: ['connection', 'usage', 'history', 'system', 'services'] },
   })
   for (const broken of ['{', 'null', '{"customize":"yes","orders":[]}']) {
     expect(await restart(broken)).toEqual({ customize: false, orders: {} })

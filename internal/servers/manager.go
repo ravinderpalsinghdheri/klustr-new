@@ -66,11 +66,19 @@ type Manager struct {
 
 	keepAlive time.Duration
 
+	// checks limits how many servers are read at a time.
+	checks *gate
+	// metrics is the history of the readings; nil keeps none.
+	metrics *metricsHistory
+
 	terminals *terminalManager
 }
 
 func NewManager() *Manager {
 	m := newManagerAt(defaultDir())
+	if m.dir != "" {
+		m.metrics = newMetricsHistory(filepath.Join(m.dir, "servers-history.db"))
+	}
 	if cache, err := os.UserCacheDir(); err == nil {
 		m.editsDir = filepath.Join(cache, "klustr", "edits")
 	}
@@ -91,6 +99,7 @@ func newManagerAt(dir string) *Manager {
 		history:   &linkHistory{path: historyPath(dir)},
 
 		transferSlots: newGate(maxRunningTransfers),
+		checks:        newGate(maxChecks),
 	}
 	if dir == "" {
 		m.loadErr = errors.New("no configuration directory for this user")
@@ -279,6 +288,9 @@ func (m *Manager) Remove(id string) error {
 	m.noteAssignment(gone, Server{ID: gone.ID, Name: gone.Name})
 	m.dropAllLinks(id)
 	m.history.forget(id)
+	if m.metrics != nil {
+		m.metrics.forget(id)
+	}
 	m.terminals.stopServer(id)
 	if c != nil {
 		c.closeFor("The server was removed from Nemesis")
@@ -398,6 +410,9 @@ func (m *Manager) Shutdown() {
 	}
 	for _, c := range conns {
 		c.closeFor("Nemesis was closed")
+	}
+	if m.metrics != nil {
+		m.metrics.close()
 	}
 }
 

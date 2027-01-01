@@ -47,6 +47,7 @@ export const LAST_SESSION_KEY = 'klustr-last-session'
 export const LOG_WRAP_KEY = 'klustr-log-wrap'
 export const WORKSPACE_KEY = 'klustr-workspace'
 export const SERVER_REFRESH_KEY = 'klustr-server-refresh-seconds'
+export const SERVER_AUTO_REFRESH_KEY = 'klustr-server-auto-refresh'
 
 // Panel widths: whole pixels within bounds, with unreadable values falling
 // back to the default.
@@ -414,14 +415,29 @@ export function persistWorkspace(value: Workspace): void {
   localStorage.setItem(WORKSPACE_KEY, value)
 }
 
-// Seconds between two readings of a server's metrics. 0 turns auto refresh off.
-export const SERVER_REFRESH_SECONDS = [10, 25, 60, 300, 600, 0]
+// Seconds between two readings of a server's metrics.
+export const SERVER_REFRESH_SECONDS = [5, 15, 30, 60, 300, 600]
+const DEFAULT_SERVER_REFRESH = 30
+// Choices of earlier versions, where 0 stood for off.
+const FORMER_SERVER_REFRESH: Record<string, number> = { 10: 15, 25: 30 }
 
 export function readServerRefresh(): number {
-  const saved = Number(localStorage.getItem(SERVER_REFRESH_KEY) ?? NaN)
-  return SERVER_REFRESH_SECONDS.includes(saved) ? saved : SERVER_REFRESH_SECONDS[0]
+  const raw = localStorage.getItem(SERVER_REFRESH_KEY) ?? ''
+  const saved = FORMER_SERVER_REFRESH[raw] ?? Number(raw)
+  return SERVER_REFRESH_SECONDS.includes(saved) ? saved : DEFAULT_SERVER_REFRESH
 }
 
-export function persistServerRefresh(seconds: number): void {
+export function readServerAutoRefresh(): boolean {
+  const saved = localStorage.getItem(SERVER_AUTO_REFRESH_KEY)
+  return saved ? saved !== 'off' : localStorage.getItem(SERVER_REFRESH_KEY) !== '0'
+}
+
+// The interval is saved along, as a 0 in its place still means off.
+export function persistServerAutoRefresh(on: boolean, seconds: number): void {
+  localStorage.setItem(SERVER_AUTO_REFRESH_KEY, on ? 'on' : 'off')
+  persistServerRefresh(seconds)
+}
+
+function persistServerRefresh(seconds: number): void {
   localStorage.setItem(SERVER_REFRESH_KEY, String(seconds))
 }

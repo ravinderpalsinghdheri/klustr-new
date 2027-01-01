@@ -5,6 +5,7 @@ export type { ShellInfo, ShellState } from '@/lib/api'
 
 export const shellApi = {
   openWindow: call(bindings.OpenWindow),
+  countActiveSessions: call(bindings.CountActiveSessions),
   startWindow: call(bindings.StartWindow),
   closeWindow: call(bindings.CloseWindow),
   toggleFullscreen: call(bindings.ToggleFullscreen),

@@ -13,10 +13,11 @@ import { api } from '@/lib/api'
 import { useFolderPlaces } from '@/store/folderPlaces'
 import { useUIStore } from '@/store/ui'
 import { INSTALL_TITLE, useServersStore, type Server, type ServerStatus, type UpdatesState } from '@/store/servers'
-import { canOpenShell, formatBytes, formatReadTime, formatUptime, HEALTH_TEXT, isReachable, rebootNeeded, securityCount, updateCount } from './health'
+import { canOpenShell, formatBytes, formatReadTime, formatUptime, HEALTH_TEXT, isReachable, rebootNeeded, securityCount, shownReading, updateCount } from './health'
 import { ConfirmDialog, HealthLabel } from './parts'
 import { ConnectionButton } from './ConnectionButton'
 import { DetailCards, LayoutControls } from './DetailCards'
+import { HistorySection } from './HistorySection'
 import { LogsDialog } from './LogsDialog'
 import { PowerDialog } from './PowerDialog'
 import { PUBLIC_IP_NOTE, usePublicIP } from './publicIP'
@@ -40,6 +41,8 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
     s.tasks.some((t) => t.serverId === server.id && t.title === INSTALL_TITLE && t.state === 'running'),
   )
   const lastRead = useServersStore((s) => s.lastRead[server.id])
+  const lastGood = useServersStore((s) => s.lastGood[server.id])
+  const { reading, stale } = shownReading(status, lastGood)
   const publicIP = usePublicIP((s) => s.value)
   const loadPublicIP = usePublicIP((s) => s.load)
   // Asked once, when a server's details first show; kept after that.
@@ -78,16 +81,17 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
   )
 
   const cards = {
-    usage: status?.state === 'online' && (
+    usage: reading && (
       <Section title="Usage">
-        <div className="space-y-3">
-          <Meter label="CPU" percent={status.cpuPercent} detail={status.cpus > 0 ? `${status.cpus} cores` : ''} />
+        <div className={stale ? 'space-y-3 opacity-60' : 'space-y-3'}>
+          {stale && <p className="text-xs">Stale. These figures were read {formatReadTime(lastRead)}.</p>}
+          <Meter label="CPU" percent={reading.cpuPercent} detail={reading.cpus > 0 ? `${reading.cpus} cores` : ''} />
           <Meter
             label="Memory"
-            percent={status.memPercent}
-            detail={status.memTotalBytes > 0 ? `${formatBytes(status.memUsedBytes)} of ${formatBytes(status.memTotalBytes)}` : ''}
+            percent={reading.memPercent}
+            detail={reading.memTotalBytes > 0 ? `${formatBytes(reading.memUsedBytes)} of ${formatBytes(reading.memTotalBytes)}` : ''}
           />
-          {status.disks.map((disk) => (
+          {reading.disks.map((disk) => (
             <Meter
               key={disk.mount}
               label={`Disk ${disk.mount}`}
@@ -97,6 +101,16 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
               detail={`${formatBytes(disk.usedBytes)} used · ${formatBytes(disk.availBytes)} available · ${formatBytes(disk.totalBytes)} total`}
             />
           ))}
+          {reading.load1 >= 0 && (
+            <Field label="Load Average">
+              <span title="Over 1, 5 and 15 minutes">{[reading.load1, reading.load5, reading.load15].map((n) => n.toFixed(2)).join(' · ')}</span>
+            </Field>
+          )}
+          {reading.diskReadBps >= 0 && (
+            <Field label="Disk Traffic">
+              {formatBytes(reading.diskReadBps)}/s read · {formatBytes(reading.diskWriteBps)}/s written
+            </Field>
+          )}
           {unmounted.map(({ mount, since }) => (
             <div key={mount} className="flex items-center gap-2 text-xs text-muted-foreground">
               <span className="min-w-0 flex-1 break-words">
@@ -108,6 +122,7 @@ export function ServerDetailPanel({ server, expanded, onToggleExpanded, onEdit }
         </div>
       </Section>
     ),
+    history: <HistorySection serverId={server.id} />,
     system: status && <SystemSection status={status} updates={online ? updates : undefined} />,
     services: status?.state === 'online' && <ServicesSection status={status} onShowAll={() => setView('services')} />,
     connection: (

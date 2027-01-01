@@ -81,6 +81,9 @@ type conn struct {
 	opened func(net.Conn) net.Conn
 	banner func(string)
 
+	// last is the reading the next check builds on.
+	last *reading
+
 	// files is the SFTP channel browsing shares, open on filesOn.
 	filesMu sync.Mutex
 	files   *sftp.Client

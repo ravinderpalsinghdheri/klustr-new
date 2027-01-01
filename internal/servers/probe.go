@@ -29,21 +29,29 @@ type Status struct {
 	// Needs is NeedsPassword or NeedsPassphrase when typing one would help.
 	Needs string `json:"needs"`
 	// HostKey is the key to confirm, or the one in use while online.
-	HostKey       HostKey   `json:"hostKey"`
-	Platform      string    `json:"platform"`
-	OS            string    `json:"os"`
-	Kernel        string    `json:"kernel"`
-	Hostname      string    `json:"hostname"`
-	UptimeSeconds int64     `json:"uptimeSeconds"`
-	CPUs          int       `json:"cpus"`
-	CPUPercent    int       `json:"cpuPercent"`
-	MemPercent    int       `json:"memPercent"`
-	MemTotalBytes int64     `json:"memTotalBytes"`
-	MemUsedBytes  int64     `json:"memUsedBytes"`
-	Disks         []Disk    `json:"disks"`
-	Failed        []string  `json:"failed"`
-	Services      []Service `json:"services"`
-	CheckedAt     string    `json:"checkedAt"`
+	HostKey       HostKey `json:"hostKey"`
+	Platform      string  `json:"platform"`
+	OS            string  `json:"os"`
+	Kernel        string  `json:"kernel"`
+	Hostname      string  `json:"hostname"`
+	UptimeSeconds int64   `json:"uptimeSeconds"`
+	CPUs          int     `json:"cpus"`
+	CPUPercent    int     `json:"cpuPercent"`
+	MemPercent    int     `json:"memPercent"`
+	MemTotalBytes int64   `json:"memTotalBytes"`
+	MemUsedBytes  int64   `json:"memUsedBytes"`
+	// Load1, Load5 and Load15 are the load averages, -1 on Windows, which has none.
+	Load1  float64 `json:"load1"`
+	Load5  float64 `json:"load5"`
+	Load15 float64 `json:"load15"`
+	// DiskReadBps and DiskWriteBps are bytes per second on all disks, -1 when
+	// unknown.
+	DiskReadBps  int64     `json:"diskReadBps"`
+	DiskWriteBps int64     `json:"diskWriteBps"`
+	Disks        []Disk    `json:"disks"`
+	Failed       []string  `json:"failed"`
+	Services     []Service `json:"services"`
+	CheckedAt    string    `json:"checkedAt"`
 	// LastConnectedAt is the last sign-in, "" when there was none.
 	LastConnectedAt string `json:"lastConnectedAt"`
 	// ConnectedFrom is the address the server sees this connection come from,
@@ -55,6 +63,9 @@ type Status struct {
 	// PackageState changes whenever apt or dpkg did something, or the server
 	// restarted, so updates are listed again only then. "" without apt.
 	PackageState string `json:"packageState"`
+	// MachineID tells whether two entries of the list are one machine. It
+	// changes when the machine restarts. "" when the server does not tell.
+	MachineID string `json:"machineId"`
 }
 
 const (
@@ -79,25 +90,6 @@ var notableServices = []string{
 	"prometheus-node-exporter", "nginx", "apache2", "httpd", "haproxy", "postgresql", "mysql", "mariadb",
 	"redis-server", "mongod", "ssh", "sshd",
 }
-
-var linuxProbe = `export LC_ALL=C PATH="$PATH:/usr/sbin:/sbin"
-[ -r /proc/stat ] || { echo "/proc is not readable" >&2; exit 1; }
-cpu() { awk '/^cpu /{t=0; for(n=2;n<=9;n++)t+=$n; print t, $5+$6}' /proc/stat; }
-a=$(cpu); sleep 0.5 2>/dev/null || sleep 1; b=$(cpu)
-echo "cpu $a $b"
-echo "cpus $(grep -c ^processor /proc/cpuinfo)"
-awk '/^(MemTotal|MemAvailable|MemFree|Buffers|Cached):/{print "mem", $1, $2}' /proc/meminfo
-echo "uptime $(cut -d. -f1 /proc/uptime)"
-echo "kernel $(uname -sr)"
-echo "host $(uname -n)"
-echo "client ${SSH_CONNECTION:-$SSH_CLIENT}"
-(. /etc/os-release 2>/dev/null; echo "os ${PRETTY_NAME:-Linux}")
-[ -f /var/lib/dpkg/status ] && echo "packages $(stat -c %Y.%i.%s /var/lib/dpkg/status /var/lib/apt/lists /var/run/reboot-required 2>/dev/null | tr '\n' ' ')$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"
-` + linuxDisks + `if command -v systemctl >/dev/null 2>&1; then
-systemctl list-units --type=service --state=failed --plain --no-legend --no-pager 2>/dev/null | awk '{print "failed", $1}'
-systemctl list-units --type=service --all --plain --no-legend --no-pager ` + linuxNotable() + ` 2>/dev/null | sed 's/^/svc /'
-fi
-exit 0`
 
 func linuxNotable() string {
 	units := make([]string, len(notableServices))
@@ -128,6 +120,7 @@ func now() string { return time.Now().UTC().Format(time.RFC3339) }
 func blankStatus(state string) Status {
 	return Status{
 		State: state, CPUPercent: -1, MemPercent: -1,
+		Load1: -1, Load5: -1, Load15: -1, DiskReadBps: -1, DiskWriteBps: -1,
 		Disks: []Disk{}, Failed: []string{}, Services: []Service{}, CheckedAt: now(),
 	}
 }
@@ -136,6 +129,12 @@ func blankStatus(state string) Status {
 // retry also tries again after a refused sign-in, which is otherwise left
 // alone until the user changes something.
 func (m *Manager) Check(ctx context.Context, id string, retry bool) (Status, error) {
+	if !retry {
+		if err := m.checks.enter(ctx); err != nil {
+			return blankStatus(StateOffline), err
+		}
+		defer m.checks.leave()
+	}
 	status, err := m.check(ctx, id, retry)
 	status.LastConnectedAt = m.lastConnected(id)
 	if s, err := m.server(id); err == nil {
@@ -160,7 +159,15 @@ func (m *Manager) check(ctx context.Context, id string, retry bool) (Status, err
 	if out, _ := m.conn(id).isLoggedOut(); out {
 		return m.loggedOutStatus(ctx, s), nil
 	}
-	res, err := m.run(ctx, s, scripts{linux: linuxProbe, windows: windowsProbe}.build)
+	c := m.conn(id)
+	var plan probePlan
+	res, err := m.run(ctx, s, func(platform string) (string, string, error) {
+		c.mu.Lock()
+		plan = planProbe(c.client, c.last, time.Now())
+		c.last = plan.last
+		c.mu.Unlock()
+		return scripts{linux: plan.script(), windows: windowsProbe}.build(platform)
+	})
 	if err == nil && res.exit != 0 {
 		err = res.problem()
 	}
@@ -185,13 +192,19 @@ func (m *Manager) check(ctx context.Context, id string, retry bool) (Status, err
 		}
 		return status, nil
 	}
-	status := parseProbe(res.stdout)
-	m.readNetworkDisks(ctx, s, &status)
-	c := m.conn(id)
+	status, samples := parseReading(res.stdout)
+	plan.complete(&status, samples)
+	if plan.disks {
+		m.readNetworkDisks(ctx, s, &status)
+	}
+	c.keep(plan, status, samples, time.Now())
 	c.mu.Lock()
 	status.Platform = c.platform
 	status.HostKey = HostKey{Fingerprint: c.fingerprint}
 	c.mu.Unlock()
+	if m.metrics != nil {
+		m.metrics.add(id, metricsOf(status), time.Now())
+	}
 	return status, nil
 }
 
@@ -230,8 +243,10 @@ func percent(part, whole int64) int {
 	return int(min(100, max(0, (part*100+whole/2)/whole)))
 }
 
-func parseProbe(out string) Status {
+func parseReading(out string) (Status, []counters) {
 	st := blankStatus(StateOnline)
+	var samples []counters
+	var bootID string
 	mem := map[string]int64{}
 	disks := diskList{}
 	for line := range strings.Lines(out) {
@@ -239,12 +254,17 @@ func parseProbe(out string) Status {
 		rest = strings.TrimSpace(rest)
 		f := strings.Fields(rest)
 		switch key {
-		case "cpu":
-			if len(f) == 4 {
-				if total := atoi64(f[2]) - atoi64(f[0]); total > 0 {
-					st.CPUPercent = percent(total-(atoi64(f[3])-atoi64(f[1])), total)
-				}
+		case "sample":
+			if s, ok := parseSample(f); ok {
+				samples = append(samples, s)
+				st.UptimeSeconds = int64(s.uptime)
 			}
+		case "load":
+			if len(f) == 3 {
+				st.Load1, st.Load5, st.Load15 = parseFloat(f[0]), parseFloat(f[1]), parseFloat(f[2])
+			}
+		case "boot":
+			bootID = rest
 		case "cpupct":
 			st.CPUPercent = int(min(100, max(0, atoi64(rest))))
 		case "cpus":
@@ -292,7 +312,11 @@ func parseProbe(out string) Status {
 		st.MemPercent = percent(st.MemUsedBytes, total)
 	}
 	st.Disks = disks.sorted()
-	return st
+	// Containers of one computer share its boot ID, but not its name.
+	if bootID != "" && st.Hostname != "" {
+		st.MachineID = bootID + "/" + st.Hostname
+	}
+	return st, samples
 }
 
 // clientAddress reads the source address from SSH_CONNECTION, "client-ip

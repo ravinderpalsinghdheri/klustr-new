@@ -446,6 +446,7 @@ export type ServersFileLogin = Strict<servers.FileLogin>
 export type ServersFolderNames = Strict<servers.FolderNames>
 export type ServersGroup = Strict<servers.Group>
 export type ServersHiddenItems = Strict<servers.HiddenItems>
+export type ServersHistoryInfo = Strict<servers.HistoryInfo>
 export type ServersHostKey = Strict<servers.HostKey>
 export type ServersHostKeyInfo = Strict<servers.HostKeyInfo>
 export type ServersKeyActivity = Strict<servers.KeyActivity>
@@ -454,6 +455,8 @@ export type ServersKeySupport = Strict<servers.KeySupport>
 export type ServersLinkEvent = Strict<servers.LinkEvent>
 export type ServersLinkFailure = Strict<servers.LinkFailure>
 export type ServersLocalKey = Strict<servers.LocalKey>
+export type ServersMetricPoint = Strict<servers.MetricPoint>
+export type ServersMetricSeries = Strict<servers.MetricSeries>
 export type ServersOwnedItem = Strict<servers.OwnedItem>
 export type ServersPackage = Strict<servers.Package>
 export type ServersPortCheck = Strict<servers.PortCheck>
@@ -529,6 +532,7 @@ export const generatedApi = {
   dryRunSaveResourceYAML: call(bindings.DryRunSaveResourceYAML),
   editAccessComment: call(bindings.EditAccessComment),
   ensureCustomResourceWatch: call(bindings.EnsureCustomResourceWatch),
+  expireServerReadings: call(bindings.ExpireServerReadings),
   exportAccessHistory: call(bindings.ExportAccessHistory),
   extractServerArchive: call(bindings.ExtractServerArchive),
   fetchMetricsServerManifest: call(bindings.FetchMetricsServerManifest),
@@ -645,6 +649,8 @@ export const generatedApi = {
   getRoleBinding: call(bindings.GetRoleBinding),
   getRuntimeClass: call(bindings.GetRuntimeClass),
   getSecret: call(bindings.GetSecret),
+  getServerHistory: call(bindings.GetServerHistory),
+  getServerHistoryInfo: call(bindings.GetServerHistoryInfo),
   getServerLogs: call(bindings.GetServerLogs),
   getService: call(bindings.GetService),
   getServiceAccount: call(bindings.GetServiceAccount),
@@ -930,6 +936,7 @@ export const generatedApi = {
   setKEDAScaledJobPaused: call(bindings.SetKEDAScaledJobPaused),
   setReadOnly: call(bindings.SetReadOnly),
   setServerGroups: call(bindings.SetServerGroups),
+  setServerHistoryDays: call(bindings.SetServerHistoryDays),
   setServerSecret: call(bindings.SetServerSecret),
   setServersReadOnly: call(bindings.SetServersReadOnly),
   shutDownServer: call(bindings.ShutDownServer),

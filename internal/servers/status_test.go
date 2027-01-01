@@ -320,12 +320,13 @@ func TestDisconnectDuringACheckIsKept(t *testing.T) {
 	ts := newTestServer(t)
 	m, id := connected(t, ts)
 	wantState(t, m, id, StateOnline)
+	// A first reading takes half a second to measure the CPU.
+	m.ExpireReadings()
 	got := make(chan Status, 1)
 	go func() {
 		st, _ := m.Check(t.Context(), id, false)
 		got <- st
 	}()
-	// The probe takes half a second to measure the CPU.
 	time.Sleep(200 * time.Millisecond)
 	if err := m.Disconnect(id); err != nil {
 		t.Fatal(err)

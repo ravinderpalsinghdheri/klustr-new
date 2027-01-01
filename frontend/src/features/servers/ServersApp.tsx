@@ -7,10 +7,11 @@ import { ReadOnlyToggle } from '@/features/_shared/ReadOnlyToggle'
 import { TerminalToggle } from '@/features/_shared/TerminalToggle'
 import { ThemePicker } from '@/features/_shared/ThemePicker'
 import { DedicatedShellButton } from '@/features/shell/DedicatedShellButton'
+import { useActiveShells } from '@/features/shell/useActiveShells'
 import { DedicatedFilesButton } from '@/features/transfercenter/DedicatedFilesButton'
 import { api } from '@/lib/api'
 import { EventsOn } from '@/lib/runtime'
-import { selectOpenSessions, useServersStore, type ServerTask } from '@/store/servers'
+import { selectConnectedSessions, selectOpenSessions, useServersStore, type ServerTask } from '@/store/servers'
 import { useServerFiles, type FileLink, type Transfer } from '@/store/serverFiles'
 import { useUIStore } from '@/store/ui'
 import { AllServersView } from './AllServersView'
@@ -137,7 +138,8 @@ function SessionsButton() {
 export function ServersStatusBar() {
   const servers = useServersStore((s) => s.servers)
   const status = useServersStore((s) => s.status)
-  const sessions = useServersStore(selectOpenSessions)
+  const sessions = useServersStore(selectConnectedSessions)
+  const dedicated = useActiveShells()
   const readOnly = useUIStore((s) => s.globalReadOnly)
   const reachable = servers.filter((s) => isReachable(status[s.id])).length
   return (
@@ -146,9 +148,9 @@ export function ServersStatusBar() {
         <Server className="size-3" />
         {reachable} of {servers.length} servers reachable
       </span>
-      <span className="inline-flex shrink-0 items-center gap-1.5">
+      <span className="inline-flex shrink-0 items-center gap-1.5" title={`Terminal panel: ${sessions}, Dedicated Shell: ${dedicated}`}>
         <SquareTerminal className="size-3" />
-        {sessions} SSH session{sessions === 1 ? '' : 's'} open
+        SSH Sessions: {sessions + dedicated} Active
       </span>
       {readOnly && <span className="shrink-0 font-mono text-primary">read-only</span>}
     </footer>

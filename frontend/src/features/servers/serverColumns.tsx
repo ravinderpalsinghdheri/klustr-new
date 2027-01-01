@@ -19,7 +19,7 @@ import { formatCores, resourceTotals } from './overview'
 import { ServerCell, Text, UpdatesCell, UsageCell, type Row } from './serverCells'
 import type { Column } from './ServersTable'
 
-const totalsOf = (r: Row) => resourceTotals([r.status])
+const totalsOf = (r: Row) => resourceTotals([r.reading])
 
 // In their default order.
 const COLUMNS: Column<Row>[] = [
@@ -30,8 +30,8 @@ const COLUMNS: Column<Row>[] = [
     sort: (r) => totalsOf(r).cpu?.percent ?? -1,
     cell: (r) => {
       const { cpu } = totalsOf(r)
-      const warning = r.status && r.status.cpuPercent >= CPU_WARN ? cpuWarning(r.status) : undefined
-      return <UsageCell total={cpu} format={formatCores} unit={cpu?.total === 1 ? ' core' : ' cores'} warning={warning} />
+      const warning = r.reading && r.reading.cpuPercent >= CPU_WARN ? cpuWarning(r.reading) : undefined
+      return <UsageCell total={cpu} format={formatCores} unit={cpu?.total === 1 ? ' core' : ' cores'} warning={warning} stale={r.stale} />
     },
   },
   {
@@ -39,8 +39,8 @@ const COLUMNS: Column<Row>[] = [
     header: 'RAM',
     sort: (r) => totalsOf(r).memory?.percent ?? -1,
     cell: (r) => {
-      const warning = r.status && r.status.memPercent >= MEMORY_WARN ? memoryWarning(r.status) : undefined
-      return <UsageCell total={totalsOf(r).memory} format={formatBytes} warning={warning} />
+      const warning = r.reading && r.reading.memPercent >= MEMORY_WARN ? memoryWarning(r.reading) : undefined
+      return <UsageCell total={totalsOf(r).memory} format={formatBytes} warning={warning} stale={r.stale} />
     },
   },
   {
@@ -49,10 +49,37 @@ const COLUMNS: Column<Row>[] = [
     sort: (r) => totalsOf(r).disk?.percent ?? -1,
     // All disks together; one that is nearly full still marks it.
     cell: (r) => {
-      const fullest = fullestDisk(r.status)
+      const fullest = fullestDisk(r.reading)
       const warning = fullest && fullest.percent >= DISK_WARN ? diskWarning(fullest) : undefined
-      return <UsageCell total={totalsOf(r).disk} format={formatBytes} warning={warning} />
+      return <UsageCell total={totalsOf(r).disk} format={formatBytes} warning={warning} stale={r.stale} />
     },
+  },
+  { id: 'updates', header: 'Updates', sort: (r) => updateCount(r.updates), cell: (r) => <UpdatesCell {...r} /> },
+  {
+    id: 'os',
+    header: 'OS',
+    sort: (r) => r.reading?.os ?? '',
+    cell: (r) => <Text muted value={r.reading?.os ?? ''} />,
+  },
+  {
+    id: 'uptime',
+    header: 'Uptime',
+    sort: (r) => r.reading?.uptimeSeconds ?? 0,
+    cell: (r) => (
+      <span className="whitespace-nowrap text-muted-foreground">
+        {r.reading?.uptimeSeconds ? formatUptime(r.reading.uptimeSeconds) : '–'}
+      </span>
+    ),
+  },
+  {
+    id: 'connected',
+    header: 'Last Connected',
+    sort: (r) => r.status?.lastConnectedAt ?? '',
+    cell: ({ status }) => (
+      <span className="whitespace-nowrap text-muted-foreground">
+        {!status ? '–' : status.lastConnectedAt ? formatTimestamp(status.lastConnectedAt) : 'Never'}
+      </span>
+    ),
   },
   {
     id: 'group',
@@ -67,41 +94,14 @@ const COLUMNS: Column<Row>[] = [
     cell: ({ server }) => <span className="font-mono text-xs">{server.host}</span>,
   },
   { id: 'role', header: 'Role', sort: (r) => r.server.role, cell: (r) => <Text value={r.server.role} /> },
-  { id: 'updates', header: 'Updates', sort: (r) => updateCount(r.updates), cell: (r) => <UpdatesCell {...r} /> },
-  {
-    id: 'os',
-    header: 'OS',
-    sort: (r) => r.status?.os ?? '',
-    cell: (r) => <span className="whitespace-nowrap text-muted-foreground">{r.status?.os || '–'}</span>,
-  },
-  {
-    id: 'uptime',
-    header: 'Uptime',
-    sort: (r) => r.status?.uptimeSeconds ?? 0,
-    cell: (r) => (
-      <span className="whitespace-nowrap text-muted-foreground">
-        {r.status?.uptimeSeconds ? formatUptime(r.status.uptimeSeconds) : '–'}
-      </span>
-    ),
-  },
-  {
-    id: 'connected',
-    header: 'Last Connected',
-    sort: (r) => r.status?.lastConnectedAt ?? '',
-    cell: ({ status }) => (
-      <span className="whitespace-nowrap text-muted-foreground">
-        {!status ? '–' : status.lastConnectedAt ? formatTimestamp(status.lastConnectedAt) : 'Never'}
-      </span>
-    ),
-  },
   { id: 'tags', header: 'Tags', sort: (r) => r.server.tags.join(', '), cell: (r) => <Text value={r.server.tags.join(', ')} /> },
 ]
 
 // Not a Kubernetes kind, so it cannot clash with one in the shared store.
-export const PREFS_KEY = 'server-manager/resources'
-const HIDDEN_BY_DEFAULT = ['address', 'role', 'updates', 'os', 'uptime', 'connected', 'tags']
+export const PREFS_KEY = 'server-manager/dashboard'
+const HIDDEN_BY_DEFAULT = ['group', 'address', 'role', 'tags']
 const IDS = COLUMNS.map((c) => c.id)
-const DEFS: ColumnDef<Row>[] = COLUMNS.map((c) => ({ id: c.id, header: c.header }))
+const DEFS: ColumnDef<Row>[] = COLUMNS.map((c) => ({ id: c.id, header: c.header, enableHiding: c.id !== 'name' }))
 const NO_ROWS: Row[] = []
 
 // The columns to show, and a table that holds only their order and visibility:
@@ -140,9 +140,10 @@ export function useServerColumns() {
           c.id === 'name'
             ? {
                 ...c,
+                className: 'pr-2',
                 cell: (r: Row) => <ServerCell {...r} showAddress={!columnVisibility.address} />,
               }
-            : c,
+            : { ...c, className: 'px-2.5' },
         ),
     [columnOrder, columnVisibility],
   )

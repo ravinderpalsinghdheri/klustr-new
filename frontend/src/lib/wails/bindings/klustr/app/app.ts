@@ -317,6 +317,14 @@ export function EnsureCustomResourceWatch(contextName: string, group: string, ve
 }
 
 /**
+ * ExpireServerReadings makes the next check of every server read everything
+ * again, also what seldom changes.
+ */
+export function ExpireServerReadings(): $CancellablePromise<void> {
+    return $Call.ByID(3855650348);
+}
+
+/**
  * ExportAccessHistory saves the sessions the filter matches as CSV or JSON,
  * owner-only, and notes the export in the admin trail. It returns the path,
  * "" when the user cancels.
@@ -796,6 +804,17 @@ export function GetRuntimeClass(contextName: string, name: string): $Cancellable
 
 export function GetSecret(contextName: string, $namespace: string, name: string): $CancellablePromise<kube$0.SecretDetail | null> {
     return $Call.ByID(1549563571, contextName, $namespace, name);
+}
+
+/**
+ * GetServerHistory returns the metrics of the last hours, kept on this computer.
+ */
+export function GetServerHistory(id: string, hours: number, everySeconds: number): $CancellablePromise<servers$0.MetricSeries[] | null> {
+    return $Call.ByID(3289668616, id, hours, everySeconds);
+}
+
+export function GetServerHistoryInfo(): $CancellablePromise<servers$0.HistoryInfo> {
+    return $Call.ByID(1363542100);
 }
 
 export function GetServerLogs(id: string, service: string, lines: number): $CancellablePromise<string> {
@@ -2028,6 +2047,10 @@ export function SetReadOnly(name: string, readOnly: boolean): $CancellablePromis
 
 export function SetServerGroups(serverID: string, groupIDs: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(3511476532, serverID, groupIDs);
+}
+
+export function SetServerHistoryDays(days: number): $CancellablePromise<void> {
+    return $Call.ByID(2151566575, days);
 }
 
 export function SetServerSecret(id: string, secret: string): $CancellablePromise<void> {

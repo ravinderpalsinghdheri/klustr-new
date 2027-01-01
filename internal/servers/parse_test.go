@@ -8,13 +8,23 @@ import (
 	"testing"
 )
 
+// probed is a first reading of the output.
+func probed(out string) Status {
+	st, samples := parseReading(out)
+	probePlan{}.complete(&st, samples)
+	return st
+}
+
 func TestParseProbe(t *testing.T) {
-	st := parseProbe(`cpu 1000 800 1100 850
+	st := probed(`sample 3590 1000 800 100 200
+load 0.50 1.25 2.00
+sample 3600.50 1100 850 120 200
+boot b1
+host web
 cpus 4
 mem MemTotal: 1000
 mem MemFree: 100
 mem MemAvailable: 310
-uptime 3600
 os Ubuntu 24.04 LTS
 disk /dev/sda1 ext4 1000 370 630 37% /
 disk /dev/sda1 ext4 1000 370 630 37% /var/snap
@@ -30,6 +40,9 @@ svc node-exporter.service loaded inactive dead Exporter
 	if st.CPUPercent != 50 || st.MemPercent != 69 || st.CPUs != 4 || st.OS != "Ubuntu 24.04 LTS" {
 		t.Errorf("status = %+v", st)
 	}
+	if st.UptimeSeconds != 3600 || st.Load5 != 1.25 || st.MachineID != "b1/web" || st.DiskReadBps != 975 || st.DiskWriteBps != 0 {
+		t.Errorf("status = %+v", st)
+	}
 	if len(st.Disks) != 2 || st.Disks[0].Mount != "/" || st.Disks[1].Mount != "/srv/my data" || st.Disks[1].Percent != 88 || st.Disks[1].AvailBytes != 120<<10 {
 		t.Errorf("disks = %+v", st.Disks)
 	}
@@ -37,13 +50,13 @@ svc node-exporter.service loaded inactive dead Exporter
 		t.Errorf("services = %+v, failed = %v", st.Services, st.Failed)
 	}
 
-	st = parseProbe("cpupct 12\r\ncpus 8\r\nmemkb 1000 250\r\nuptime 60\r\nos Microsoft Windows Server 2022 Standard\r\ndiskb C: 1000 100\r\nfailed Spooler\r\nwinsvc sshd|Running||OpenSSH SSH Server\r\n")
+	st = probed("cpupct 12\r\ncpus 8\r\nmemkb 1000 250\r\nuptime 60\r\nos Microsoft Windows Server 2022 Standard\r\ndiskb C: 1000 100\r\nfailed Spooler\r\nwinsvc sshd|Running||OpenSSH SSH Server\r\n")
 	if st.CPUPercent != 12 || st.MemPercent != 75 || st.Disks[0].Percent != 90 || st.Disks[0].AvailBytes != 100 || st.Services[0].State != ServiceRunning || st.Failed[0] != "Spooler" {
 		t.Errorf("windows status = %+v", st)
 	}
 
 	// Nil slices would reach the frontend as null.
-	for _, v := range []any{parseProbe(""), parseUpdates(""), parseServices("")} {
+	for _, v := range []any{probed(""), parseUpdates(""), parseServices("")} {
 		if raw, _ := json.Marshal(v); strings.Contains(string(raw), "null") {
 			t.Errorf("null in %s", raw)
 		}
@@ -61,7 +74,7 @@ func TestClientAddress(t *testing.T) {
 		"client UNKNOWN 65535 10.0.0.5 22\n": "",
 		"host web\n":                         "",
 	} {
-		if got := parseProbe(in).ConnectedFrom; got != want {
+		if got := probed(in).ConnectedFrom; got != want {
 			t.Errorf("%q: connected from %q, want %q", in, got, want)
 		}
 	}

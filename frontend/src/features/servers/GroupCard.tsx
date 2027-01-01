@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { ChevronDown, ChevronRight, Eye, FolderSync, MoreHorizontal, Pencil, Plus, Server as ServerIcon, SquareTerminal, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronRight, Eye, EyeOff, FolderSync, MoreHorizontal, Pencil, Plus, Server as ServerIcon, SquareTerminal, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -20,6 +20,7 @@ import { useUIStore } from '@/store/ui'
 import { countHealth, environmentLabel, GROUP_ICONS, groupNames, type ShownGroup } from './groups'
 import { canOpenShell, formatReadTime, HEALTH_TEXT, serverHealth, type HealthKind } from './health'
 import { StatusDot } from './parts'
+import { useShownHealth } from './shownHealth'
 import { needsSignIn, NO_SIGN_IN } from './signIn'
 import { ServersTable, type Column } from './ServersTable'
 
@@ -104,16 +105,18 @@ export function GroupCard({
           <Button
             size="lg"
             variant="outline"
-            className="mr-2 gap-2 px-3.5 text-[13px]"
-            aria-label={`View ${group.name}`}
-            title="Open the group and bring it into view"
+            className={cn('mr-2 min-w-[85px] gap-2 px-3.5 text-[13px]', open && 'border-primary! bg-primary/20! hover:bg-primary/30!')}
+            aria-expanded={open}
+            aria-label={`${open ? 'Hide' : 'View'} ${group.name}`}
+            title={open ? 'Hide the servers of this group' : 'Show the servers of this group'}
             onClick={() => {
-              if (!open) onToggle()
-              requestAnimationFrame(() => ref.current?.scrollIntoView({ block: 'start' }))
+              onToggle()
+              // A group at the lower edge would open out of sight.
+              if (!open) requestAnimationFrame(() => ref.current?.scrollIntoView({ block: 'nearest' }))
             }}
           >
-            <Eye />
-            View
+            {open ? <EyeOff /> : <Eye />}
+            {open ? 'Hide' : 'View'}
           </Button>
           <Button size="lg" variant="outline" className="gap-2 px-3.5 text-[13px]" aria-label={`Add servers to ${group.name}`} onClick={() => onAction('add')}>
             <Plus />
@@ -128,7 +131,7 @@ export function GroupCard({
         </div>
       </div>
       {open && (
-        <div className="border-t border-border">
+        <div className="animate-in border-t border-border duration-150 fade-in-0 motion-reduce:animate-none">
           {members.length === 0 ? (
             <div className="flex flex-col items-center gap-3 px-5 py-6">
               <p className="text-sm text-muted-foreground">No servers in this group.</p>
@@ -184,7 +187,7 @@ function GroupServers({ group, servers, onEditServer }: { group: ServerGroup; se
 function Status({ server }: { server: Server }) {
   const status = useServersStore((s) => s.status[server.id])
   const lastRead = useServersStore((s) => s.lastRead[server.id])
-  const health = serverHealth(status)
+  const health = useShownHealth(status)
   const reason = needsSignIn(server) ? NO_SIGN_IN : health.detail
   const last = lastRead || status?.lastConnectedAt
   const checked = last ? `Last successful check ${formatReadTime(last)}` : 'No successful check yet'

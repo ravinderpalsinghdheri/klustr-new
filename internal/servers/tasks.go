@@ -165,6 +165,8 @@ func (m *Manager) start(ctx context.Context, s Server, title string, canCancel b
 		case err == nil && exit != 0:
 			err = result{exit: exit}.problem()
 		}
+		// Updates and runbooks change what was read before.
+		m.conn(s.ID).expire()
 		t.finish(err)
 	}()
 	return info

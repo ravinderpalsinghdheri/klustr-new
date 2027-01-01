@@ -57,11 +57,17 @@ type State = {
   switching: Record<string, 'connect' | 'disconnect'>
   // When each server's metrics were last read, kept while it is away.
   lastRead: Record<string, string>
+  // Each server's last good reading, shown as an old one while there is no other.
+  lastGood: Record<string, ServerStatus>
+  // How many checks in a row gave no reading.
+  failures: Record<string, number>
   // When a server that is offline was first found so, '' when it has not been
   // reached since the app started.
   offlineSince: Record<string, string>
   disks: Record<string, DiskHistory>
   updates: Record<string, UpdatesState>
+  // The server the Updates view opened for.
+  updatesFor: string | null
   tasks: ServerTask[]
   runbooks: Runbook[]
   view: ServersView
@@ -79,12 +85,16 @@ type State = {
   loadGroups: () => Promise<void>
   loadRunbooks: () => Promise<void>
   check: (id: string, retry?: boolean) => Promise<void>
+  // Reads everything of every server, as the user asked for it.
   checkAll: () => Promise<void>
   // Both do nothing while either is under way for the server.
   connect: (id: string) => Promise<ServerStatus | undefined>
   disconnect: (id: string) => Promise<boolean>
-  // Checks the servers whose last check is older than the interval for their state.
+  // Checks the servers whose last check is older than the interval for their
+  // state. One that keeps failing is asked less and less often.
   checkDue: (onlineMs: number, offlineMs: number) => void
+  // Forgets how often the checks failed, so the next ones come soon.
+  endBackoff: () => void
   checkUpdates: (id: string, refresh?: boolean) => Promise<void>
   // Drops what was read under a server's old address.
   forgetReadings: (id: string) => void
@@ -96,6 +106,8 @@ type State = {
   openFiles: (serverId: string | null) => void
   // Opens the connection history, of one server or of all.
   openLogs: (serverId: string | null) => void
+  // Opens the waiting updates, with those of one server unfolded.
+  openUpdates: (serverId: string | null) => void
   select: (id: string | null) => void
   openSession: (serverId: string) => void
   closeSession: (id: string) => void
@@ -111,6 +123,10 @@ const checks = new Map<string, Promise<void>>()
 const checkedAt = new Map<string, number>()
 // A slow server gets this long to itself before it is asked again.
 const REST_MS = 5_000
+// A server that keeps failing is still looked for this often.
+export const MAX_BACKOFF_MS = 300_000
+export const backoff = (ms: number, failures: number) =>
+  failures > 1 ? Math.max(ms, Math.min(MAX_BACKOFF_MS, ms * 2 ** Math.min(failures - 1, 10))) : ms
 let sessionCounter = 0
 
 const without = <T>(map: Record<string, T>, id: string) =>
@@ -123,10 +139,13 @@ export const useServersStore = create<State>((set, get) => ({
   loadError: null,
   status: {},
   lastRead: {},
+  lastGood: {},
+  failures: {},
   offlineSince: {},
   disks: {},
   switching: {},
   updates: {},
+  updatesFor: null,
   tasks: [],
   runbooks: [],
   view: 'all',
@@ -150,6 +169,8 @@ export const useServersStore = create<State>((set, get) => ({
         loadError: null,
         status: keep(s.status),
         lastRead: keep(s.lastRead),
+        lastGood: keep(s.lastGood),
+        failures: keep(s.failures),
         offlineSince: keep(s.offlineSince),
         disks: keep(s.disks),
         updates: keep(s.updates),
@@ -182,6 +203,8 @@ export const useServersStore = create<State>((set, get) => ({
         set((s) => ({
           status: { ...s.status, [id]: status },
           lastRead: read ? { ...s.lastRead, [id]: status.checkedAt } : s.lastRead,
+          lastGood: read ? { ...s.lastGood, [id]: status } : s.lastGood,
+          failures: read || status.state === 'disconnected' ? without(s.failures, id) : { ...s.failures, [id]: (s.failures[id] ?? 0) + 1 },
           disks: read
             ? { ...s.disks, [id]: trackDisks(s.disks[id], status.disks.map((d) => d.mount), status.checkedAt) }
             : s.disks,
@@ -206,6 +229,8 @@ export const useServersStore = create<State>((set, get) => ({
   },
 
   checkAll: async () => {
+    get().endBackoff()
+    await Promise.resolve(api.expireServerReadings()).catch(() => {})
     await Promise.all(get().servers.map((server) => get().check(server.id)))
   },
 
@@ -235,13 +260,15 @@ export const useServersStore = create<State>((set, get) => ({
   },
 
   checkDue: (onlineMs, offlineMs) => {
-    const { servers, status, check } = get()
+    const { servers, status, failures, check } = get()
     for (const { id } of servers) {
       if (checks.has(id)) continue
-      const wait = status[id]?.state === 'online' ? onlineMs : offlineMs
+      const wait = backoff(status[id]?.state === 'online' ? onlineMs : offlineMs, failures[id] ?? 0)
       if (!status[id] || Date.now() - (checkedAt.get(id) ?? 0) >= wait) void check(id)
     }
   },
+
+  endBackoff: () => set({ failures: {} }),
 
   checkUpdates: async (id, refresh = false) => {
     if (get().updates[id]?.checking) return
@@ -269,6 +296,8 @@ export const useServersStore = create<State>((set, get) => ({
     set((s) => ({
       status: without(s.status, id),
       lastRead: without(s.lastRead, id),
+      lastGood: without(s.lastGood, id),
+      failures: without(s.failures, id),
       offlineSince: without(s.offlineSince, id),
       disks: without(s.disks, id),
       updates: without(s.updates, id),
@@ -300,9 +329,11 @@ export const useServersStore = create<State>((set, get) => ({
       filesFor: view === 'all' && s.view === 'all' ? null : s.filesFor,
       // The Logs entry of the sidebar shows every server.
       logsFor: view === 'logs' ? null : s.logsFor,
+      updatesFor: null,
     })),
   openFiles: (filesFor) => set(filesFor ? { view: 'all', filesFor } : { filesFor }),
   openLogs: (logsFor) => set({ view: 'logs', logsFor }),
+  openUpdates: (updatesFor) => set({ view: 'updates', updatesFor }),
   // Details asked for from elsewhere must not open unseen, below the files.
   select: (selectedId) => set(selectedId ? { selectedId, filesFor: null } : { selectedId }),
 
@@ -350,6 +381,9 @@ export const useServersStore = create<State>((set, get) => ({
 }))
 
 export const selectOpenSessions = (s: State) => s.sessions.filter((session) => session.state !== 'disconnected').length
+
+// Only those with a connection, not the ones still connecting.
+export const selectConnectedSessions = (s: State) => s.sessions.filter((session) => session.state === 'connected').length
 
 export const selectSessionsOn = (serverId: string) => (s: State) =>
   s.sessions.filter((session) => session.serverId === serverId && session.state !== 'disconnected').length

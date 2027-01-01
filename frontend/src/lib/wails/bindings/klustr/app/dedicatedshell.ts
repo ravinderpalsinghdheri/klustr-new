@@ -38,6 +38,14 @@ export function ConnectSession(id: string): $CancellablePromise<void> {
     return $Call.ByID(635294317, id);
 }
 
+/**
+ * CountActiveSessions is how many sessions of all Dedicated Shell windows are
+ * connected. Later counts arrive as shell:active events.
+ */
+export function CountActiveSessions(): $CancellablePromise<number> {
+    return $Call.ByID(2738351613);
+}
+
 export function DisconnectSession(id: string): $CancellablePromise<void> {
     return $Call.ByID(336818167, id);
 }

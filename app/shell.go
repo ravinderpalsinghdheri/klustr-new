@@ -24,6 +24,7 @@ type DedicatedShell struct {
 	saved    *servers.Manager
 	sessions *shell.Manager
 	url      string
+	active   *shellCount
 
 	mu      sync.Mutex
 	windows map[uint]*application.WebviewWindow
@@ -33,8 +34,12 @@ type DedicatedShell struct {
 // saved servers.
 func NewDedicatedShell(a *App, url string) *DedicatedShell {
 	d := &DedicatedShell{saved: a.servers, url: url, windows: map[uint]*application.WebviewWindow{}}
+	d.active = newShellCount(func(n int) { a.emit("shell:active", n) })
 	d.sessions = shell.NewManager(shell.Events{
-		State: func(owner uint, info shell.Info) { d.emit(owner, "shell:state", info) },
+		State: func(owner uint, info shell.Info) {
+			d.emit(owner, "shell:state", info)
+			d.active.state(owner, info)
+		},
 		Output: func(owner uint, id string) io.WriteCloser {
 			return kube.NewStreamCoalescer(func(data string) { d.emit(owner, "shell:out:"+id, data) })
 		},
@@ -94,8 +99,13 @@ func (d *DedicatedShell) OpenWindow() {
 		delete(d.windows, id)
 		d.mu.Unlock()
 		d.sessions.CloseAll(id)
+		d.active.windowClosed(id)
 	})
 }
+
+// CountActiveSessions is how many sessions of all Dedicated Shell windows are
+// connected. Later counts arrive as shell:active events.
+func (d *DedicatedShell) CountActiveSessions() int { return d.active.count() }
 
 // ReleaseWithMainWindow ends what the main window started when it is closed
 // while a Dedicated Shell or FTP/SFTP window keeps the application running. Quitting used
@@ -211,6 +221,7 @@ func (d *DedicatedShell) CloseSession(ctx context.Context, id string) error {
 		return err
 	}
 	d.sessions.Close(window.ID(), id)
+	d.active.closed(id)
 	return nil
 }
 

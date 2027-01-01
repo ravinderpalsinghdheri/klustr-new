@@ -7,7 +7,7 @@ import { CARDS, useServerLayout, type CardId } from '@/store/serverLayout'
 import { ConfirmDialog } from './parts'
 import { useTabReorder } from './useTabReorder'
 
-const TITLES: Record<CardId, string> = { usage: 'Usage', system: 'System', services: 'Services', connection: 'Connection' }
+const TITLES: Record<CardId, string> = { usage: 'Usage', history: 'History', system: 'System', services: 'Services', connection: 'Connection' }
 
 type Props = {
   serverId: string
@@ -110,7 +110,7 @@ export function LayoutControls({ server }: { server: Server }) {
       </button>
       {asking && (
         <ConfirmDialog title={`Reset the layout of ${server.name}?`} action="Reset" onConfirm={() => resetOrder(server.id)} onClose={() => setAsking(false)}>
-          The cards go back to Usage, System, Services, Connection. Other servers keep their layout.
+          The cards go back to Usage, History, System, Services, Connection. Other servers keep their layout.
         </ConfirmDialog>
       )}
     </div>

@@ -6,7 +6,7 @@ import (
 )
 
 func TestParseDisks(t *testing.T) {
-	st := parseProbe(`disk /dev/sdb1 ext4 1000 450 550 45% /data
+	st := probed(`disk /dev/sdb1 ext4 1000 450 550 45% /data
 disk /dev/sda1 ext4 1000 190 810 19% /
 disk /dev/sda2 ext4 100 15 85 15% /boot
 disk /dev/sda3 vfat 100 6 94 6% /boot/efi
@@ -64,6 +64,7 @@ func TestDisksComeAndGo(t *testing.T) {
 		want  string
 	}{{[]string{root}, "/"}, {[]string{root, added}, "/,/any where"}, {[]string{root}, "/"}} {
 		list(step.lines...)
+		m.ExpireReadings()
 		if got := mounts(); got != step.want {
 			t.Errorf("mounts = %q, want %q", got, step.want)
 		}

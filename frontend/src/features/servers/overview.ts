@@ -1,13 +1,19 @@
-import type { Server, ServerStatus } from '@/store/servers'
+import type { Server, ServerStatus, UpdatesState } from '@/store/servers'
 import {
   CPU_WARN,
+  DISK_CRITICAL,
   DISK_WARN,
+  MEMORY_CRITICAL,
   MEMORY_WARN,
   cpuWarning,
   diskProblem,
   diskWarning,
+  formatBytes,
   formatReadTime,
+  loadHigh,
+  loadWarning,
   memoryWarning,
+  updateCount,
 } from './health'
 
 type Row = { server: Server; status: ServerStatus | undefined }
@@ -17,6 +23,8 @@ export type Totals = {
   memory: Total | null
   disk: Total | null
   counted: number
+  // Entries whose machine another entry already counts for.
+  repeated: number
   // Not connected, or connected without metrics to read.
   excluded: number
   checking: number
@@ -26,7 +34,9 @@ export type Totals = {
 // reading counts towards nothing, and a metric it did not report only leaves
 // that metric out.
 export function resourceTotals(statuses: (ServerStatus | undefined)[]): Totals {
-  const live = statuses.filter((s): s is ServerStatus => s?.state === 'online' && !s.problem)
+  const read = statuses.filter((s): s is ServerStatus => s?.state === 'online' && !s.problem)
+  // A machine that is in the list twice is still one machine.
+  const live = read.filter((s, i) => !s.machineId || read.findIndex((o) => o.machineId === s.machineId) === i)
   const cpu = live.filter((s) => s.cpus > 0 && s.cpuPercent >= 0)
   const memory = live.filter((s) => s.memTotalBytes > 0)
   // Network storage is left out: several servers may have the same mounted.
@@ -46,8 +56,9 @@ export function resourceTotals(statuses: (ServerStatus | undefined)[]): Totals {
     // Used and free do not add up to the total: a filesystem keeps some for
     // root. The percentage leaves that out, as df does.
     disk: total(diskUsed, diskFree, sum(disks, (d) => d.totalBytes)),
-    counted: live.length,
-    excluded: statuses.length - live.length - checking,
+    counted: read.length,
+    repeated: read.length - live.length,
+    excluded: statuses.length - read.length - checking,
     checking,
   }
 }
@@ -77,62 +88,147 @@ function total(used: number, free: number, all: number): Total | null {
 // Fractions matter on a server with a core or two.
 export const formatCores = (n: number) => String(n < 1 ? Math.round(n * 100) / 100 : Math.round(n * 10) / 10)
 
+// One server with the most of a resource in use.
+export type Busiest = { server: Server; percent: number }
+
+export function busiest(rows: Row[], resource: 'cpu' | 'memory' | 'disk'): Busiest | null {
+  return rows.reduce<Busiest | null>((most, { server, status }) => {
+    const percent = resourceTotals([status])[resource]?.percent
+    return percent !== undefined && (!most || percent > most.percent) ? { server, percent } : most
+  }, null)
+}
+
+// The entries of the list that lead to the same machine, each set once. Two
+// addresses may be one machine, and one address with two ports two of them.
+export function sameMachines(rows: Row[]): Row[][] {
+  const sets = new Map<string, Row[]>()
+  for (const row of rows) {
+    const key = row.status?.machineId || `host ${row.server.host.toLowerCase()}`
+    sets.set(key, [...(sets.get(key) ?? []), row])
+  }
+  // A server whose machine is not known goes by its address.
+  for (const [key, set] of [...sets]) {
+    if (!key.startsWith('host ')) continue
+    const known = [...sets.entries()].find(([k, s]) => !k.startsWith('host ') && s.some((r) => `host ${r.server.host.toLowerCase()}` === key))
+    if (!known) continue
+    sets.set(known[0], [...known[1], ...set])
+    sets.delete(key)
+  }
+  return [...sets.values()].filter((set) => set.length > 1)
+}
+
 export type Alert = {
   id: string
-  server: Server
-  severity: 'critical' | 'warning'
+  severity: 'critical' | 'warning' | 'info'
+  title: string
   message: string
   // The reason behind the message, when there is more to say.
   detail?: string
-  action: 'connect' | 'details'
+  // The one it is about, or all of them.
+  servers: Server[]
+  action: 'connect' | 'details' | 'compare' | 'updates'
   actionLabel: string
 }
 
-// What needs attention right now, critical first. It comes from the same
-// readings and limits as the status column, so a resolved one is gone with the
-// next check. A server the user disconnected is no alert.
-export function serverAlerts(rows: Row[], offlineSince: Record<string, string>): Alert[] {
-  const alerts = rows.flatMap(({ server, status }) => alertsOf(server, status, offlineSince[server.id]))
-  const rank = (a: Alert) => (a.severity === 'critical' ? 0 : 1)
-  return alerts.sort((a, b) => rank(a) - rank(b) || a.server.name.localeCompare(b.server.name, undefined, { numeric: true }))
+type Context = {
+  offlineSince: Record<string, string>
+  // Checks in a row that gave no reading, and when the last one did.
+  failures: Record<string, number>
+  lastRead: Record<string, string>
+  updates: Record<string, UpdatesState>
 }
 
-function alertsOf(server: Server, status: ServerStatus | undefined, since: string | undefined): Alert[] {
+const RANK = { critical: 0, warning: 1, info: 2 }
+
+// What needs attention right now, critical first. It comes from the same
+// readings and limits as the status of a server, so a resolved one is gone with
+// the next check. A server the user disconnected is no alert.
+export function serverAlerts(rows: Row[], context: Context): Alert[] {
+  const alerts = [...rows.flatMap((row) => alertsOf(row, context)), ...sharedAlerts(rows, context.updates)]
+  const name = (a: Alert) => a.servers[0].name
+  return alerts.sort((a, b) => RANK[a.severity] - RANK[b.severity] || name(a).localeCompare(name(b), undefined, { numeric: true }))
+}
+
+// What concerns several servers is one alert, not one for each.
+function sharedAlerts(rows: Row[], updates: Context['updates']): Alert[] {
+  const alerts: Alert[] = sameMachines(rows).map((set) => {
+    const servers = set.map((r) => r.server)
+    const hosts = [...new Set(servers.map((s) => s.host))]
+    return {
+      id: `same/${servers.map((s) => s.id).join('+')}`,
+      severity: 'info',
+      title: hosts.length === 1 ? 'Duplicate Server Address' : 'Same Machine Twice',
+      message: `${listed(servers.map((s) => s.name))} ${hosts.length === 1 ? 'use' : 'are one machine at'} ${listed(hosts)}`,
+      servers,
+      action: 'compare',
+      actionLabel: 'Compare',
+    }
+  })
+  const waiting = rows.filter((r) => updateCount(updates[r.server.id]) > 0)
+  if (waiting.length > 0) {
+    const packages = waiting.flatMap((r) => updates[r.server.id].data?.packages ?? [])
+    const security = packages.filter((p) => p.security).length
+    const one = packages.length === 1
+    alerts.push({
+      id: 'updates',
+      severity: 'info',
+      title: 'Pending Updates',
+      message:
+        `${packages.length} update${one ? ' is' : 's are'} waiting across ${waiting.length} server${waiting.length === 1 ? '' : 's'}` +
+        (security > 0 ? `, ${security} for security` : ''),
+      servers: waiting.map((r) => r.server),
+      action: 'updates',
+      actionLabel: 'Review Updates',
+    })
+  }
+  return alerts
+}
+
+const listed = (names: string[]) => (names.length < 2 ? names.join() : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
+
+function alertsOf({ server, status }: Row, { offlineSince, failures, lastRead }: Context): Alert[] {
   if (!status || status.state === 'disconnected') return []
-  const alert = (kind: string, over: Partial<Alert> & Pick<Alert, 'message'>): Alert => ({
+  const alert = (kind: string, over: Partial<Alert> & Pick<Alert, 'title' | 'message'>): Alert => ({
     id: `${server.id}/${kind}`,
-    server,
+    servers: [server],
     severity: 'warning',
     action: 'details',
-    actionLabel: 'View details',
+    actionLabel: 'Details',
     ...over,
   })
+  const since = offlineSince[server.id]
+  const tries = failures[server.id] ?? 0
+  const read = lastRead[server.id]
+  const stale = read ? `. Its figures are from ${formatReadTime(read)}` : ''
   switch (status.state) {
     case 'offline':
       return [
         alert('offline', {
           severity: 'critical',
-          message: since
-            ? `Not reachable since ${formatReadTime(since)}`
-            : status.lastConnectedAt
-              ? `Not reachable. Last connected ${formatReadTime(status.lastConnectedAt)}`
-              : 'Not reachable',
-          detail: status.problem,
+          title: 'Server Unreachable',
+          message:
+            (since
+              ? `Not reachable since ${formatReadTime(since)}`
+              : status.lastConnectedAt
+                ? `Not reachable. Last connected ${formatReadTime(status.lastConnectedAt)}`
+                : 'Not reachable') + (tries > 2 ? `, ${tries} checks failed in a row` : ''),
+          detail: status.problem + stale,
           action: 'connect',
           actionLabel: 'Check connection',
         }),
       ]
     case 'auth':
-      return [alert('auth', { message: `Reachable, not signed in. ${status.problem}`, actionLabel: 'Sign in' })]
+      return [alert('auth', { title: 'Sign-in Failed', message: `Reachable, not signed in. ${status.problem}`, actionLabel: 'Sign in' })]
     case 'hostkey':
-      return [alert('hostkey', { message: status.problem, actionLabel: 'Review key' })]
+      return [alert('hostkey', { title: 'Host Key Not Confirmed', message: status.problem, actionLabel: 'Review key' })]
     case 'hostkey-changed':
-      return [alert('hostkey', { severity: 'critical', message: status.problem, actionLabel: 'Review key' })]
+      return [alert('hostkey', { severity: 'critical', title: 'Host Key Changed', message: status.problem, actionLabel: 'Review key' })]
   }
   if (status.problem) {
     return [
       alert('metrics', {
-        message: 'Connected, but the metrics could not be read',
+        title: 'Monitoring Data Is Stale',
+        message: `Connected, but the metrics could not be read${stale}`,
         detail: status.problem,
         action: 'connect',
         actionLabel: 'Check connection',
@@ -142,9 +238,24 @@ function alertsOf(server: Server, status: ServerStatus | undefined, since: strin
   const alerts = status.disks
     .filter((d) => d.problem || d.percent >= DISK_WARN)
     .map((d) =>
-      alert(`disk${d.mount}`, d.problem ? { message: diskProblem(d) } : { message: diskWarning(d), actionLabel: 'Free up space' }),
+      d.problem
+        ? alert(`disk${d.mount}`, { title: 'Disk Cannot Be Read', message: diskProblem(d) })
+        : alert(`disk${d.mount}`, {
+            severity: d.percent >= DISK_CRITICAL ? 'critical' : 'warning',
+            title: 'High Disk Usage',
+            message: `${diskWarning(d)}, ${formatBytes(d.availBytes)} available`,
+          }),
     )
-  if (status.memPercent >= MEMORY_WARN) alerts.push(alert('memory', { message: memoryWarning(status) }))
-  if (status.cpuPercent >= CPU_WARN) alerts.push(alert('cpu', { message: cpuWarning(status) }))
+  if (status.memPercent >= MEMORY_WARN) {
+    alerts.push(
+      alert('memory', {
+        severity: status.memPercent >= MEMORY_CRITICAL ? 'critical' : 'warning',
+        title: 'High RAM Usage',
+        message: `${memoryWarning(status)}, ${formatBytes(status.memTotalBytes - status.memUsedBytes)} available`,
+      }),
+    )
+  }
+  if (status.cpuPercent >= CPU_WARN) alerts.push(alert('cpu', { title: 'High CPU Usage', message: cpuWarning(status) }))
+  if (loadHigh(status)) alerts.push(alert('load', { title: 'High Load Average', message: loadWarning(status) }))
   return alerts
 }

@@ -92,7 +92,7 @@ function ServerUpdatesRow({
   canInstall: boolean
   onInstall: () => void
 }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(() => useServersStore.getState().updatesFor === server.id)
   const status = useServersStore((s) => s.status[server.id])
   const updates = useServersStore((s) => s.updates[server.id])
   const packages = updates?.data?.packages ?? []

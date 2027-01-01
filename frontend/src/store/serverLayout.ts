@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 
-export const CARDS = ['usage', 'system', 'services', 'connection'] as const
+export const CARDS = ['usage', 'history', 'system', 'services', 'connection'] as const
 export type CardId = (typeof CARDS)[number]
 
 type Saved = { customize: boolean; orders: Record<string, CardId[]> }

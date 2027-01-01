@@ -37,7 +37,7 @@ export function ServicesView({ visible }: { visible: boolean }) {
   const [logs, setLogs] = useState<Row | null>(null)
 
   const chosen = serverById(servers, target)
-  const autoRefresh = useUIStore((s) => s.serverRefreshSeconds > 0)
+  const autoRefresh = useUIStore((s) => s.serverAutoRefresh)
   const scoped = servers.filter((s) => target === '' || s.id === target)
   const reachableKey = scoped
     .filter((s) => isReachable(status[s.id]))

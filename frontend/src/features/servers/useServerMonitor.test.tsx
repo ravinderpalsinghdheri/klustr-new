@@ -17,7 +17,7 @@ vi.mock('@/lib/runtime', () => ({
 }))
 vi.mock('@/lib/api', () => ({
   api: {
-    listServers: vi.fn(), listServerGroups: vi.fn().mockResolvedValue([]), checkServer: vi.fn(), checkServerUpdates: vi.fn().mockResolvedValue({ packages: [] }),
+    listServers: vi.fn(), listServerGroups: vi.fn().mockResolvedValue([]), checkServer: vi.fn(), expireServerReadings: vi.fn(), checkServerUpdates: vi.fn().mockResolvedValue({ packages: [] }),
   },
 }))
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -34,7 +34,8 @@ function Monitor() {
 beforeEach(() => {
   vi.useFakeTimers()
   root = createRoot(document.createElement('div'))
-  useServersStore.setState({ servers: [], status: {}, lastRead: {} })
+  useServersStore.setState({ servers: [], status: {}, lastRead: {}, failures: {} })
+  useUIStore.setState({ serverAutoRefresh: true, serverRefreshSeconds: 15 })
   vi.mocked(api.listServers).mockResolvedValue([model<Server>({ id: 'a' }), model<Server>({ id: 'b' })])
   check.mockReset().mockImplementation(async (id: string) =>
     model<ServerStatus>({ state: states[id], problem: '', checkedAt: new Date().toISOString(), disks: [], cpuPercent: 1, memPercent: 1 }),
@@ -74,9 +75,9 @@ it('reads metrics at the chosen interval and applies a new one at once', async (
   expect(calls()).toBe(1)
   await act(() => vi.advanceTimersByTimeAsync(120_000))
   expect(calls()).toBe(1)
-  await act(async () => useUIStore.getState().setServerRefreshSeconds(25))
+  await act(async () => useUIStore.getState().setServerRefreshSeconds(30))
   expect(calls()).toBe(2)
-  await act(() => vi.advanceTimersByTimeAsync(100_000))
+  await act(() => vi.advanceTimersByTimeAsync(120_000))
   expect(calls()).toBe(6)
   // Back to a longer one: nothing is due until it has passed.
   await act(async () => useUIStore.getState().setServerRefreshSeconds(60))
@@ -86,21 +87,23 @@ it('reads metrics at the chosen interval and applies a new one at once', async (
   expect(calls()).toBe(7)
 })
 
-it('checks nothing on a timer while auto refresh is off, only once at the start and when asked', async () => {
+it('checks nothing while auto refresh is off, except when asked, and goes on once it is on', async () => {
   Object.assign(states, { a: 'online', b: 'offline' })
-  useUIStore.setState({ workspace: 'servers', serverRefreshSeconds: 0 })
+  useUIStore.setState({ workspace: 'servers', serverAutoRefresh: false })
   await act(async () => root.render(<Monitor />))
-  expect(check).toHaveBeenCalledTimes(2)
   await act(() => vi.advanceTimersByTimeAsync(3_600_000))
   await act(async () => useUIStore.setState({ workspace: 'cluster' }))
   await act(async () => useUIStore.setState({ workspace: 'servers' }))
-  expect(check).toHaveBeenCalledTimes(2)
-  expect([kind('a'), kind('b')]).toEqual(['online', 'offline'])
+  expect(check).not.toHaveBeenCalled()
   await act(async () => useServersStore.getState().checkAll())
-  expect(check).toHaveBeenCalledTimes(4)
-  await act(async () => useUIStore.getState().setServerRefreshSeconds(10))
-  await act(() => vi.advanceTimersByTimeAsync(10_000))
-  expect(check.mock.calls.length).toBeGreaterThan(4)
+  expect([kind('a'), kind('b')]).toEqual(['online', 'offline'])
+  expect(api.expireServerReadings).toHaveBeenCalledOnce()
+  // Neither the refresh nor another interval turns it on.
+  await act(async () => useUIStore.getState().setServerRefreshSeconds(5))
+  await act(() => vi.advanceTimersByTimeAsync(600_000))
+  expect(check).toHaveBeenCalledTimes(2)
+  await act(async () => useUIStore.getState().setServerAutoRefresh(true))
+  expect(check.mock.calls.length).toBeGreaterThan(2)
 })
 
 it('never asks a server twice at once, and keeps the time of the last good reading', async () => {
@@ -118,4 +121,35 @@ it('never asks a server twice at once, and keeps the time of the last good readi
   await act(async () => answer(model<ServerStatus>({ state: 'offline', problem: 'lost', checkedAt: 'later', disks: [] })))
   expect(kind('a')).toBe('offline')
   expect(useServersStore.getState().lastRead.a).toBe(good)
+})
+
+it('asks a server that stays away less and less often, until the user refreshes', async () => {
+  Object.assign(states, { a: 'online', b: 'offline' })
+  useUIStore.setState({ workspace: 'servers' })
+  await act(async () => root.render(<Monitor />))
+  const calls = () => check.mock.calls.filter(([id]) => id === 'b').length
+  const after = async (ms: number) => {
+    await act(() => vi.advanceTimersByTimeAsync(ms))
+    return calls()
+  }
+  // After 15 s, then 30 s, 1 min, 2 min, 4 min and never more than 5 min.
+  expect([await after(16_000), await after(31_000), await after(61_000), await after(121_000), await after(241_000)]).toEqual([2, 3, 4, 5, 6])
+  expect([await after(301_000), await after(301_000)]).toEqual([7, 8])
+  expect(useServersStore.getState().failures).toEqual({ b: 8 })
+  await act(async () => useServersStore.getState().checkAll())
+  expect([calls(), await after(16_000)]).toEqual([9, 10])
+  states.b = 'online'
+  await after(31_000)
+  expect(useServersStore.getState().failures).toEqual({})
+})
+
+it('keeps the last good figures of a server that gives no newer ones', async () => {
+  Object.assign(states, { a: 'online', b: 'online' })
+  useUIStore.setState({ workspace: 'servers' })
+  await act(async () => root.render(<Monitor />))
+  const good = useServersStore.getState().status.a
+  states.a = 'offline'
+  await act(() => vi.advanceTimersByTimeAsync(16_000))
+  expect(useServersStore.getState().status.a.state).toBe('offline')
+  expect(useServersStore.getState().lastGood.a).toBe(good)
 })

@@ -3,6 +3,10 @@ import type { Server, ServerStatus, ServerUpdates, UpdatesState } from '@/store/
 export const DISK_WARN = 85
 export const MEMORY_WARN = 90
 export const CPU_WARN = 95
+export const DISK_CRITICAL = 95
+export const MEMORY_CRITICAL = 95
+// Times the number of cores, over five minutes.
+export const LOAD_WARN = 2
 
 export type HealthKind = 'checking' | 'online' | 'warning' | 'offline'
 // The one set of status colors of the Servers workspace, the same as the cluster side's.
@@ -43,6 +47,7 @@ export function serverHealth(status: ServerStatus | undefined): Health {
   if (disk && disk.percent >= DISK_WARN) reasons.push(diskWarning(disk))
   if (status.memPercent >= MEMORY_WARN) reasons.push(memoryWarning(status))
   if (status.cpuPercent >= CPU_WARN) reasons.push(cpuWarning(status))
+  if (loadHigh(status)) reasons.push(loadWarning(status))
   return reasons.length > 0
     ? { kind: 'warning', label: 'Warning', detail: reasons.join(' · ') }
     : { kind: 'online', label: 'Online', detail: '' }
@@ -53,6 +58,15 @@ export const diskWarning = (disk: ServerStatus['disks'][number]) =>
 export const diskProblem = (disk: ServerStatus['disks'][number]) => `Disk ${disk.mount} cannot be read: ${disk.problem}`
 export const memoryWarning = (status: ServerStatus) => `Memory is ${status.memPercent}% used`
 export const cpuWarning = (status: ServerStatus) => `CPU is at ${status.cpuPercent}%`
+export const loadHigh = (status: ServerStatus) => status.cpus > 0 && status.load5 >= LOAD_WARN * status.cpus
+export const loadWarning = (status: ServerStatus) =>
+  `Load is ${status.load5.toFixed(1)} over 5 minutes, on ${status.cpus} core${status.cpus === 1 ? '' : 's'}`
+
+// The reading to show for a server: an old one while there is no newer.
+export function shownReading(status: ServerStatus | undefined, lastGood: ServerStatus | undefined) {
+  const live = status?.state === 'online' && !status.problem
+  return live ? { reading: status, stale: false } : { reading: lastGood, stale: !!lastGood }
+}
 
 // The connection alone: a full disk does not make a signed-in server any less online.
 export function connectionHealth(status: ServerStatus | undefined): Health {
@@ -94,11 +108,11 @@ export function matchesFilter(filter: StatusFilter, status: ServerStatus | undef
   return filter === 'all' || serverHealth(status).kind === filter
 }
 
-export function matchesQuery(server: Server, query: string, groups = ''): boolean {
+export function matchesQuery(server: Server, query: string, ...more: string[]): boolean {
   const q = query.trim().toLowerCase()
   return (
     q === '' ||
-    [server.name, server.host, server.role, groups, ...server.tags].some((v) => v.toLowerCase().includes(q))
+    [server.name, server.host, server.role, ...more, ...server.tags].some((v) => v.toLowerCase().includes(q))
   )
 }
 

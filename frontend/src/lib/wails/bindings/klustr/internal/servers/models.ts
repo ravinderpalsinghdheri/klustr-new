@@ -322,6 +322,16 @@ export interface HiddenItems {
 }
 
 /**
+ * HistoryInfo is how long the history is kept and how large its file is.
+ */
+export interface HistoryInfo {
+    "days": number;
+    "choices": number[] | null;
+    "bytes": number;
+    "maxBytes": number;
+}
+
+/**
  * HostKey is the key a server presented and nobody has vouched for yet.
  */
 export interface HostKey {
@@ -508,6 +518,19 @@ export interface LocalKey {
 }
 
 /**
+ * MetricPoint is one step of a chart. Value is null where nothing was measured.
+ */
+export interface MetricPoint {
+    "time": number;
+    "value": number | null;
+}
+
+export interface MetricSeries {
+    "metric": string;
+    "points": MetricPoint[] | null;
+}
+
+/**
  * OwnedItem says whom a file belongs to, as names where they are known.
  */
 export interface OwnedItem {
@@ -655,6 +678,20 @@ export interface Status {
     "memPercent": number;
     "memTotalBytes": number;
     "memUsedBytes": number;
+
+    /**
+     * Load1, Load5 and Load15 are the load averages, -1 on Windows, which has none.
+     */
+    "load1": number;
+    "load5": number;
+    "load15": number;
+
+    /**
+     * DiskReadBps and DiskWriteBps are bytes per second on all disks, -1 when
+     * unknown.
+     */
+    "diskReadBps": number;
+    "diskWriteBps": number;
     "disks": Disk[] | null;
     "failed": string[] | null;
     "services": Service[] | null;
@@ -682,6 +719,12 @@ export interface Status {
      * restarted, so updates are listed again only then. "" without apt.
      */
     "packageState": string;
+
+    /**
+     * MachineID tells whether two entries of the list are one machine. It
+     * changes when the machine restarts. "" when the server does not tell.
+     */
+    "machineId": string;
 }
 
 /**

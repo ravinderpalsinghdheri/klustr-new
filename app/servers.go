@@ -74,6 +74,25 @@ func (a *App) CheckServer(id string, retry bool) (servers.Status, error) {
 	return a.servers.Check(a.ctx, id, retry)
 }
 
+// ExpireServerReadings makes the next check of every server read everything
+// again, also what seldom changes.
+func (a *App) ExpireServerReadings() {
+	a.servers.ExpireReadings()
+}
+
+// GetServerHistory returns the metrics of the last hours, kept on this computer.
+func (a *App) GetServerHistory(id string, hours, everySeconds int) ([]servers.MetricSeries, error) {
+	return a.servers.MetricsHistory(id, hours, everySeconds)
+}
+
+func (a *App) GetServerHistoryInfo() (servers.HistoryInfo, error) {
+	return a.servers.HistoryInfo()
+}
+
+func (a *App) SetServerHistoryDays(days int) error {
+	return a.servers.SetHistoryDays(days)
+}
+
 // CheckPort tests a TCP connection from this computer, to any host.
 func (a *App) CheckPort(host string, port, timeoutSeconds int) (servers.PortCheck, error) {
 	return servers.CheckPort(a.ctx, host, port, timeoutSeconds)

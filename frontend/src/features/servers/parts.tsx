@@ -10,19 +10,21 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { cn } from '@/lib/utils'
 import type { Server, ServerStatus } from '@/store/servers'
-import { HEALTH_DOT, HEALTH_TEXT, serverHealth } from './health'
+import { HEALTH_DOT, HEALTH_TEXT, type StatusFilter } from './health'
+import { useShownHealth } from './shownHealth'
 
 export function HealthLabel({ status, detailed }: { status: ServerStatus | undefined; detailed?: boolean }) {
-  const health = serverHealth(status)
+  const health = useShownHealth(status)
   return (
     <span
       className={cn('inline-flex min-w-0 items-center gap-1.5', HEALTH_TEXT[health.kind])}
       title={detailed ? undefined : health.detail || undefined}
     >
-      <span aria-hidden className={cn('size-2 shrink-0 rounded-full', HEALTH_DOT[health.kind])} />
+      <span aria-hidden className={cn('size-2 shrink-0 rounded-full', HEALTH_DOT[health.kind], !status && health.label === 'Not checked' && 'animate-none')} />
       <span className={detailed ? 'min-w-0 break-words' : 'whitespace-nowrap'}>
         {(detailed && health.detail) || health.label}
       </span>
@@ -33,6 +35,41 @@ export function HealthLabel({ status, detailed }: { status: ServerStatus | undef
 // In the colour of the text around it.
 export function StatusDot({ className }: { className?: string }) {
   return <span aria-hidden className={cn('size-2 shrink-0 rounded-full bg-current ring-3 ring-current/20', className)} />
+}
+
+const FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'online', label: 'Online' },
+  { id: 'warning', label: 'Warning' },
+  { id: 'offline', label: 'Offline' },
+] as const
+
+export function StatusFilters({
+  value,
+  counts,
+  onChange,
+}: {
+  value: StatusFilter
+  counts: Record<StatusFilter, number>
+  onChange: (value: StatusFilter) => void
+}) {
+  return (
+    <div role="group" aria-label="Filter by status" className="flex flex-wrap gap-1">
+      {FILTERS.map(({ id, label }) => (
+        <Button
+          key={id}
+          size="lg"
+          variant="ghost"
+          aria-pressed={value === id}
+          onClick={() => onChange(id)}
+          className={cn('gap-2 px-3.5 text-muted-foreground', value === id && 'border-input bg-secondary text-foreground hover:bg-secondary dark:hover:bg-secondary')}
+        >
+          {id !== 'all' && <StatusDot className={cn('size-[7px]', HEALTH_TEXT[id])} />}
+          {label} <span className="font-normal text-muted-foreground tabular-nums">{counts[id]}</span>
+        </Button>
+      ))}
+    </div>
+  )
 }
 
 // The toolbar of a list: what it shows on the left, its controls on the right.
@@ -76,14 +113,16 @@ export function FilterInput({
   onChange,
   placeholder,
   large,
+  className,
 }: {
   value: string
   onChange: (value: string) => void
   placeholder: string
   large?: boolean
+  className?: string
 }) {
   return (
-    <div className={cn('relative min-w-24 shrink @max-xl:flex-1', large ? 'w-60' : 'w-64')}>
+    <div className={cn('relative min-w-24 shrink @max-xl:flex-1', large ? 'w-60' : 'w-64', className)}>
       <Search
         className={cn('pointer-events-none absolute top-1/2 -translate-y-1/2 text-muted-foreground/70', large ? 'left-3 size-4 text-muted-foreground' : 'left-2 size-3.5')}
       />

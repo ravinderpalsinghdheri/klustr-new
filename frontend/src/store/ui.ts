@@ -41,8 +41,9 @@ import {
   readGlobalReadOnly,
   persistGlobalReadOnly,
   readLogWrap,
+  readServerAutoRefresh,
   readServerRefresh,
-  persistServerRefresh,
+  persistServerAutoRefresh,
   readWorkspace,
   persistWorkspace,
   persistLogWrap,
@@ -86,6 +87,9 @@ export type {
 type UIState = {
   workspace: Workspace
   setWorkspace: (workspace: Workspace) => void
+  // Off stops every reading on a timer. The interval is kept apart from it.
+  serverAutoRefresh: boolean
+  setServerAutoRefresh: (on: boolean) => void
   serverRefreshSeconds: number
   setServerRefreshSeconds: (seconds: number) => void
   contextHealth: Record<string, ContextHealth>
@@ -413,9 +417,14 @@ export const useUIStore = create<UIState>((set, get) => {
   }
 
   return {
+    serverAutoRefresh: readServerAutoRefresh(),
+    setServerAutoRefresh: (serverAutoRefresh) => {
+      persistServerAutoRefresh(serverAutoRefresh, get().serverRefreshSeconds)
+      set({ serverAutoRefresh })
+    },
     serverRefreshSeconds: readServerRefresh(),
     setServerRefreshSeconds: (serverRefreshSeconds) => {
-      persistServerRefresh(serverRefreshSeconds)
+      persistServerAutoRefresh(get().serverAutoRefresh, serverRefreshSeconds)
       set({ serverRefreshSeconds })
     },
     workspace: readWorkspace(),
